@@ -9,8 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
 /* VOICE: playful, light, like a toy you pick up and use right away
-   IDEA: a glass easel floating over your own mirror image
-   PICTURE: the live camera itself, full bleed, with ink glowing on top
+   IDEA: a glass easel floating over your own mirror image; a colouring book page in coloring mode
+   PICTURE: the live camera itself, full bleed, with ink (or a line-art page) on top
    COLOUR and TYPE: night glass panels, saturated marker colours, Noto Sans TC 900 titles
    LAYOUT: portrait phone; tools top (reachable by raised fingers), actions bottom */
 :root{--glass:rgba(14,16,22,.58);--line:rgba(255,255,255,.16);--acc:#ffd23f;--ink:#fff}
@@ -36,10 +36,16 @@ video{object-fit:cover;transform:scaleX(-1)}
 .sw button{aspect-ratio:1;border-radius:50%;border:3px solid rgba(255,255,255,.25);transition:transform .15s}
 .sw button.on{border-color:#fff;transform:scale(1.12)}
 .bottom{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:0 10px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px}
-#status{font-size:13px;padding:5px 14px;border-radius:99px;white-space:nowrap}
-.tools{display:grid;grid-template-columns:repeat(4,minmax(0,72px));gap:4px;padding:6px}
-.tools button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px}
+#status{font-size:13px;padding:5px 14px;border-radius:99px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#artbar{padding:4px;gap:2px;flex-wrap:nowrap}
+#artbar .nav{width:44px;height:40px;border-radius:14px;display:grid;place-items:center}
+#artbar .nav:active{background:rgba(255,255,255,.14)}
+#artbar svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#artName{min-width:5.5em;text-align:center;font-weight:700;font-size:15px}
+.tools{display:grid;grid-template-columns:repeat(5,minmax(0,64px));gap:2px;padding:6px}
+.tools button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px;white-space:nowrap}
 .tools button:active{background:rgba(255,255,255,.14)}
+.tools button.on{background:rgba(255,210,63,.22)}
 .tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .layer{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 30%,#2a1d4a 0%,#0b0c10 70%)}
 .card{max-width:360px;width:100%;text-align:center}
@@ -67,6 +73,8 @@ video{object-fit:cover;transform:scaleX(-1)}
   <video id="cam" playsinline muted autoplay></video>
   <div id="paper"></div>
   <canvas id="ink"></canvas>
+  <canvas id="fill" class="hide"></canvas>
+  <canvas id="art" class="hide"></canvas>
   <canvas id="fx"></canvas>
 </div>
 
@@ -83,8 +91,14 @@ video{object-fit:cover;transform:scaleX(-1)}
 </header>
 
 <footer class="bottom">
+  <div id="artbar" class="panel row hide">
+    <button class="nav" id="prev" aria-label="上一張"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <span id="artName">小魚</span>
+    <button class="nav" id="next" aria-label="下一張"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
   <div id="status" class="panel">把手舉到鏡頭前</div>
   <div class="panel tools">
+    <button id="mode"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2s-1-1.6-1-2.6c0-1 .8-1.4 1.8-1.4H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="11" cy="7" r="1.2"/><circle cx="16" cy="8.5" r="1.2"/></svg><span id="modeLabel">著色</span></button>
     <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>復原</button>
     <button id="clear"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>清除</button>
     <button id="bg"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3.2"/></svg><span id="bgLabel">鏡頭</span></button>
@@ -100,7 +114,7 @@ video{object-fit:cover;transform:scaleX(-1)}
       <div><svg viewBox="0 0 34 34"><path d="M15 30v-8l-4-4v-4l3 1V5a2 2 0 0 1 4 0v12h6a3 3 0 0 1 3 3v3l-2 7"/></svg>伸出食指 → 畫畫</div>
       <div><svg viewBox="0 0 34 34"><rect x="8" y="10" width="18" height="16" rx="6"/><path d="M12 10v6M17 10v6M22 10v6"/></svg>握拳 → 停筆、移動位置</div>
       <div><svg viewBox="0 0 34 34"><path d="M11 30l-4-9V13M11 18V7a2 2 0 0 1 4 0v10M15 16V5a2 2 0 0 1 4 0v11M19 17V7a2 2 0 0 1 4 0v11M23 18v-6a2 2 0 0 1 4 0v9l-3 9"/></svg>張開手掌 → 橡皮擦</div>
-      <div><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="11"/><path d="M17 6a11 11 0 0 1 11 11"/></svg>指尖停在色盤上 0.7 秒 → 換色、換粗細</div>
+      <div><svg viewBox="0 0 34 34"><path d="M17 4a13 13 0 1 0 0 26c2 0 3-1.4 3-2.8s-1.4-2.3-1.4-3.7c0-1.4 1.2-2 2.6-2H24a6 6 0 0 0 6-6C30 9.2 24.2 4 17 4z"/></svg>著色模式：塗動物線稿，顏色不會超出黑框</div>
     </div>
     <button class="go" id="start">開啟相機開始畫</button>
     <div id="msg"></div>
@@ -123,18 +137,206 @@ video{object-fit:cover;transform:scaleX(-1)}
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const COLORS = ['#ff3b6b','#ff9f1c','#ffd23f','#3ddc84','#2ec5ff','#8b5cf6','#ffffff','#15151a'];
-const DWELL_MS = 700;
+const DWELL_MS = 700, AUTOFILL = .8;
 const $ = id => document.getElementById(id);
-const video = $('cam'), ink = $('ink'), fx = $('fx'), paper = $('paper');
-const ictx = ink.getContext('2d'), fctx = fx.getContext('2d');
+const video = $('cam'), ink = $('ink'), fx = $('fx'), paper = $('paper'), fillC = $('fill'), artC = $('art');
+const ictx = ink.getContext('2d'), fctx = fx.getContext('2d'), lctx = fillC.getContext('2d'), actx = artC.getContext('2d');
 
 const pens = { L: { color: '#ff3b6b', size: 12 }, R: { color: '#2ec5ff', size: 12 } };
 let tab = 'R';
-const ops = [];             // strokes + clears, replayable
+const ops = [];             // free-draw strokes + clears, replayable
 const BG = [['cam','鏡頭',0],['dim','淡化',.72],['paper','白紙',1]];
-let bgi = 0, dpr = 1, landmarker = null, lastVT = -1;
+let bgi = 0, dpr = 1, landmarker = null, lastVT = -1, coloring = false;
 const hs = { L: mkHand(), R: mkHand() };
 function mkHand(){ return { mode:'hover', cand:'hover', n:0, sx:null, sy:null, r:40, st:null, seen:0, dw:{el:null,t0:0,done:false}, vis:false }; }
+
+/* ---------- line art (400×400, original drawings) ---------- */
+const C = (x,y,r) => `M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`;
+const E = (x,y,rx,ry) => `M${x-rx} ${y}a${rx} ${ry} 0 1 0 ${2*rx} 0a${rx} ${ry} 0 1 0 ${-2*rx} 0Z`;
+const ARTS = [
+  { name:'小魚', lines:[
+      'M60 200C100 108 250 108 300 200C250 292 100 292 60 200Z',
+      'M300 200L372 136Q350 200 372 264Z',
+      'M165 128Q195 62 252 140', 'M165 272Q190 318 232 262',
+      'M128 128Q156 200 128 272', 'M190 118Q210 200 190 282', 'M242 136Q258 200 242 264',
+      C(98,186,15), C(62,82,13), C(98,48,9), C(36,128,8)],
+    dots:[C(101,186,6)] },
+  { name:'小貓', lines:[
+      C(200,140,80),
+      'M137 92L138 26L192 66', 'M263 92L262 26L208 66',
+      'M150 202C108 262 112 352 140 370L260 370C288 352 292 262 250 202',
+      E(200,298,42,56),
+      'M150 370Q170 340 190 370', 'M210 370Q230 340 250 370',
+      'M272 352C334 352 362 290 330 246C322 236 310 242 314 254C334 292 318 326 280 328Z',
+      E(170,132,13,17), E(230,132,13,17),
+      'M200 174Q190 190 178 182', 'M200 174Q210 190 222 182',
+      'M132 160L92 152', 'M132 172L94 180', 'M268 160L308 152', 'M268 172L306 180'],
+    dots:['M190 162L210 162L200 174Z', E(172,136,6,9), E(232,136,6,9)] },
+  { name:'烏龜', lines:[
+      'M90 240C100 108 300 108 310 240Z',
+      'M168 182L200 162L232 182L232 216L168 216Z',
+      'M200 162L200 141', 'M168 182L120 172', 'M232 182L280 172', 'M168 216L124 240', 'M232 216L276 240',
+      'M76 240L324 240L324 258L76 258Z',
+      C(352,222,30),
+      'M110 258L104 300L146 300L146 258', 'M254 258L254 300L296 300L290 258',
+      'M76 246L46 262L76 254'],
+    dots:[C(362,214,6), 'M350 236Q362 246 374 236L374 240Q362 252 350 240Z'] },
+  { name:'蝴蝶', lines:[
+      E(200,212,13,88),
+      'M194 176C120 56 26 90 58 172C78 224 150 222 194 204',
+      'M206 176C280 56 374 90 342 172C322 224 250 222 206 204',
+      'M194 218C120 222 70 292 108 322C150 346 184 292 195 256',
+      'M206 218C280 222 330 292 292 322C250 346 216 292 205 256',
+      C(116,142,24), C(284,142,24), C(132,282,16), C(268,282,16),
+      C(200,118,17),
+      'M193 104Q176 72 160 58', 'M207 104Q224 72 240 58', C(156,54,8), C(244,54,8)],
+    dots:[C(194,116,3.5), C(206,116,3.5)] },
+  { name:'貓頭鷹', lines:[
+      'M120 120C108 250 120 356 200 368C280 356 292 250 280 120C250 88 150 88 120 120Z',
+      'M128 108L114 56L168 96', 'M272 108L286 56L232 96',
+      C(160,152,38), C(240,152,38), C(160,152,16), C(240,152,16),
+      'M186 188L214 188L200 214Z',
+      E(200,292,58,62),
+      'M126 186C86 240 96 312 142 334C132 290 130 238 126 186Z',
+      'M274 186C314 240 304 312 258 334C268 290 270 238 274 186Z',
+      'M56 370L344 370L344 388L56 388Z',
+      'M168 268Q178 282 188 268', 'M212 268Q222 282 232 268', 'M188 300Q200 314 212 300'],
+    dots:[C(162,150,7), C(242,150,7)] },
+];
+let artIdx = 0, AB = { x:0, y:0, s:300 }, G = null, regs = [];
+const artOps = ARTS.map(() => []);
+let cops = artOps[0];
+
+function layoutArt(){
+  const top = document.querySelector('.top').getBoundingClientRect().bottom + 8;
+  const bot = document.querySelector('.bottom').getBoundingClientRect().top - 8;
+  const s = Math.max(120, Math.min(innerWidth - 20, bot - top, 640));
+  AB = { x:(innerWidth - s)/2, y: top + Math.max(0, (bot - top - s)/2), s };
+  const W = Math.round(s), H = W;
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const o = off.getContext('2d', { willReadFrequently:true });
+  drawArt(o, W/400);
+  const a = o.getImageData(0,0,W,H).data, N = W*H, lab = new Int32Array(N), q = new Int32Array(N);
+  for (let i = 0; i < N; i++) if (a[i*4+3] > 70) lab[i] = -1;
+  regs = [null];
+  for (let s0 = 0; s0 < N; s0++) {
+    if (lab[s0] !== 0) continue;
+    const id = regs.length; let h = 0, t = 0, border = false, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    q[t++] = s0; lab[s0] = id;
+    while (h < t) {
+      const i = q[h++], x = i % W, y = (i / W) | 0;
+      if (x === 0 || y === 0 || x === W-1 || y === H-1) border = true;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && lab[i-1] === 0) { lab[i-1] = id; q[t++] = i-1; }
+      if (x < W-1 && lab[i+1] === 0) { lab[i+1] = id; q[t++] = i+1; }
+      if (y > 0 && lab[i-W] === 0) { lab[i-W] = id; q[t++] = i-W; }
+      if (y < H-1 && lab[i+W] === 0) { lab[i+W] = id; q[t++] = i+W; }
+    }
+    if (border || t < 60) { for (let k = 0; k < t; k++) lab[q[k]] = -2; continue; }
+    const pad = 3, mw = x1-x0+1+pad*2, mh = y1-y0+1+pad*2, img = new ImageData(mw, mh);
+    for (let k = 0; k < t; k++) { const i = q[k]; img.data[(((i/W)|0)-y0+pad)*mw*4 + ((i%W)-x0+pad)*4 + 3] = 255; }
+    const m0 = document.createElement('canvas'); m0.width = mw; m0.height = mh; m0.getContext('2d').putImageData(img, 0, 0);
+    const mask = document.createElement('canvas'); mask.width = mw; mask.height = mh;
+    const mc = mask.getContext('2d');
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) mc.drawImage(m0, dx, dy);   // tuck colour under the black line
+    regs.push({ size:t, count:0, x0:x0-pad, y0:y0-pad, w:mw, h:mh, mask, filled:false });
+  }
+  G = { W, H, lab, painted: new Uint8Array(N) };
+  actx.setTransform(1,0,0,1,0,0); actx.clearRect(0,0,artC.width,artC.height);
+  actx.setTransform(dpr,0,0,dpr,dpr*AB.x,dpr*AB.y); drawArt(actx, AB.s/400);
+  $('artName').textContent = ARTS[artIdx].name;
+}
+function drawArt(ctx, k){
+  const A = ARTS[artIdx];
+  ctx.save(); ctx.scale(k, k);
+  ctx.strokeStyle = ctx.fillStyle = '#1b1b22'; ctx.lineWidth = 7; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const d of A.lines) ctx.stroke(new Path2D(d));
+  for (const d of A.dots) ctx.fill(new Path2D(d));
+  ctx.restore();
+}
+function regionAt(x, y){
+  if (!G) return 0;
+  const k = G.W / AB.s, gx = Math.round((x - AB.x)*k), gy = Math.round((y - AB.y)*k);
+  if (gx < 0 || gy < 0 || gx >= G.W || gy >= G.H) return 0;
+  const v = G.lab[gy*G.W + gx]; return v > 0 ? v : 0;
+}
+const scr = document.createElement('canvas'), sctx = scr.getContext('2d');
+function clipDraw(rid, fn){            // draw fn (CSS coords) onto the fill layer, clipped to one region
+  const R = regs[rid], k = AB.s / G.W;
+  const bx = AB.x + R.x0*k, by = AB.y + R.y0*k, pw = Math.ceil(R.w*k*dpr), ph = Math.ceil(R.h*k*dpr);
+  if (scr.width < pw) scr.width = pw; if (scr.height < ph) scr.height = ph;
+  sctx.setTransform(1,0,0,1,0,0); sctx.globalCompositeOperation = 'source-over'; sctx.clearRect(0,0,pw,ph);
+  sctx.setTransform(dpr,0,0,dpr,-bx*dpr,-by*dpr); fn(sctx);
+  sctx.setTransform(1,0,0,1,0,0); sctx.globalCompositeOperation = 'destination-in'; sctx.drawImage(R.mask, 0, 0, pw, ph);
+  lctx.setTransform(1,0,0,1,0,0); lctx.globalCompositeOperation = 'source-over';
+  lctx.drawImage(scr, 0, 0, pw, ph, Math.round(bx*dpr), Math.round(by*dpr), pw, ph);
+}
+function stamp(rid, ax, ay, bx, by, r, on){   // coverage bookkeeping on the label grid
+  const k = G.W / AB.s, W = G.W, H = G.H, lab = G.lab, P = G.painted;
+  ax = (ax-AB.x)*k; ay = (ay-AB.y)*k; bx = (bx-AB.x)*k; by = (by-AB.y)*k; r = Math.max(1, r*k);
+  const n = Math.max(1, Math.ceil(Math.hypot(bx-ax, by-ay) / Math.max(1, r/2))), r2 = r*r;
+  for (let j = 0; j <= n; j++) {
+    const cx = ax + (bx-ax)*j/n, cy = ay + (by-ay)*j/n;
+    const ya = Math.max(0, Math.floor(cy-r)), yb = Math.min(H-1, Math.ceil(cy+r));
+    for (let y = ya; y <= yb; y++) {
+      const dy = y - cy, half = Math.sqrt(Math.max(0, r2 - dy*dy));
+      const xa = Math.max(0, Math.floor(cx-half)), xb = Math.min(W-1, Math.ceil(cx+half));
+      for (let x = xa, i = y*W + xa; x <= xb; x++, i++) {
+        const L = lab[i]; if (L <= 0 || (rid && L !== rid)) continue;
+        if (on && !P[i]) { P[i] = 1; regs[L].count++; }
+        else if (!on && P[i]) { P[i] = 0; regs[L].count--; }
+      }
+    }
+  }
+}
+function fillRegion(rid, c){
+  clipDraw(rid, ctx => { ctx.fillStyle = c; ctx.fillRect(-1e4, -1e4, 2e4, 2e4); });
+  const R = regs[rid], { W, lab, painted } = G;
+  for (let y = Math.max(0,R.y0); y < Math.min(G.H, R.y0+R.h); y++)
+    for (let x = Math.max(0,R.x0), i = y*W + x; x < Math.min(W, R.x0+R.w); x++, i++) if (lab[i] === rid) painted[i] = 1;
+  R.count = R.size; R.filled = true; R.flash = performance.now();
+}
+const toAB = (x, y) => ({ u:(x-AB.x)/AB.s, v:(y-AB.y)/AB.s });
+const fromAB = p => ({ x: AB.x + p.u*AB.s, y: AB.y + p.v*AB.s });
+function cPoint(op, i, live){          // apply point i of a coloring op
+  const p = fromAB(op.pts[i]), q = i ? fromAB(op.pts[i-1]) : p, w = op.wn*AB.s;
+  if (op.t === 'erase') {
+    lctx.save(); lctx.setTransform(dpr,0,0,dpr,0,0); lctx.globalCompositeOperation = 'destination-out';
+    lctx.lineWidth = w; lctx.lineCap = 'round'; lctx.beginPath(); lctx.moveTo(q.x, q.y); lctx.lineTo(p.x+.01, p.y); lctx.stroke(); lctx.restore();
+    stamp(0, q.x, q.y, p.x, p.y, w/2, false);
+    for (const R of regs) if (R && R.filled && R.count/R.size < AUTOFILL) R.filled = false;
+    return;
+  }
+  const rid = regionAt(p.x, p.y); if (!rid) return;
+  clipDraw(rid, ctx => { ctx.strokeStyle = op.c; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x+.01, p.y); ctx.stroke(); });
+  stamp(rid, q.x, q.y, p.x, p.y, w/2, true);
+  const R = regs[rid];
+  if (live && !R.filled && R.count/R.size >= AUTOFILL) { fillRegion(rid, op.c); cops.push({ t:'fill', c:op.c, ...op.pts[i] }); }
+}
+function cReplay(){
+  lctx.setTransform(1,0,0,1,0,0); lctx.clearRect(0,0,fillC.width,fillC.height);
+  if (!G) return;
+  G.painted.fill(0); for (const R of regs) if (R) { R.count = 0; R.filled = false; }
+  for (const op of cops) {
+    if (op.t === 'clear') { lctx.setTransform(1,0,0,1,0,0); lctx.clearRect(0,0,fillC.width,fillC.height); G.painted.fill(0); for (const R of regs) if (R) { R.count = 0; R.filled = false; } }
+    else if (op.t === 'fill') { const p = fromAB(op), rid = regionAt(p.x, p.y); if (rid) fillRegion(rid, op.c); }
+    else for (let i = 0; i < op.pts.length; i++) cPoint(op, i, false);
+  }
+  for (const R of regs) if (R) R.flash = 0;
+}
+function setColoring(on){
+  for (const h in hs) endStroke(h);
+  coloring = on;
+  ink.classList.toggle('hide', on); fillC.classList.toggle('hide', !on); artC.classList.toggle('hide', !on);
+  $('artbar').classList.toggle('hide', !on); $('mode').classList.toggle('on', on);
+  $('modeLabel').textContent = on ? '自由畫' : '著色';
+  if (on && bgi === 0) setBg(1);
+  if (on) { layoutArt(); cReplay(); }
+}
+function goArt(d){
+  for (const h in hs) endStroke(h);
+  artIdx = (artIdx + d + ARTS.length) % ARTS.length; cops = artOps[artIdx]; layoutArt(); cReplay();
+}
 
 /* ---------- UI ---------- */
 $('sw').innerHTML = COLORS.map(c => `<button data-dwell data-c="${c}" style="background:${c}" aria-label="顏色 ${c}"></button>`).join('');
@@ -149,18 +351,27 @@ function activate(el, h){
   if (el.dataset.s) pens[h].size = +el.dataset.s;
   syncUI();
 }
+function setBg(i){ bgi = i; paper.style.opacity = BG[bgi][2]; $('bgLabel').textContent = BG[bgi][1]; }
 document.querySelectorAll('.pen').forEach(b => b.onclick = () => { tab = b.dataset.h; syncUI(); });
 document.querySelectorAll('[data-dwell]').forEach(b => b.onclick = () => activate(b, tab));
-$('undo').onclick = () => { for (const h in hs) endStroke(h); ops.pop(); replay(); };
-$('clear').onclick = () => { if (ops.length && ops[ops.length-1].t !== 'clear') { ops.push({ t:'clear' }); replay(); } };
-$('bg').onclick = () => { bgi = (bgi + 1) % BG.length; paper.style.opacity = BG[bgi][2]; $('bgLabel').textContent = BG[bgi][1]; };
+$('undo').onclick = () => { for (const h in hs) endStroke(h); if (coloring) { cops.pop(); cReplay(); } else { ops.pop(); replay(); } };
+$('clear').onclick = () => {
+  for (const h in hs) endStroke(h);
+  const L = coloring ? cops : ops;
+  if (L.length && L[L.length-1].t !== 'clear') { L.push({ t:'clear' }); coloring ? cReplay() : replay(); }
+};
+$('bg').onclick = () => setBg((bgi + 1) % BG.length);
+$('mode').onclick = () => setColoring(!coloring);
+$('prev').onclick = () => goArt(-1);
+$('next').onclick = () => goArt(1);
 syncUI();
 
 /* ---------- canvas ---------- */
 function resize(){
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  for (const c of [ink, fx]) { c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); }
+  for (const c of [ink, fx, fillC, artC]) { c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); }
   replay();
+  if (coloring) { layoutArt(); cReplay(); }
 }
 addEventListener('resize', resize);
 function style(ctx, st){
@@ -210,7 +421,8 @@ function gesture(lm){
 /* ---------- per-hand update ---------- */
 function endStroke(h){
   const s = hs[h]; if (!s.st) return;
-  tail(withDpr(ictx), s.st); ictx.restore(); s.st = null;
+  if (!s.st.col) { tail(withDpr(ictx), s.st); ictx.restore(); }
+  s.st = null;
 }
 function withDpr(ctx){ ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); return ctx; }
 function update(h, lm, now){
@@ -243,21 +455,35 @@ function update(h, lm, now){
   const leaving = s.cand !== s.mode;   // gesture changing: pause ink until it settles
   if (leaving && s.st) { /* hold */ }
   else if ((s.mode === 'draw' && !onUI) || s.mode === 'erase') {
-    if (!s.st) {
-      s.st = s.mode === 'draw' ? { t:'pen', c:pens[h].color, w:pens[h].size, pts:[] } : { t:'erase', w:s.r*2, pts:[] };
-      ops.push(s.st); if (ops.length > 400) { ops.shift(); }
+    if (coloring) {
+      if (!s.st) { s.st = s.mode === 'draw' ? { col:true, t:'pen', c:pens[h].color, wn:pens[h].size*2.2/AB.s, pts:[] } : { col:true, t:'erase', wn:s.r*2/AB.s, pts:[] }; cops.push(s.st); }
+      const P = s.st.pts, last = P[P.length-1] && fromAB(P[P.length-1]);
+      if (!last || Math.hypot(x-last.x, y-last.y) > 1.5) { P.push(toAB(x, y)); cPoint(s.st, P.length-1, true); }
+    } else {
+      if (!s.st) {
+        s.st = s.mode === 'draw' ? { t:'pen', c:pens[h].color, w:pens[h].size, pts:[] } : { t:'erase', w:s.r*2, pts:[] };
+        ops.push(s.st); if (ops.length > 400) ops.shift();
+      }
+      const P = s.st.pts, last = P[P.length-1];
+      if (!last || Math.hypot(x-last.x, y-last.y) > 1.5) { P.push({ x, y }); seg(withDpr(ictx), s.st, P.length); ictx.restore(); }
     }
-    const P = s.st.pts, last = P[P.length-1];
-    if (!last || Math.hypot(x-last.x, y-last.y) > 1.5) { P.push({ x, y }); seg(withDpr(ictx), s.st, P.length); ictx.restore(); }
   } else endStroke(h);
 }
 
 /* ---------- overlay: cursors + dwell rings ---------- */
 const NAME = { draw:'畫畫', erase:'橡皮擦', hover:'停筆' };
-let lastStatus = '';
+let lastStatus = '', doneAt = 0;
 function drawFx(now){
   fctx.setTransform(dpr,0,0,dpr,0,0); fctx.clearRect(0,0,innerWidth,innerHeight);
   const parts = [];
+  if (coloring && G) {                 // glow on regions that just auto-filled
+    const k = AB.s / G.W;
+    for (const R of regs) if (R && R.flash && now - R.flash < 650) {
+      fctx.globalAlpha = .55 * (1 - (now - R.flash)/650);
+      fctx.drawImage(R.mask, AB.x + R.x0*k, AB.y + R.y0*k, R.w*k, R.h*k);
+    }
+    fctx.globalAlpha = 1;
+  }
   for (const h of ['L','R']) {
     const s = hs[h]; if (!s.vis || s.sx == null) continue;
     parts.push(`${h === 'L' ? '左手' : '右手'}・${NAME[s.mode]}`);
@@ -266,7 +492,7 @@ function drawFx(now){
       fctx.setLineDash([8,7]); fctx.strokeStyle = '#fff'; fctx.fillStyle = 'rgba(255,255,255,.12)';
       fctx.beginPath(); fctx.arc(s.sx, s.sy, s.r, 0, Math.PI*2); fctx.fill(); fctx.stroke(); fctx.setLineDash([]);
     } else {
-      const c = pens[h].color, rad = Math.max(7, pens[h].size/2 + 4);
+      const c = pens[h].color, rad = Math.max(7, pens[h].size*(coloring ? 1.1 : .5) + 4);
       fctx.beginPath(); fctx.arc(s.sx, s.sy, rad, 0, Math.PI*2);
       if (s.mode === 'draw') { fctx.fillStyle = c; fctx.fill(); fctx.strokeStyle = '#fff'; fctx.stroke(); }
       else { fctx.strokeStyle = c; fctx.stroke(); fctx.beginPath(); fctx.arc(s.sx, s.sy, 2.5, 0, Math.PI*2); fctx.fillStyle = '#fff'; fctx.fill(); }
@@ -277,7 +503,12 @@ function drawFx(now){
       }
     }
   }
-  const txt = parts.length ? parts.join('　') : '把手舉到鏡頭前';
+  let txt = parts.length ? parts.join('　') : '把手舉到鏡頭前';
+  if (coloring && G) {
+    const all = regs.length - 1, done = regs.filter(R => R && R.filled).length;
+    if (done === all && all) { if (!doneAt) doneAt = now; txt = '全部塗滿了！按「儲存」留作紀念'; }
+    else { doneAt = 0; txt += `　完成 ${done}/${all} 格`; }
+  }
   if (txt !== lastStatus) { $('status').textContent = txt; lastStatus = txt; }
 }
 
@@ -345,7 +576,7 @@ $('save').onclick = () => {
     x.drawImage(video, (c.width - vw*s)/2, (c.height - vh*s)/2, vw*s, vh*s); x.restore();
   }
   if (mode !== 'cam') { x.globalAlpha = BG[bgi][2]; x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.globalAlpha = 1; }
-  x.drawImage(ink, 0, 0);
+  if (coloring) { x.drawImage(fillC, 0, 0); x.drawImage(artC, 0, 0); } else x.drawImage(ink, 0, 0);
   c.toBlob(b => {
     shotBlob = b; if (shotURL) URL.revokeObjectURL(shotURL);
     shotURL = URL.createObjectURL(b); $('shotImg').src = shotURL; $('shot').classList.remove('hide');
