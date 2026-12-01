@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0c10">
+<title>空中手繪</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful, light, like a toy you pick up and use right away
+   IDEA: a glass easel floating over your own mirror image
+   PICTURE: the live camera itself, full bleed, with ink glowing on top
+   COLOUR and TYPE: night glass panels, saturated marker colours, Noto Sans TC 900 titles
+   LAYOUT: portrait phone; tools top (reachable by raised fingers), actions bottom */
+:root{--glass:rgba(14,16,22,.58);--line:rgba(255,255,255,.16);--acc:#ffd23f;--ink:#fff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0b0c10;color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#stage{position:fixed;inset:0;overflow:hidden}
+#stage>*{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+video{object-fit:cover;transform:scaleX(-1)}
+#paper{background:#fff;opacity:0;transition:opacity .3s}
+.panel{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px}
+.top{position:fixed;top:0;left:0;right:0;z-index:5;padding:calc(env(safe-area-inset-top) + 10px) 10px 0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.row{display:flex;gap:6px;align-items:center;padding:6px;flex-wrap:wrap;justify-content:center;max-width:100%}
+.pen{display:flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-radius:14px;font-size:14px;font-weight:700;opacity:.62}
+.pen.on{background:rgba(255,255,255,.14);opacity:1}
+.pen i{width:14px;height:14px;border-radius:50%;border:2px solid #fff}
+.sep{width:1px;height:26px;background:var(--line)}
+.sz{width:40px;height:40px;border-radius:14px;display:grid;place-items:center}
+.sz b{display:block;border-radius:50%;background:#fff}
+.sz.on{background:rgba(255,255,255,.18)}
+.sw{display:grid;grid-template-columns:repeat(8,minmax(0,40px));gap:5px;padding:7px}
+.sw button{aspect-ratio:1;border-radius:50%;border:3px solid rgba(255,255,255,.25);transition:transform .15s}
+.sw button.on{border-color:#fff;transform:scale(1.12)}
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:0 10px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px}
+#status{font-size:13px;padding:5px 14px;border-radius:99px;white-space:nowrap}
+.tools{display:grid;grid-template-columns:repeat(4,minmax(0,72px));gap:4px;padding:6px}
+.tools button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px}
+.tools button:active{background:rgba(255,255,255,.14)}
+.tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.layer{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 80% at 50% 30%,#2a1d4a 0%,#0b0c10 70%)}
+.card{max-width:360px;width:100%;text-align:center}
+.card h1{font-size:44px;font-weight:900;line-height:1.05;margin:0 0 10px;letter-spacing:.02em}
+.card h1 span{background:linear-gradient(90deg,#ff3b6b,#ffd23f,#3ddc84,#2ec5ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.card p{margin:0 0 18px;color:#c9c7d6;font-size:16px}
+.legend{display:grid;gap:10px;margin:0 0 24px;text-align:start}
+.legend div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.06);font-size:15px}
+.legend svg{flex:none;width:34px;height:34px;fill:none;stroke:#ffd23f;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.go{width:100%;height:54px;border-radius:18px;background:#ffd23f;color:#14110a;font-weight:900;font-size:18px}
+.go:disabled{opacity:.6}
+#msg{min-height:22px;margin-top:14px;font-size:14px;color:#ffb3c4}
+.hide{display:none!important}
+#shot{background:rgba(5,6,9,.92)}
+#shot img{max-width:100%;max-height:62vh;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.5);background:#fff}
+#shot .acts{display:flex;gap:8px;margin-top:16px}
+#shot .acts button{flex:1;height:48px;border-radius:14px;background:rgba(255,255,255,.12);font-weight:700}
+#shot .acts .go{background:#ffd23f}
+#shot small{display:block;margin-top:10px;color:#a9a7b6;font-size:13px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="paper"></div>
+  <canvas id="ink"></canvas>
+  <canvas id="fx"></canvas>
+</div>
+
+<header class="top">
+  <div class="panel row">
+    <button class="pen" data-h="L" id="penL"><i></i>左手筆</button>
+    <button class="pen on" data-h="R" id="penR"><i></i>右手筆</button>
+    <span class="sep"></span>
+    <button class="sz" data-dwell data-s="5" aria-label="細"><b style="width:6px;height:6px"></b></button>
+    <button class="sz on" data-dwell data-s="12" aria-label="中"><b style="width:11px;height:11px"></b></button>
+    <button class="sz" data-dwell data-s="24" aria-label="粗"><b style="width:18px;height:18px"></b></button>
+  </div>
+  <div class="panel sw" id="sw"></div>
+</header>
+
+<footer class="bottom">
+  <div id="status" class="panel">把手舉到鏡頭前</div>
+  <div class="panel tools">
+    <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>復原</button>
+    <button id="clear"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>清除</button>
+    <button id="bg"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3.2"/></svg><span id="bgLabel">鏡頭</span></button>
+    <button id="save"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>儲存</button>
+  </div>
+</footer>
+
+<section class="layer" id="intro">
+  <div class="card">
+    <h1>空中<span>手繪</span></h1>
+    <p>對著前鏡頭揮手作畫，雙手各拿一支筆。</p>
+    <div class="legend">
+      <div><svg viewBox="0 0 34 34"><path d="M15 30v-8l-4-4v-4l3 1V5a2 2 0 0 1 4 0v12h6a3 3 0 0 1 3 3v3l-2 7"/></svg>伸出食指 → 畫畫</div>
+      <div><svg viewBox="0 0 34 34"><rect x="8" y="10" width="18" height="16" rx="6"/><path d="M12 10v6M17 10v6M22 10v6"/></svg>握拳 → 停筆、移動位置</div>
+      <div><svg viewBox="0 0 34 34"><path d="M11 30l-4-9V13M11 18V7a2 2 0 0 1 4 0v10M15 16V5a2 2 0 0 1 4 0v11M19 17V7a2 2 0 0 1 4 0v11M23 18v-6a2 2 0 0 1 4 0v9l-3 9"/></svg>張開手掌 → 橡皮擦</div>
+      <div><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="11"/><path d="M17 6a11 11 0 0 1 11 11"/></svg>指尖停在色盤上 0.7 秒 → 換色、換粗細</div>
+    </div>
+    <button class="go" id="start">開啟相機開始畫</button>
+    <div id="msg"></div>
+  </div>
+</section>
+
+<section class="layer hide" id="shot">
+  <div class="card">
+    <img id="shotImg" alt="你的畫作">
+    <div class="acts">
+      <button id="shotClose">繼續畫</button>
+      <button class="go" id="shotSave">存到相簿</button>
+    </div>
+    <small>也可以長按圖片直接儲存</small>
+  </div>
+</section>
+
+<script type="module">
+{
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const COLORS = ['#ff3b6b','#ff9f1c','#ffd23f','#3ddc84','#2ec5ff','#8b5cf6','#ffffff','#15151a'];
+const DWELL_MS = 700;
+const $ = id => document.getElementById(id);
+const video = $('cam'), ink = $('ink'), fx = $('fx'), paper = $('paper');
+const ictx = ink.getContext('2d'), fctx = fx.getContext('2d');
+
+const pens = { L: { color: '#ff3b6b', size: 12 }, R: { color: '#2ec5ff', size: 12 } };
+let tab = 'R';
+const ops = [];             // strokes + clears, replayable
+const BG = [['cam','鏡頭',0],['dim','淡化',.72],['paper','白紙',1]];
+let bgi = 0, dpr = 1, landmarker = null, lastVT = -1;
+const hs = { L: mkHand(), R: mkHand() };
+function mkHand(){ return { mode:'hover', cand:'hover', n:0, sx:null, sy:null, r:40, st:null, seen:0, dw:{el:null,t0:0,done:false}, vis:false }; }
+
+/* ---------- UI ---------- */
+$('sw').innerHTML = COLORS.map(c => `<button data-dwell data-c="${c}" style="background:${c}" aria-label="顏色 ${c}"></button>`).join('');
+function syncUI(){
+  for (const h of ['L','R']) { $('pen'+h).classList.toggle('on', tab === h); $('pen'+h).querySelector('i').style.background = pens[h].color; }
+  document.querySelectorAll('[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c === pens[tab].color));
+  document.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', +b.dataset.s === pens[tab].size));
+}
+function activate(el, h){
+  tab = h;
+  if (el.dataset.c) pens[h].color = el.dataset.c;
+  if (el.dataset.s) pens[h].size = +el.dataset.s;
+  syncUI();
+}
+document.querySelectorAll('.pen').forEach(b => b.onclick = () => { tab = b.dataset.h; syncUI(); });
+document.querySelectorAll('[data-dwell]').forEach(b => b.onclick = () => activate(b, tab));
+$('undo').onclick = () => { for (const h in hs) endStroke(h); ops.pop(); replay(); };
+$('clear').onclick = () => { if (ops.length && ops[ops.length-1].t !== 'clear') { ops.push({ t:'clear' }); replay(); } };
+$('bg').onclick = () => { bgi = (bgi + 1) % BG.length; paper.style.opacity = BG[bgi][2]; $('bgLabel').textContent = BG[bgi][1]; };
+syncUI();
+
+/* ---------- canvas ---------- */
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (const c of [ink, fx]) { c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); }
+  replay();
+}
+addEventListener('resize', resize);
+function style(ctx, st){
+  ctx.globalCompositeOperation = st.t === 'erase' ? 'destination-out' : 'source-over';
+  ctx.strokeStyle = ctx.fillStyle = st.c || '#000';
+  ctx.lineWidth = st.w; ctx.lineCap = ctx.lineJoin = 'round';
+}
+const mid = (a, b) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
+function seg(ctx, st, n){       // draw the piece added when the stroke reached n points
+  const P = st.pts; style(ctx, st); ctx.beginPath();
+  if (n === 1) { ctx.arc(P[0].x, P[0].y, st.w/2, 0, Math.PI*2); ctx.fill(); return; }
+  if (n === 2) { const m = mid(P[0], P[1]); ctx.moveTo(P[0].x, P[0].y); ctx.lineTo(m.x, m.y); }
+  else { const a = mid(P[n-3], P[n-2]), b = mid(P[n-2], P[n-1]); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(P[n-2].x, P[n-2].y, b.x, b.y); }
+  ctx.stroke();
+}
+function tail(ctx, st){
+  const P = st.pts, n = P.length; if (n < 2) return;
+  const a = mid(P[n-2], P[n-1]); style(ctx, st); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(P[n-1].x, P[n-1].y); ctx.stroke();
+}
+function paint(ctx, list){
+  ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,innerWidth,innerHeight);
+  for (const op of list) {
+    if (op.t === 'clear') { ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0,0,innerWidth,innerHeight); continue; }
+    for (let i = 1; i <= op.pts.length; i++) seg(ctx, op, i);
+    tail(ctx, op);
+  }
+  ctx.restore();
+}
+const replay = () => paint(ictx, ops);
+
+/* ---------- hand geometry ---------- */
+function toScreen(p){
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(innerWidth/vw, innerHeight/vh);
+  const dw = vw*s, dh = vh*s;
+  return { x:(innerWidth-dw)/2 + (1-p.x)*dw, y:(innerHeight-dh)/2 + p.y*dh };
+}
+function gesture(lm){
+  const W = video.videoWidth, H = video.videoHeight, P = i => [lm[i].x*W, lm[i].y*H], w = P(0);
+  const d = i => { const p = P(i); return Math.hypot(p[0]-w[0], p[1]-w[1]); };
+  const ext = (tip, pip) => d(tip) > d(pip) * 1.1;
+  const i = ext(8,6), m = ext(12,10), r = ext(16,14), p = ext(20,18);
+  if (i && m && r && p) return 'erase';
+  if (i && !m && !r && !p) return 'draw';
+  return 'hover';
+}
+
+/* ---------- per-hand update ---------- */
+function endStroke(h){
+  const s = hs[h]; if (!s.st) return;
+  tail(withDpr(ictx), s.st); ictx.restore(); s.st = null;
+}
+function withDpr(ctx){ ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); return ctx; }
+function update(h, lm, now){
+  const s = hs[h]; s.seen = now; s.vis = true;
+  const g = gesture(lm);
+  if (g === s.cand) s.n++; else { s.cand = g; s.n = 1; }
+  if (s.cand !== s.mode && s.n >= (g === 'draw' ? 2 : 3)) { endStroke(h); s.mode = s.cand; s.sx = null; }
+
+  let p;
+  if (s.mode === 'erase') {
+    const pts = [0,5,9,13,17].map(i => toScreen(lm[i]));
+    p = { x: pts.reduce((a,q)=>a+q.x,0)/5, y: pts.reduce((a,q)=>a+q.y,0)/5 };
+    const a = toScreen(lm[0]), b = toScreen(lm[9]);
+    s.r = Math.max(26, Math.min(95, Math.hypot(a.x-b.x, a.y-b.y) * .62));
+  } else p = toScreen(lm[8]);
+
+  if (s.sx == null) { s.sx = p.x; s.sy = p.y; }
+  else { const dist = Math.hypot(p.x-s.sx, p.y-s.sy), k = Math.min(1, .28 + dist/140); s.sx += (p.x-s.sx)*k; s.sy += (p.y-s.sy)*k; }
+  const x = s.sx, y = s.sy;
+
+  // finger over the toolbars → dwell-select instead of drawing
+  const el = s.mode !== 'erase' ? document.elementFromPoint(x, y) : null;
+  const onUI = el && el.closest('.top,.bottom');
+  const tgt = el && el.closest('[data-dwell]');
+  if (tgt) {
+    if (s.dw.el !== tgt) s.dw = { el:tgt, t0:now, done:false };
+    else if (!s.dw.done && now - s.dw.t0 >= DWELL_MS) { activate(tgt, h); s.dw.done = true; }
+  } else s.dw = { el:null, t0:0, done:false };
+
+  const leaving = s.cand !== s.mode;   // gesture changing: pause ink until it settles
+  if (leaving && s.st) { /* hold */ }
+  else if ((s.mode === 'draw' && !onUI) || s.mode === 'erase') {
+    if (!s.st) {
+      s.st = s.mode === 'draw' ? { t:'pen', c:pens[h].color, w:pens[h].size, pts:[] } : { t:'erase', w:s.r*2, pts:[] };
+      ops.push(s.st); if (ops.length > 400) { ops.shift(); }
+    }
+    const P = s.st.pts, last = P[P.length-1];
+    if (!last || Math.hypot(x-last.x, y-last.y) > 1.5) { P.push({ x, y }); seg(withDpr(ictx), s.st, P.length); ictx.restore(); }
+  } else endStroke(h);
+}
+
+/* ---------- overlay: cursors + dwell rings ---------- */
+const NAME = { draw:'畫畫', erase:'橡皮擦', hover:'停筆' };
+let lastStatus = '';
+function drawFx(now){
+  fctx.setTransform(dpr,0,0,dpr,0,0); fctx.clearRect(0,0,innerWidth,innerHeight);
+  const parts = [];
+  for (const h of ['L','R']) {
+    const s = hs[h]; if (!s.vis || s.sx == null) continue;
+    parts.push(`${h === 'L' ? '左手' : '右手'}・${NAME[s.mode]}`);
+    fctx.lineWidth = 3;
+    if (s.mode === 'erase') {
+      fctx.setLineDash([8,7]); fctx.strokeStyle = '#fff'; fctx.fillStyle = 'rgba(255,255,255,.12)';
+      fctx.beginPath(); fctx.arc(s.sx, s.sy, s.r, 0, Math.PI*2); fctx.fill(); fctx.stroke(); fctx.setLineDash([]);
+    } else {
+      const c = pens[h].color, rad = Math.max(7, pens[h].size/2 + 4);
+      fctx.beginPath(); fctx.arc(s.sx, s.sy, rad, 0, Math.PI*2);
+      if (s.mode === 'draw') { fctx.fillStyle = c; fctx.fill(); fctx.strokeStyle = '#fff'; fctx.stroke(); }
+      else { fctx.strokeStyle = c; fctx.stroke(); fctx.beginPath(); fctx.arc(s.sx, s.sy, 2.5, 0, Math.PI*2); fctx.fillStyle = '#fff'; fctx.fill(); }
+      if (s.dw.el && !s.dw.done) {
+        const k = Math.min(1, (now - s.dw.t0) / DWELL_MS);
+        fctx.beginPath(); fctx.arc(s.sx, s.sy, rad + 10, -Math.PI/2, -Math.PI/2 + k*Math.PI*2);
+        fctx.strokeStyle = '#ffd23f'; fctx.lineWidth = 4; fctx.stroke();
+      }
+    }
+  }
+  const txt = parts.length ? parts.join('　') : '把手舉到鏡頭前';
+  if (txt !== lastStatus) { $('status').textContent = txt; lastStatus = txt; }
+}
+
+/* ---------- main loop ---------- */
+function loop(){
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (landmarker && video.readyState >= 2 && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    let res; try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
+    const used = new Set();
+    (res.landmarks || []).forEach((lm, i) => {
+      const lab = res.handedness?.[i]?.[0]?.categoryName;
+      let h = lab === 'Left' ? 'R' : 'L';          // raw (un-mirrored) frame → labels are swapped
+      if (used.has(h)) h = h === 'L' ? 'R' : 'L';
+      used.add(h); update(h, lm, now);
+    });
+    for (const h of ['L','R']) if (!used.has(h) && hs[h].vis && now - hs[h].seen > 160) {
+      endStroke(h); Object.assign(hs[h], { vis:false, sx:null, mode:'hover', cand:'hover', n:0 }); hs[h].dw = { el:null, t0:0, done:false };
+    }
+  }
+  drawFx(now);
+}
+
+/* ---------- start ---------- */
+async function loadModel(){
+  const { FilesetResolver, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
+  const opts = d => ({ baseOptions:{ modelAssetPath:MODEL, delegate:d }, runningMode:'VIDEO', numHands:2,
+    minHandDetectionConfidence:.6, minHandPresenceConfidence:.5, minTrackingConfidence:.5 });
+  try { return await HandLandmarker.createFromOptions(files, opts('GPU')); }
+  catch (e) { return await HandLandmarker.createFromOptions(files, opts('CPU')); }
+}
+$('start').onclick = async () => {
+  const msg = $('msg'), btn = $('start');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    msg.textContent = '這個頁面要用 https 網址開啟才能使用相機。'; return;
+  }
+  btn.disabled = true; btn.textContent = '準備中…'; msg.textContent = '';
+  try {
+    const camP = navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } } });
+    const modelP = loadModel();
+    video.srcObject = await camP; await video.play();
+    btn.textContent = '載入手部 AI 模型…';
+    landmarker = await modelP;
+    $('intro').classList.add('hide');
+    try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+    resize(); loop();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '再試一次';
+    msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。'
+      : '啟動失敗：' + (e && e.message ? e.message : e);
+  }
+};
+
+/* ---------- save ---------- */
+let shotBlob = null, shotURL = null;
+$('save').onclick = () => {
+  for (const h in hs) endStroke(h);
+  const c = document.createElement('canvas'); c.width = ink.width; c.height = ink.height;
+  const x = c.getContext('2d'), mode = BG[bgi][0];
+  if (mode !== 'paper' && video.videoWidth) {
+    const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(c.width/vw, c.height/vh);
+    x.save(); x.translate(c.width, 0); x.scale(-1, 1);
+    x.drawImage(video, (c.width - vw*s)/2, (c.height - vh*s)/2, vw*s, vh*s); x.restore();
+  }
+  if (mode !== 'cam') { x.globalAlpha = BG[bgi][2]; x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.globalAlpha = 1; }
+  x.drawImage(ink, 0, 0);
+  c.toBlob(b => {
+    shotBlob = b; if (shotURL) URL.revokeObjectURL(shotURL);
+    shotURL = URL.createObjectURL(b); $('shotImg').src = shotURL; $('shot').classList.remove('hide');
+  }, 'image/png');
+};
+$('shotClose').onclick = () => $('shot').classList.add('hide');
+$('shotSave').onclick = async () => {
+  const name = `空中手繪-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.png`;
+  const file = new File([shotBlob], name, { type:'image/png' });
+  try { if (navigator.canShare?.({ files:[file] })) { await navigator.share({ files:[file] }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = shotURL; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+};
+}
+</script>
+</body>
+</html>
