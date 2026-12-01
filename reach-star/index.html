@@ -270,6 +270,7 @@ tr.cur td{color:var(--acc)}
     <span class="sp"></span>
     <span class="lbl">剩</span><span class="big" id="hTime">--</span>
     <span class="sp"></span>
+    <button id="soundBtn" style="display:none;background:#c0392b;border-color:#fff">🔊 開啟聲音</button>
     <button id="pauseBtn">暫停</button>
     <button id="endBtn">結束</button>
   </div>
@@ -561,12 +562,13 @@ function drawPose(){
 // ---- 坐姿基準 ----
 function beginGame(){
   skipComp = false;
-  if (S.comp !== 'off' && (poseLandmarker || fakePose)) beginPosture(); else beginCount();
+  if (S.comp !== 'off' && (poseLandmarker || fakePose)) beginPosture(); else beginCountOrAudio();
 }
+function beginCountOrAudio(){ if (S.mode === 'rhythm') beginRhythmCheck(); else beginCount(); }
 function beginPosture(){
   phase = 'posture'; comp.B = null; posture = {samples: [], need: 3};
   $('#hud').style.visibility = 'hidden'; setBanner('');
-  panel('坐姿基準', '請坐正、肩膀放鬆，看著畫面。', [['跳過代償偵測', () => { skipComp = true; beginCount(); }, true]]);
+  panel('坐姿基準', '請坐正、肩膀放鬆，看著畫面。', [['跳過代償偵測', () => { skipComp = true; beginCountOrAudio(); }, true]]);
 }
 function updatePosture(dt, now){
   const seen = pose && now - poseSeen < 400;
@@ -574,7 +576,7 @@ function updatePosture(dt, now){
     posture.samples.push(poseMetrics(pose)); posture.need -= dt;
     $('#pD').textContent = (pose.earOk ? '很好，保持坐正不動… ' : '看不到耳朵，聳肩偵測會關閉；保持坐正… ') + Math.max(0, Math.ceil(posture.need)) + ' 秒';
   } else $('#pD').textContent = '看不到兩邊肩膀。請把平板往後放一點，讓頭和兩邊肩膀都在畫面裡。';
-  if (posture.need <= 0){ comp.B = avgMetrics(posture.samples.slice(-60)); tone(660, .12); beginCount(); }
+  if (posture.need <= 0){ comp.B = avgMetrics(posture.samples.slice(-60)); tone(660, .12); beginCountOrAudio(); }
 }
 
 // ================= 幾何 =================
@@ -607,13 +609,55 @@ const toPx = poly => poly.map(p => ({x: p.x * W, y: p.y * H}));
 
 // ================= 音效 =================
 let ac = null;
-function audioInit(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
+let master = null, silentEl = null;
+function silentWavURL(){
+  // 0.5 秒無聲 WAV，用 <audio> 循環播放，讓 iOS 進入「媒體播放」模式，靜音鍵打開時網頁仍有聲音
+  const sr = 8000, n = sr / 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], {type: 'audio/wav'}));
+}
+function audioInit(){
+  try {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    if (!silentEl){ silentEl = new Audio(silentWavURL()); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); }
+    silentEl.play().catch(() => {});
+    if (!ac){
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
+      master = ac.createGain(); master.gain.value = 1.6;
+      master.connect(comp); comp.connect(ac.destination);
+      ac.onstatechange = () => soundBtnSync();
+    }
+    ac.resume().catch(() => {});
+    // iOS 需要在點擊當下播一個聲音才會真正解鎖
+    const b = ac.createBuffer(1, 1, 22050), src = ac.createBufferSource();
+    src.buffer = b; src.connect(ac.destination); src.start(0);
+  } catch (e) {}
+  soundBtnSync();
+}
+const audioOK = () => !!(ac && ac.state === 'running');
+function soundBtnSync(){
+  const b = document.getElementById('soundBtn'); if (!b) return;
+  b.style.display = (phase === 'play' || phase === 'count' || phase === 'pause') && !audioOK() ? '' : 'none';
+}
+// 等音效引擎真的跑起來（最多 ms 毫秒）
+function waitAudio(ms){
+  return new Promise(res => {
+    if (audioOK()) return res(true);
+    const t0 = performance.now();
+    const tick = () => { if (audioOK()) return res(true); if (performance.now() - t0 > ms) return res(false); setTimeout(tick, 60); };
+    tick();
+  });
+}
 function tone(f, d = .12, type = 'sine', vol = .25, delay = 0){
   if (!ac) return;
   const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.value = f;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + d);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + .02);
+  o.connect(g); g.connect(master || ac.destination); o.start(t); o.stop(t + d + .02);
 }
 function hitSound(streak){ const b = 523 * Math.pow(2, Math.min(streak, 12) / 12); tone(b, .14, 'triangle'); tone(b * 1.5, .2, 'sine', .2, .08); }
 function popSound(){ tone(880, .06, 'square', .08); tone(1320, .1, 'sine', .15, .03); }
@@ -712,8 +756,21 @@ function finishCalib(){
 }
 
 // ================= 倒數＆遊戲共用 =================
+async function beginRhythmCheck(){
+  phase = 'audiocheck'; $('#hud').style.visibility = 'hidden'; setBanner('');
+  audioInit();
+  if (await waitAudio(400)){ beginCount(); return; }
+  panel('開啟音樂 🔊', '平板把聲音暫停了。請點下面的按鈕開啟音樂；也請確認平板音量有開、側邊靜音鍵沒打開。', [
+    ['🔊 開啟音樂並開始', async () => {
+      audioInit(); tone(523, .15); tone(784, .2, 'sine', .25, .12);
+      if (await waitAudio(1500)) beginCount();
+      else $('#pD').textContent = '還是沒有聲音。請檢查音量與靜音鍵後再點一次，或選「不要音樂」。';
+    }],
+    ['不要音樂，直接開始', () => beginCount(), true]
+  ]);
+}
 function beginCount(){
-  phase = 'count'; countT = 3.2; panel(null);
+  phase = 'count'; setTimeout(soundBtnSync, 0); countT = 3.2; panel(null);
   $('#hud').style.visibility = 'visible';
   newGame(); updHud();
 }
@@ -743,12 +800,14 @@ function updHud(){
   $('#hScore').textContent = game ? game.score : 0;
   $('#hTime').textContent = game ? Math.max(0, Math.ceil(game.dur - game.t)) : '--';
 }
+$('#soundBtn').onclick = () => { audioInit(); tone(660, .12); setTimeout(soundBtnSync, 300); };
 $('#pauseBtn').onclick = () => {
   if (phase === 'play'){ phase = 'pause'; $('#pauseBtn').textContent = '繼續'; rhythmPause(true); panel('暫停中', '休息一下，準備好再繼續。', [['繼續', () => $('#pauseBtn').onclick()], ['結束這回合', () => finish(), true]]); }
   else if (phase === 'pause'){ phase = 'play'; $('#pauseBtn').textContent = '暫停'; panel(null); rhythmPause(false); }
 };
 $('#endBtn').onclick = () => {
   if (phase === 'play' || phase === 'pause' || phase === 'count') finish();
+  else if (phase === 'audiocheck'){ phase = 'idle'; panel(null); stopCamera(); show('setup'); }
   else if (phase === 'calib' || phase === 'posture'){ phase = 'idle'; panel(null); stopCamera(); show('setup'); }
 };
 
@@ -1397,6 +1456,7 @@ function makeSong(){
 }
 const CHORD = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]], BASS = [48, 45, 41, 43];
 function rnow(){ return game.rh && game.rh.useAC ? ac.currentTime : game.t; }
+let rhStall = false;
 function rhythmPause(on){
   if (!game || !game.rh || !game.rh.useAC || !ac) return;
   try { on ? ac.suspend() : ac.resume(); } catch (e) {}
@@ -1406,7 +1466,7 @@ function toneAt(t, f, d, type, vol){
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.value = f;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + d);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + .03);
+  o.connect(g); g.connect(master || ac.destination); o.start(t); o.stop(t + d + .03);
 }
 function scheduleMusic(r, now){
   if (!r.useAC) return;
@@ -1414,13 +1474,14 @@ function scheduleMusic(r, now){
     const i = r.nextBeat, tb = r.t0 + i * r.spb, bar = Math.floor(i / 4), beat = i % 4;
     if (tb >= now - .05){
       const c = r.song.prog[bar % r.song.prog.length];
-      toneAt(tb, beat === 0 ? 1500 : 1900, .035, 'square', beat === 0 ? .07 : .04);
-      if (beat === 0 || beat === 2) toneAt(tb, midiHz(BASS[c]), r.spb * .9, 'sine', .2);
-      if (beat === 0) CHORD[c].forEach(n => toneAt(tb, midiHz(n), r.spb * 3.8, 'triangle', .035));
+      toneAt(tb, beat === 0 ? 1500 : 1900, .04, 'square', beat === 0 ? .09 : .055);
+      if (beat === 0 || beat === 2){ toneAt(tb, midiHz(BASS[c]), r.spb * .9, 'sine', .3); toneAt(tb, midiHz(BASS[c] + 12), r.spb * .6, 'triangle', .1); }
+      if (beat === 0) CHORD[c].forEach(n => toneAt(tb, midiHz(n), r.spb * 3.8, 'triangle', .06));
       const m = r.song.mel[i % r.song.mel.length];
       if (m){
-        toneAt(tb, midiHz(m.n), r.spb * m.d * (m.half ? .45 : .9), 'triangle', .15);
-        if (m.half) toneAt(tb + r.spb / 2, midiHz(m.half), r.spb * .45, 'triangle', .13);
+        toneAt(tb, midiHz(m.n), r.spb * m.d * (m.half ? .45 : .9), 'triangle', .3);
+        toneAt(tb, midiHz(m.n + 12), r.spb * m.d * (m.half ? .4 : .7), 'sine', .07);
+        if (m.half) toneAt(tb + r.spb / 2, midiHz(m.half), r.spb * .45, 'triangle', .27);
       }
     }
     r.nextBeat++;
@@ -1434,7 +1495,13 @@ M.rhythm = {
   banner(){ return '🎵 跟著音樂，圈圈縮到剛好時碰！'; },
   update(dt){
     const r = game.rh, now = rnow();
-    if (r.t0 == null){ r.useAC = !!(ac && ac.state === 'running'); r.t0 = rnow() + .5; scheduleMusic(r, rnow()); return; }
+    if (r.t0 == null){ r.useAC = audioOK(); r.t0 = rnow() + .5; scheduleMusic(r, rnow()); return; }
+    if (r.useAC && !audioOK()){
+      // 音樂被系統暫停：時間也停住，等治療師點「開啟聲音」
+      if (!rhStall){ rhStall = true; soundBtnSync(); try { ac.resume().catch(() => {}); } catch (e) {} }
+      return;
+    }
+    if (rhStall){ rhStall = false; soundBtnSync(); }
     scheduleMusic(r, now);
     const appr = 2 * r.spb;
     while (r.t0 + r.nextNote * r.spb - appr <= now){
@@ -1612,7 +1679,7 @@ function sessStats(g){
 // ================= 結算 =================
 function finish(){
   if (!game || phase === 'done') return;
-  phase = 'done'; panel(null); setBanner(''); $('#hint').style.display = 'none'; $('#pauseBtn').textContent = '暫停';
+  phase = 'done'; panel(null); setBanner(''); $('#soundBtn').style.display = 'none'; $('#hint').style.display = 'none'; $('#pauseBtn').textContent = '暫停';
   const st = sessStats(game), e = elder();
   if (S.neglect !== 'off' && S.mode !== 'sort') e.neg[S.neglect] = +game.neg.toFixed(2);
   const hullN = calib ? calib.all : null;
@@ -1871,6 +1938,7 @@ window.__rs = {
   begin(mode){ S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginGame(); ensureLoop(); },
   comp: () => comp,
   rnow: () => rnow(), photos: () => photos.length,
+  ac: () => ac, master: () => master,
   game: () => game, phase: () => phase, finish, M
 };
 </script>
