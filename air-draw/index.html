@@ -210,12 +210,13 @@ let cops = artOps[0];
 function layoutArt(){
   const top = document.querySelector('.top').getBoundingClientRect().bottom + 8;
   const bot = document.querySelector('.bottom').getBoundingClientRect().top - 8;
-  const s = Math.max(120, Math.min(innerWidth - 20, bot - top, 640));
-  AB = { x:(innerWidth - s)/2, y: top + Math.max(0, (bot - top - s)/2), s };
-  const W = Math.round(s), H = W;
+  const bb = artBounds(artIdx), aw = Math.max(120, innerWidth - 16), ah = Math.max(120, bot - top);
+  const k = Math.min(aw / bb.w, ah / bb.h, 900 / bb.w), dw = bb.w*k, dh = bb.h*k;
+  AB = { x:(innerWidth - dw)/2, y: top + (ah - dh)/2, s:dw };
+  const W = Math.round(dw), H = Math.round(dh);
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const o = off.getContext('2d', { willReadFrequently:true });
-  drawArt(o, W/400);
+  drawArt(o, W / bb.w);
   const a = o.getImageData(0,0,W,H).data, N = W*H, lab = new Int32Array(N), q = new Int32Array(N);
   for (let i = 0; i < N; i++) if (a[i*4+3] > 70) lab[i] = -1;
   regs = [null];
@@ -243,12 +244,24 @@ function layoutArt(){
   }
   G = { W, H, lab, painted: new Uint8Array(N) };
   actx.setTransform(1,0,0,1,0,0); actx.clearRect(0,0,artC.width,artC.height);
-  actx.setTransform(dpr,0,0,dpr,dpr*AB.x,dpr*AB.y); drawArt(actx, AB.s/400);
+  actx.setTransform(dpr,0,0,dpr,dpr*AB.x,dpr*AB.y); drawArt(actx, AB.s / bb.w);
   $('artName').textContent = ARTS[artIdx].name;
 }
-function drawArt(ctx, k){
+function artBounds(i){               // tight box around the drawing (art units), so every picture fills the space
+  const A = ARTS[i]; if (A.bb) return A.bb;
+  const c = document.createElement('canvas'); c.width = c.height = 480;
+  const x = c.getContext('2d', { willReadFrequently:true }); x.translate(40, 40);
+  const keep = artIdx; artIdx = i; drawArt(x, 1, true); artIdx = keep;
+  const d = x.getImageData(0,0,480,480).data;
+  let x0 = 480, y0 = 480, x1 = 0, y1 = 0;
+  for (let y = 0; y < 480; y++) for (let xx = 0; xx < 480; xx++) if (d[(y*480+xx)*4+3]) {
+    if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const pad = 6;
+  return A.bb = { x:x0-40-pad, y:y0-40-pad, w:x1-x0+1+pad*2, h:y1-y0+1+pad*2 };
+}
+function drawArt(ctx, k, raw){
   const A = ARTS[artIdx];
-  ctx.save(); ctx.scale(k, k);
+  ctx.save(); ctx.scale(k, k); if (!raw) ctx.translate(-A.bb.x, -A.bb.y);
   ctx.strokeStyle = ctx.fillStyle = '#1b1b22'; ctx.lineWidth = 7; ctx.lineCap = ctx.lineJoin = 'round';
   for (const d of A.lines) ctx.stroke(new Path2D(d));
   for (const d of A.dots) ctx.fill(new Path2D(d));
