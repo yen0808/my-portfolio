@@ -117,16 +117,28 @@ tr.cur td{color:var(--acc)}
       <button data-v="sort">🧺 分類放籃子<small>分類判斷・跨身體搬運</small></button>
       <button data-v="order">🔢 照順序點<small>注意力・順序</small></button>
       <button data-v="memory">⭐ 閃現記位置<small>視覺空間記憶</small></button>
+      <button data-v="shop">🏪 柑仔店<small>聽名字拿東西</small></button>
+      <button data-v="market">🧺 菜市場買菜<small>記住清單再買</small></button>
+      <button data-v="rhythm">🎵 老歌打節拍<small>跟著音樂碰</small></button>
     </div>
   </div>
 
-  <div class="row" id="countRow"><label>起始難度（照順序＝幾個數字；記位置＝盒子多寡）</label>
+  <div class="row" id="countRow"><label>起始難度（照順序＝幾個數字；記位置＝盒子多寡；柑仔店＝貨架上幾樣；菜市場＝清單長度）</label>
     <div class="seg" data-key="count">
       <button data-v="3">3<small>最簡單</small></button>
       <button data-v="4">4</button>
       <button data-v="5">5</button>
       <button data-v="6">6<small>最難</small></button>
     </div>
+  </div>
+
+  <div class="row" id="tempoRow"><label>音樂速度</label>
+    <div class="seg" data-key="tempo">
+      <button data-v="slow">慢<small>66 拍／分</small></button>
+      <button data-v="mid">中<small>80 拍／分</small></button>
+      <button data-v="fast">快<small>96 拍／分</small></button>
+    </div>
+    <div class="note">旋律是程式現場產生的懷舊風曲子，每次都不太一樣。每兩拍出現一個目標，圈圈縮到剛好時碰到最準。</div>
   </div>
 
   <div class="grid2">
@@ -219,6 +231,14 @@ tr.cur td{color:var(--acc)}
     </div>
   </div>
 
+  <div class="row"><label>拍照留念（碰到的瞬間自動拍，結束後拼成一張圖）</label>
+    <div class="seg" data-key="photo">
+      <button data-v="on">開</button>
+      <button data-v="off">關</button>
+    </div>
+    <div class="note">照片只留在這次的結果頁，不會存進平板；分享前請先徵得長輩與家屬同意。</div>
+  </div>
+
   <details class="row"><summary>進階：左右手辨識相反時</summary>
     <div class="seg" data-key="swap" style="margin-top:8px">
       <button data-v="off">正常</button>
@@ -246,6 +266,8 @@ tr.cur td{color:var(--acc)}
   <div id="hud">
     <span class="lbl">得分</span><span class="big" id="hScore">0</span>
     <span class="sp"></span>
+    <span id="hRecBox" style="display:none"><span class="lbl">最佳</span><span class="big" id="hRec" style="color:#ffd166">0</span></span>
+    <span class="sp"></span>
     <span class="lbl">剩</span><span class="big" id="hTime">--</span>
     <span class="sp"></span>
     <button id="pauseBtn">暫停</button>
@@ -268,6 +290,15 @@ tr.cur td{color:var(--acc)}
   <p class="score" id="rScore">0</p>
   <div style="font-size:22px;font-weight:700" id="rPraise"></div>
   <div class="stats" id="rStats"></div>
+
+  <div class="row noprint" id="photoRow"><h2>今天的精彩瞬間 📸</h2>
+    <canvas id="collage" class="chart" style="max-width:480px;margin:0 auto"></canvas>
+    <div class="cta" style="justify-content:center">
+      <button class="btn small" id="sharePhoto">傳給家人</button>
+      <button class="btn ghost small" id="savePhoto">下載照片</button>
+    </div>
+    <div class="note" style="text-align:center">照片只在這個畫面，離開後就不見了；要留請按下載。分享前請先徵得長輩與家屬同意。</div>
+  </div>
 
   <div class="row"><h2>左右側比較（以長輩身體中線分）</h2>
     <div class="sides" id="rSides"></div>
@@ -335,12 +366,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.elders = db.elders || {};
-const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid'}, db.settings || {});
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on'}, db.settings || {});
 function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 
 // ================= 設定畫面 =================
 function syncRows(){
-  $('#countRow').style.display = (S.mode === 'order' || S.mode === 'memory') ? '' : 'none';
+  $('#countRow').style.display = ['order', 'memory', 'shop', 'market'].includes(S.mode) ? '' : 'none';
+  $('#tempoRow').style.display = S.mode === 'rhythm' ? '' : 'none';
   $('#negNote').textContent = S.neglect === 'off' ? '' :
     (S.mode === 'sort' ? '「分類放籃子」籃子位置固定，忽略側推進不適用。' : '開啟時會取代「目標出現區域」。推進程度會記在這位長輩名下，下次接著練。');
   $('#compNote').textContent = S.comp === 'off' ? '' :
@@ -599,12 +631,12 @@ const SORT_VEG = ['🥕', '🥦', '🌽', '🥬', '🥒', '🧅', '🧄', '🍠'
 const COLORS = [{n:'紅色', c:'#ff3b3b'}, {n:'黃色', c:'#ffd60a'}, {n:'綠色', c:'#2ecc71'}, {n:'藍色', c:'#2f80ff'}, {n:'紫色', c:'#b05cf0'}];
 const HAND_COLOR = {left:'#4fc3f7', right:'#ffb74d'};
 const REACH_BAND = {in:[.4, .78], edge:[.85, 1.0], over:[1.0, 1.12]};
-const MODE_TXT = {fruit:'摘果子', bubble:'拍泡泡', color:'只碰指定顏色', sort:'分類放籃子', order:'照順序點', memory:'閃現記位置'};
+const MODE_TXT = {fruit:'摘果子', bubble:'拍泡泡', color:'只碰指定顏色', sort:'分類放籃子', order:'照順序點', memory:'閃現記位置', shop:'柑仔店', market:'菜市場買菜', rhythm:'老歌打節拍'};
 const HAND_TXT = {any:'任一手', left:'左手', right:'右手', alt:'左右交替'};
 const ZONE_TXT = {all:'全範圍', left:'偏左', right:'偏右', cross:'跨中線', high:'高處'};
 const REACH_TXT = {in:'範圍內', edge:'邊緣', over:'稍超出'};
 const NEG_TXT = {off:'', left:'左側忽略訓練', right:'右側忽略訓練'};
-const COG = m => m === 'color' || m === 'sort' || m === 'order' || m === 'memory';
+const COG = m => ['color', 'sort', 'order', 'memory', 'shop', 'market'].includes(m);
 
 function show(id){ ['setup', 'result'].forEach(s => $('#' + s).classList.toggle('on', s === id)); $('#stage').classList.toggle('on', id === 'stage'); }
 function panel(title, desc, btns){
@@ -693,15 +725,27 @@ function newGame(){
     compOn: S.comp !== 'off' && !!comp.B && !skipComp,
     midX: centroid(hullN).x, neg: S.neglect !== 'off' ? (e.neg[S.neglect] ?? 0.2) : 0, level: +S.count, roundErr:0};
   particles = []; floats = []; bannerHTML = null; setBanner(''); compReset();
+  photos = []; lastSnap = -99;
+  // 個人紀錄：同模式、同回合長度（節拍再加同速度）
+  const same = e.sessions.filter(x => x.mode === S.mode && (x.durSet ?? x.dur) === game.dur && (S.mode !== 'rhythm' || x.tempo === S.tempo));
+  game.record = same.length ? Math.max(...same.map(x => x.score)) : null;
+  game.lastScore = same.length ? same[same.length - 1].score : null;
+  game.broke = false;
+  $('#hRecBox').style.display = game.record != null ? '' : 'none';
+  $('#hRec').textContent = game.record ?? '';
   M[S.mode].init && M[S.mode].init();
+}
+function recordBanner(){
+  if (game.record == null) return '第一次挑戰這個模式，加油！💪';
+  return `上次 <b>${game.lastScore}</b> 個・最佳 <b style="color:#ffd166">${game.record}</b> 個，今天挑戰看看！`;
 }
 function updHud(){
   $('#hScore').textContent = game ? game.score : 0;
   $('#hTime').textContent = game ? Math.max(0, Math.ceil(game.dur - game.t)) : '--';
 }
 $('#pauseBtn').onclick = () => {
-  if (phase === 'play'){ phase = 'pause'; $('#pauseBtn').textContent = '繼續'; panel('暫停中', '休息一下，準備好再繼續。', [['繼續', () => $('#pauseBtn').onclick()], ['結束這回合', () => finish(), true]]); }
-  else if (phase === 'pause'){ phase = 'play'; $('#pauseBtn').textContent = '暫停'; panel(null); }
+  if (phase === 'play'){ phase = 'pause'; $('#pauseBtn').textContent = '繼續'; rhythmPause(true); panel('暫停中', '休息一下，準備好再繼續。', [['繼續', () => $('#pauseBtn').onclick()], ['結束這回合', () => finish(), true]]); }
+  else if (phase === 'pause'){ phase = 'play'; $('#pauseBtn').textContent = '暫停'; panel(null); rhythmPause(false); }
 };
 $('#endBtn').onclick = () => {
   if (phase === 'play' || phase === 'pause' || phase === 'count') finish();
@@ -725,7 +769,7 @@ function sampleTarget(handReq, r, opts = {}){
   for (const p of allPx){ xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); }
   let band = opts.band || REACH_BAND[S.reach] || REACH_BAND.in;
   if (negOn) band = [.25, Math.max(1.05, band[1])];
-  const top = 80 * DPR + r + (COG(S.mode) ? 56 * DPR : 0), m = r + 8 * DPR;
+  const top = 80 * DPR + r + (M[S.mode].banner ? 56 * DPR : 0) + (opts.topExtra || 0), m = r + 8 * DPR;
   const avoid = (opts.avoid || []).concat(game.targets.filter(t => !t.dead).map(t => ({x: t.x * W, y: t.y * H})));
   let best = null, bestPen = Infinity;
   for (let i = 0; i < 140; i++){
@@ -746,6 +790,7 @@ function sampleTarget(handReq, r, opts = {}){
       else if (S.zone === 'cross' && handReq) pen += (handReq === 'right' ? Math.max(0, p.x - (midX - W * .04)) : Math.max(0, (midX + W * .04) - p.x)) / r;
     }
     if (opts.up) pen += Math.max(0, d.y + .2) * 3;
+    if (opts.side && !negOn && S.zone === 'all') pen += (opts.side === 'L' ? Math.max(0, p.x - midX) : Math.max(0, midX - p.x)) / r;
     for (const q of avoid){ const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < r * 2.3) pen += (r * 2.3 - dd) / r * 2; }
     if (pen < bestPen){ best = p; bestPen = pen; }
     if (pen === 0) break;
@@ -797,7 +842,84 @@ function good(t, rt, o = {}){
   floats.push({x: fx.x, y: fx.y - radius() * 1.2, txt, life: 1.2});
   hitSound(game.streak);
   if (!o.noNeg) negAdapt(true);
+  if (game.record != null && !game.broke){
+    if (game.score > game.record){
+      game.broke = true;
+      floats.push({x: W / 2, y: H * .42, txt: '🏆 破紀錄！', life: 2.2, size: 72});
+      burst(W / 2, H * .45, '#ffd166'); burst(W * .3, H * .5, '#ff7eb6'); burst(W * .7, H * .5, '#7cfc9a');
+      chord(); $('#hRec').textContent = game.score; snap(true); return;
+    }
+    if (game.score === game.record && game.record > 0) hint('追平紀錄！再 1 個就破紀錄 💪', 2.2);
+    else if (game.score === game.record - 2 && game.record > 3) hint('再 3 個就破紀錄！', 1.8);
+  } else if (game.broke) $('#hRec').textContent = game.score;
+  snap(game.streak >= 5 && game.streak % 5 === 0);
 }
+
+// ================= 拍照留念 =================
+let photos = [], lastSnap = -99, photoSess = null;
+function snap(prio){
+  if (S.photo !== 'on' || !game) return;
+  if (!prio && (game.t - lastSnap < 6 || photos.length >= 10)) return;
+  lastSnap = game.t;
+  const score = game.score;
+  setTimeout(() => {
+    try {
+      const w = 640, h = Math.round(640 * H / W), c = document.createElement('canvas');
+      c.width = w; c.height = h; c.getContext('2d').drawImage(cv, 0, 0, w, h);
+      if (photos.length >= 10){ const i = photos.findIndex(p => !p.prio); photos.splice(i >= 0 ? i : 0, 1); }
+      photos.push({c, prio, score});
+    } catch (e) {}
+  }, 160);
+}
+function choosePhotos(n){
+  if (photos.length <= n) return photos.slice();
+  const pr = photos.filter(p => p.prio).slice(-2), rest = photos.filter(p => !pr.includes(p));
+  const k = n - pr.length, out = [];
+  for (let i = 0; i < k; i++) out.push(rest[Math.round(i * (rest.length - 1) / Math.max(1, k - 1))]);
+  return [...new Set(out.concat(pr))].sort((a, b) => a.score - b.score).slice(0, n);
+}
+function drawCollage(s){
+  const cvs = $('#collage'), CW = 1080, CH = 1350;
+  cvs.width = CW; cvs.height = CH;
+  const c = cvs.getContext('2d');
+  c.fillStyle = '#fff7e6'; c.fillRect(0, 0, CW, CH);
+  c.fillStyle = '#f2c46d'; c.fillRect(0, 0, CW, 18); c.fillRect(0, CH - 18, CW, 18);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#b45309'; c.font = '900 74px -apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+  c.fillText('伸手摘星', CW / 2, 92);
+  c.fillStyle = '#5b4a2f'; c.font = '500 38px -apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+  const d = new Date(s.date);
+  c.fillText(`${elderName()}・${d.getMonth() + 1}/${d.getDate()}・${MODE_TXT[s.mode]}`, CW / 2, 160);
+  const ps = choosePhotos(4), top = 210, bottom = 1110, gap = 22, pad = 40;
+  const cols = ps.length >= 3 ? 2 : 1, rows = ps.length >= 3 ? 2 : ps.length;
+  const cw = (CW - pad * 2 - gap * (cols - 1)) / cols, ch = (bottom - top - gap * (rows - 1)) / rows;
+  ps.forEach((p, i) => {
+    const x = pad + (i % cols) * (cw + gap), y = top + Math.floor(i / cols) * (ch + gap);
+    const sc = Math.max(cw / p.c.width, ch / p.c.height), sw = cw / sc, sh = ch / sc;
+    c.save(); c.beginPath(); c.roundRect ? c.roundRect(x, y, cw, ch, 28) : c.rect(x, y, cw, ch); c.clip();
+    c.drawImage(p.c, (p.c.width - sw) / 2, (p.c.height - sh) / 2, sw, sh, x, y, cw, ch);
+    c.restore();
+    c.strokeStyle = '#ffffff'; c.lineWidth = 8; c.beginPath(); c.roundRect ? c.roundRect(x, y, cw, ch, 28) : c.rect(x, y, cw, ch); c.stroke();
+  });
+  c.fillStyle = '#b45309'; c.font = '900 64px -apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+  c.fillText(`今天碰到 ${s.score} 個！`, CW / 2, 1180);
+  c.fillStyle = '#5b4a2f'; c.font = '600 40px -apple-system,"PingFang TC","Noto Sans TC",sans-serif';
+  c.fillText(s.newRecord ? '🏆 破個人紀錄，太厲害了！' : '繼續加油，下次更棒 💪', CW / 2, 1260);
+}
+function collageBlob(){ return new Promise(r => $('#collage').toBlob(r, 'image/jpeg', .9)); }
+function collageName(){ const d = new Date(photoSess ? photoSess.date : Date.now()); return `伸手摘星_${elderName()}_${d.getMonth() + 1}-${d.getDate()}.jpg`; }
+$('#savePhoto').onclick = async () => {
+  const b = await collageBlob(); if (!b) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = collageName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('#sharePhoto').onclick = async () => {
+  const b = await collageBlob(); if (!b) return;
+  const f = new File([b], collageName(), {type: 'image/jpeg'});
+  if (navigator.canShare && navigator.canShare({files: [f]})){
+    try { await navigator.share({files: [f], title: '伸手摘星', text: `${elderName()} 今天碰到 ${photoSess ? photoSess.score : ''} 個！`}); } catch (e) {}
+  } else $('#savePhoto').onclick();
+};
 function lost(t, type, pos){ game.streak = 0; if (type === 'miss') game.miss++; else game.skip++; record(type, t, {}, pos); negAdapt(false); }
 function wrongPick(t, extra, pos){ game.errors++; game.roundErr++; game.streak = 0; record('error', t, extra, pos); soft(); }
 function negAdapt(ok){
@@ -1099,6 +1221,260 @@ function memEnd(ok){
   game.roundErr = 0; game.clearAt = game.t + (ok ? 1.3 : 2.4);
 }
 
+// ---- 柑仔店：聽名字拿東西 ----
+const SHOP = [{e:'🍬',n:'糖果'},{e:'🍭',n:'棒棒糖'},{e:'🥤',n:'汽水'},{e:'🍘',n:'仙貝'},{e:'🍪',n:'餅乾'},{e:'🥜',n:'花生'},
+  {e:'🥚',n:'茶葉蛋'},{e:'🍧',n:'剉冰'},{e:'🍞',n:'麵包'},{e:'🍙',n:'飯糰'},{e:'🧋',n:'珍珠奶茶'},{e:'🍦',n:'霜淇淋'}];
+M.shop = {
+  init(){ game.shopEasy = true; game.clean = 0; game.want = null; },
+  banner(){ const w = game.want; if (!w) return '🏪 柑仔店開張囉！'; return `老闆：幫我拿 ${game.shopEasy ? w.e + ' ' : ''}<b style="color:#ffd166;font-size:32px">${w.n}</b>`; },
+  update(dt){
+    if (!game.targets.length && game.spawnCD <= 0) spawnShopSet();
+    for (const t of game.targets){
+      if (t.dead || !dwellStep(t, dt)) continue;
+      if (t.correct){ good(t, game.t - t.born, {txt: pick(['拿對了！', '謝謝光臨！', '就是這個！'])}); game.targets.forEach(o => o.dead = true); game.spawnCD = .7; shopRoundEnd(); break; }
+      t.dead = true; wrongPick(t, {want: game.want.n, got: t.item.n}); burst(t.x * W, t.y * H, '#8a96a8');
+      hint(`這是${t.item.n}，要拿${game.want.n}喔`, 2);
+    }
+    const cor = game.targets.find(t => t.correct && !t.dead);
+    if (cor && game.t - cor.born > 15){ lost(cor, 'skip'); game.roundErr += 2; game.targets.forEach(o => o.dead = true); game.spawnCD = .7; hint('沒關係，換下一位客人 😊'); shopRoundEnd(); }
+  },
+  draw(){
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of game.targets){
+      const {x, y, rr} = popIn(t);
+      ctx.fillStyle = 'rgba(214,160,96,.85)'; roundRect(x - rr, y - rr, rr * 2, rr * 2, rr * .28); ctx.fill();
+      ctx.fillStyle = 'rgba(120,72,30,.9)'; ctx.fillRect(x - rr, y + rr * .62, rr * 2, rr * .2);
+      ctx.font = `${rr * 1.15}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.item.e, x, y - rr * .05);
+      decor(t, x, y, rr * 1.08);
+    }
+  }
+};
+function spawnShopSet(){
+  const n = clamp(game.level, 3, 6), r = radius() * .9;
+  const items = [...SHOP].sort(() => Math.random() - .5).slice(0, n);
+  const want = pick(items); game.want = want;
+  const hand = requiredHand();
+  const p = sampleTarget(hand, r, {avoid: game.lastPos ? [game.lastPos] : []});
+  game.lastPos = p;
+  game.targets.push(mkTarget(p, {hand, item: want, correct: true, rs: .9}));
+  for (const it of items){ if (it === want) continue; game.targets.push(mkTarget(sampleTarget(null, r, {free: true}), {hand: null, item: it, correct: false, rs: .9})); }
+}
+function shopRoundEnd(){
+  if (S.adaptive === 'on'){
+    if (game.roundErr === 0){
+      if (++game.clean >= 3){
+        game.clean = 0;
+        if (game.level < 6) game.level++;
+        else if (game.shopEasy){ game.shopEasy = false; hint('進階：老闆只說名字囉 👂', 2.4); }
+      }
+    } else {
+      game.clean = 0;
+      if (game.roundErr >= 2){ if (!game.shopEasy) game.shopEasy = true; else if (game.level > 3) game.level--; }
+    }
+  }
+  game.roundErr = 0;
+}
+
+// ---- 菜市場：記住清單再買 ----
+const MARKET = [{e:'🥬',n:'高麗菜'},{e:'🥕',n:'紅蘿蔔'},{e:'🍅',n:'番茄'},{e:'🌽',n:'玉米'},{e:'🍌',n:'香蕉'},{e:'🍎',n:'蘋果'},
+  {e:'🐟',n:'魚'},{e:'🍗',n:'雞腿'},{e:'🥚',n:'雞蛋'},{e:'🧄',n:'大蒜'},{e:'🍠',n:'地瓜'},{e:'🍊',n:'橘子'},{e:'🍉',n:'西瓜'},{e:'🦐',n:'蝦子'},{e:'🍄',n:'香菇'}];
+M.market = {
+  banner(){
+    const m = game.mk; if (!m) return '🧺 去菜市場買菜囉！';
+    if (m.phase === 'show') return '記住今天要買的東西！';
+    if (m.phase === 'buy') return `已買 <b style="color:#ffd166">${m.got} / ${m.k}</b>　清單上的東西在哪裡？`;
+    return m.got === m.k ? '全部買齊了！🎉' : '清單是這些喔 👇';
+  },
+  update(dt){
+    if (game.clearAt != null){ if (game.t >= game.clearAt){ game.targets = []; game.clearAt = null; game.mk = null; game.spawnCD = .5; } return; }
+    if (!game.mk && game.spawnCD <= 0) startMarket();
+    const m = game.mk; if (!m) return;
+    if (m.phase === 'show'){ if (game.t - m.t0 > m.showDur){ m.phase = 'buy'; spawnStall(); m.t1 = game.t; m.last = game.t; tone(440, .12); } return; }
+    if (m.phase !== 'buy') return;
+    if (m.cue > 0) m.cue -= dt;
+    for (const t of game.targets){
+      if (t.got || t.dead || !dwellStep(t, dt)) continue;
+      if (t.onList){ t.got = true; m.got++; good(t, game.t - m.last, {txt: `買到${t.item.n}了！`}); m.last = game.t; }
+      else {
+        t.dead = true; m.err++; wrongPick(t, {got: t.item.n}); burst(t.x * W, t.y * H, '#8a96a8');
+        hint(`清單上沒有${t.item.n}喔`, 1.8);
+        if (m.err === 2){ m.cue = 3; hint('偷看一下清單 👀', 2); }
+      }
+    }
+    if (m.got === m.k){ chord(); marketEnd(true); }
+    else if (m.err >= m.k + 1 || game.t - m.t1 > 40){
+      for (const t of game.targets) if (t.onList && !t.got){ lost(t, 'miss'); t.reveal = true; }
+      marketEnd(false);
+    }
+  },
+  draw(){
+    const m = game.mk; if (!m) return;
+    if (m.phase === 'show') drawList(m, true);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of game.targets){
+      if (t.dead) continue;
+      const {x, y, rr} = popIn(t);
+      if (t.reveal){ ctx.fillStyle = `rgba(255,209,102,${.35 + .2 * Math.sin(game.t * 6)})`; ctx.beginPath(); ctx.arc(x, y, rr * 1.3, 0, 7); ctx.fill(); }
+      ctx.globalAlpha = t.got ? .45 : 1;
+      ctx.fillStyle = 'rgba(244,225,176,.9)'; roundRect(x - rr, y - rr, rr * 2, rr * 2, rr * .3); ctx.fill();
+      ctx.font = `${rr * 1.15}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.item.e, x, y);
+      ctx.globalAlpha = 1;
+      if (t.got) label('✓', x + rr * .6, y - rr * .6, '#2ecc71', rr / DPR * .8);
+      else if (m.phase === 'buy') decor(t, x, y, rr * 1.08);
+    }
+    if (m.cue > 0 || m.phase === 'end') drawList(m, false);
+  }
+};
+function startMarket(){
+  const k = clamp(game.level - 1, 2, 5);
+  const list = [...MARKET].sort(() => Math.random() - .5).slice(0, k);
+  game.mk = {phase: 'show', t0: game.t, showDur: 2.5 + 1.5 * k, k, list, got: 0, err: 0, cue: 0};
+}
+function spawnStall(){
+  const m = game.mk, r = radius() * .85;
+  const others = MARKET.filter(x => !m.list.includes(x)).sort(() => Math.random() - .5).slice(0, 3);
+  const all = m.list.map(it => ({it, on: true})).concat(others.map(it => ({it, on: false}))).sort(() => Math.random() - .5);
+  for (const a of all){
+    const hand = requiredHand();
+    game.targets.push(mkTarget(sampleTarget(hand, r, {negWide: true}), {hand, item: a.it, onList: a.on, got: false, rs: .85}));
+  }
+}
+function marketEnd(ok){
+  const m = game.mk; m.phase = 'end';
+  if (S.adaptive === 'on'){
+    if (ok && m.err === 0 && game.level < 6){ game.level++; hint('下次清單多一樣 💪', 2); }
+    else if ((!ok || m.err >= 2) && game.level > 3) game.level--;
+  }
+  game.roundErr = 0; game.clearAt = game.t + (ok ? 1.6 : 3.2);
+}
+function drawList(m, big){
+  const k = m.list.length;
+  const cw = Math.min(W * (big ? .86 : .7), (big ? 260 : 150) * DPR * k + 80 * DPR);
+  const ch = (big ? 300 : 150) * DPR, x = (W - cw) / 2, y = big ? H / 2 - ch / 2 : 140 * DPR;
+  ctx.fillStyle = 'rgba(255,250,235,.96)'; roundRect(x, y, cw, ch, 24 * DPR); ctx.fill();
+  ctx.strokeStyle = '#d6a060'; ctx.lineWidth = 5 * DPR; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#7a4a14'; ctx.font = `800 ${(big ? 36 : 24) * DPR}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;
+  ctx.fillText('📝 今天要買', W / 2, y + (big ? 44 : 26) * DPR);
+  const step = (cw - 40 * DPR) / k;
+  m.list.forEach((it, i) => {
+    const cx = x + 20 * DPR + step * (i + .5), cy = y + ch * (big ? .55 : .58);
+    const got = game.targets.some(t => t.item === it && t.got);
+    ctx.globalAlpha = got && !big ? .35 : 1;
+    ctx.font = `${(big ? 96 : 52) * DPR}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    ctx.fillText(it.e, cx, cy);
+    ctx.fillStyle = '#3d2a10'; ctx.font = `800 ${(big ? 34 : 22) * DPR}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;
+    ctx.fillText(it.n, cx, cy + (big ? 80 : 44) * DPR);
+    ctx.globalAlpha = 1;
+  });
+}
+
+// ---- 老歌打節拍（原創懷舊風旋律，WebAudio 即時合成） ----
+const BPM = {slow: 66, mid: 80, fast: 96};
+const midiHz = n => 440 * Math.pow(2, (n - 69) / 12);
+function makeSong(){
+  const prog = [0, 1, 2, 3, 0, 1, 3, 0];
+  const CT = [[67, 72, 76, 79], [69, 72, 76, 81], [69, 72, 77, 81], [67, 71, 74, 79]];
+  const PENT = [67, 69, 72, 74, 76, 79, 81];
+  const near = (arr, v) => arr.reduce((a, x) => Math.abs(x - v) < Math.abs(a - v) ? x : a, arr[0]);
+  let prev = 72; const mel = [];
+  prog.forEach((c, bi) => {
+    for (let b = 0; b < 4; b++){
+      const last = bi === prog.length - 1;
+      if (last && b > 0){ mel.push(null); continue; }
+      let n;
+      if (last) n = 72;
+      else if (b % 2 === 0){ n = near(CT[c], prev); if (Math.random() < .4) n = pick(CT[c]); }
+      else { const i = PENT.indexOf(near(PENT, prev)); n = PENT[clamp(i + pick([-2, -1, 1, 2]), 0, PENT.length - 1)]; }
+      const half = !last && b % 2 === 1 && Math.random() < .3 ? PENT[clamp(PENT.indexOf(near(PENT, n)) + pick([-1, 1]), 0, PENT.length - 1)] : null;
+      mel.push({n, d: last ? 4 : 1, half});
+      prev = n;
+    }
+  });
+  return {prog, mel};
+}
+const CHORD = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]], BASS = [48, 45, 41, 43];
+function rnow(){ return game.rh && game.rh.useAC ? ac.currentTime : game.t; }
+function rhythmPause(on){
+  if (!game || !game.rh || !game.rh.useAC || !ac) return;
+  try { on ? ac.suspend() : ac.resume(); } catch (e) {}
+}
+function toneAt(t, f, d, type, vol){
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + d);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + .03);
+}
+function scheduleMusic(r, now){
+  if (!r.useAC) return;
+  while (r.t0 + r.nextBeat * r.spb < now + .25){
+    const i = r.nextBeat, tb = r.t0 + i * r.spb, bar = Math.floor(i / 4), beat = i % 4;
+    if (tb >= now - .05){
+      const c = r.song.prog[bar % r.song.prog.length];
+      toneAt(tb, beat === 0 ? 1500 : 1900, .035, 'square', beat === 0 ? .07 : .04);
+      if (beat === 0 || beat === 2) toneAt(tb, midiHz(BASS[c]), r.spb * .9, 'sine', .2);
+      if (beat === 0) CHORD[c].forEach(n => toneAt(tb, midiHz(n), r.spb * 3.8, 'triangle', .035));
+      const m = r.song.mel[i % r.song.mel.length];
+      if (m){
+        toneAt(tb, midiHz(m.n), r.spb * m.d * (m.half ? .45 : .9), 'triangle', .15);
+        if (m.half) toneAt(tb + r.spb / 2, midiHz(m.half), r.spb * .45, 'triangle', .13);
+      }
+    }
+    r.nextBeat++;
+  }
+}
+M.rhythm = {
+  init(){
+    const spb = 60 / (BPM[S.tempo] || 80);
+    game.rh = {spb, t0: null, nextBeat: 0, nextNote: 4, song: makeSong(), perfect: 0, side: 'L', useAC: !!(ac && ac.state === 'running')};
+  },
+  banner(){ return '🎵 跟著音樂，圈圈縮到剛好時碰！'; },
+  update(dt){
+    const r = game.rh, now = rnow();
+    if (r.t0 == null){ r.useAC = !!(ac && ac.state === 'running'); r.t0 = rnow() + .5; scheduleMusic(r, rnow()); return; }
+    scheduleMusic(r, now);
+    const appr = 2 * r.spb;
+    while (r.t0 + r.nextNote * r.spb - appr <= now){
+      const hitT = r.t0 + r.nextNote * r.spb, rr = radius(), hand = requiredHand();
+      r.side = r.side === 'L' ? 'R' : 'L';
+      const p = sampleTarget(hand, rr, {avoid: game.lastPos ? [game.lastPos] : [], side: r.side});
+      game.lastPos = p;
+      game.targets.push(mkTarget(p, {hand, hitT, appear: hitT - appr, hue: Math.floor(Math.random() * 360)}));
+      r.nextNote += 2;
+    }
+    for (const t of game.targets){
+      const d = now - t.hitT;
+      const tc = touching(t, radius());
+      if (tc.wrong && !tc.ok && wrongCD <= 0){ game.wrong++; wrongCD = 2.5; hint(t.hand === 'left' ? '用左手碰喔 👈' : '用右手碰喔 👉'); }
+      if (tc.ok && d >= -.6){
+        t.dead = true; t.by = tc.ok;
+        const perfect = Math.abs(d) < .25; if (perfect) r.perfect++;
+        good(t, Math.max(0, now - t.appear), {txt: perfect ? '完美！✨' : '很好！', color: perfect ? '#ffd166' : '#bfe9ff'});
+        continue;
+      }
+      if (d > .7){ t.dead = true; lost(t, 'miss'); }
+    }
+  },
+  draw(){
+    const now = rnow(), appr = 2 * game.rh.spb;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of game.targets){
+      const x = t.x * W, y = t.y * H, rr = radius();
+      const k = clamp((t.hitT - now) / appr, 0, 1), d = now - t.hitT;
+      const on = d >= -.6 && d <= .7;
+      ctx.fillStyle = `hsla(${t.hue},80%,${on ? 62 : 45}%,.75)`; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+      ctx.font = `${rr * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText('🎵', x, y);
+      ctx.strokeStyle = on ? '#7cfc9a' : '#ffd166'; ctx.lineWidth = (on ? 10 : 6) * DPR;
+      ctx.beginPath(); ctx.arc(x, y, rr * (1 + 1.6 * k), 0, 7); ctx.stroke();
+      decor(t, x, y, rr);
+    }
+  }
+};
+
 // ================= 繪圖 =================
 function burst(x, y, color){
   for (let i = 0; i < 26; i++){
@@ -1111,7 +1487,7 @@ function drawFx(dt){
     ctx.globalAlpha = clamp(p.life * 1.5, 0, 1); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, 7); ctx.fill(); }
   particles = particles.filter(p => p.life > 0);
   ctx.globalAlpha = 1;
-  for (const f of floats){ f.life -= dt; f.y -= 50 * DPR * dt; ctx.globalAlpha = clamp(f.life * 2, 0, 1); label(f.txt, f.x, f.y, '#ffd166', 44); }
+  for (const f of floats){ f.life -= dt; f.y -= 50 * DPR * dt; ctx.globalAlpha = clamp(f.life * 2, 0, 1); label(f.txt, f.x, f.y, '#ffd166', f.size || 44); }
   floats = floats.filter(f => f.life > 0);
   ctx.globalAlpha = 1;
 }
@@ -1205,7 +1581,7 @@ function loop(now){
     ctx.lineWidth = 14 * DPR; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#ffd166';
     const s = n > 0 ? String(n) : '開始！';
     ctx.strokeText(s, W / 2, H / 2); ctx.fillText(s, W / 2, H / 2);
-    if (M[S.mode].banner) setBanner(M[S.mode].banner());
+    setBanner(recordBanner());
     if (countT <= -.4) phase = 'play';
     drawHands();
   }
@@ -1247,10 +1623,14 @@ function finish(){
     midX: +game.midX.toFixed(4), aspect: +(H / W).toFixed(4), hull: hullN, calibArea: hullN ? +(area(hullN) * 100).toFixed(1) : null,
     compOn: game.compOn, compMode: game.compOn ? S.comp : 'off', compSens: S.compSens, compEp: {...comp.ep},
     compTime: Object.fromEntries(Object.entries(comp.time).map(([k, v]) => [k, +v.toFixed(1)])),
+    durSet: game.dur, tempo: S.mode === 'rhythm' ? S.tempo : undefined, perfect: game.rh ? game.rh.perfect : undefined,
+    prevBest: game.record, newRecord: game.broke,
     note: '', events: game.events};
+  rhythmPause(false);
   e.sessions.push(sess); if (e.sessions.length > 300) e.sessions.shift(); save();
   chord();
   heatScope = 'one';
+  photoSess = photos.length ? sess : null;
   renderReport(sess, true);
   show('result'); refreshCalibInfo();
   try { if (document.fullscreenElement) document.exitFullscreen(); } catch (err) {}
@@ -1269,8 +1649,12 @@ function renderReport(s, fresh){
   $('#rSub').textContent = `${elderName()} · ${fmtDate(s.date)} · ${MODE_TXT[s.mode] || s.mode} · ${HAND_TXT[s.hand]} · ${extra} · ${s.dur} 秒`;
   $('#rScore').textContent = s.score + ' 個';
   const prev = e.sessions.filter(x => x.mode === s.mode && x.date < s.date).pop();
-  $('#rPraise').textContent = fresh ? (prev && s.score > prev.score ? `比上次多 ${s.score - prev.score} 個，進步了！🎉` : '完成了，做得很好！👏')
+  $('#rPraise').textContent = s.newRecord ? `🏆 破個人紀錄！原本最佳 ${s.prevBest} 個` :
+    fresh ? (prev && s.score > prev.score ? `比上次多 ${s.score - prev.score} 個，進步了！🎉` : '完成了，做得很好！👏')
     : (prev ? `上次同模式：${prev.score} 個` : '');
+  const showPhoto = fresh && photoSess === s;
+  $('#photoRow').style.display = showPhoto ? '' : 'none';
+  if (showPhoto) drawCollage(s);
   const f = v => v == null ? '–' : v + ' 秒';
   const items = [['命中', s.score + ' 個']];
   if (COG(s.mode)) items.push(['認知錯誤', (s.errors || 0) + ' 次']);
@@ -1279,6 +1663,9 @@ function renderReport(s, fresh){
   if (s.wrong) items.push(['用錯手提醒', s.wrong + ' 次']);
   if (s.mode === 'order' || s.mode === 'memory') items.push(['結束時難度', s.level ?? '–']);
   if (s.mode === 'bubble') items.push(['泡泡停留（結束）', s.life + ' 秒']);
+  if (s.mode === 'rhythm') items.push(['完美節拍', (s.perfect || 0) + ' 個'], ['音樂速度', {slow:'慢', mid:'中', fast:'快'}[s.tempo] || '–']);
+  if (s.mode === 'shop' || s.mode === 'market') items.push(['結束時難度', s.level ?? '–']);
+  if (s.prevBest != null) items.push(['之前最佳', s.prevBest + ' 個']);
   if (s.mode === 'fruit' && (!s.neglect || s.neglect === 'off')) items.push(['距離倍率（結束）', '×' + s.reachAdj]);
   if (s.neglect && s.neglect !== 'off' && s.mode !== 'sort') items.push([`${s.neglect === 'left' ? '左' : '右'}側推進程度`, Math.round((s.neg || 0) * 100) + '%']);
   $('#rStats').innerHTML = items.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
@@ -1478,11 +1865,12 @@ $('#export2').onclick = exportCSV;
 // ================= 測試掛勾（不影響正常使用） =================
 window.__rs = {
   hull, rayDist, area, centroid,
-  fakeStart(mode){ S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginCount(); countT = 0; ensureLoop(); },
+  fakeStart(mode){ audioInit(); S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginCount(); countT = 0; ensureLoop(); },
   hands(list){ fakeHands = list; },
   pose(p){ fakePose = p; if (!p) pose = null; },
   begin(mode){ S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginGame(); ensureLoop(); },
   comp: () => comp,
+  rnow: () => rnow(), photos: () => photos.length,
   game: () => game, phase: () => phase, finish, M
 };
 </script>
