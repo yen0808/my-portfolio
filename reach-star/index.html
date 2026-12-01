@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>伸手摘星</title>
+<style>
+:root{--bg:#0f1b2d;--card:#172a44;--line:#2a4468;--txt:#f4f7fb;--sub:#a9bbd3;--acc:#ffd166;--left:#4fc3f7;--right:#ffb74d;--ok:#7cfc9a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+.screen{position:fixed;inset:0;overflow-y:auto;padding:24px 20px 40px;display:none}
+.screen.on{display:block}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:34px;margin:4px 0 2px;letter-spacing:2px}
+h1 span{color:var(--acc)}
+h2{font-size:20px;margin:0 0 10px}
+.sub{color:var(--sub);margin:0 0 18px;font-size:17px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.row>label{display:block;font-size:16px;color:var(--sub);margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg.g3{display:grid;grid-template-columns:repeat(3,1fr)}
+@media(max-width:640px){.seg.g3{grid-template-columns:repeat(2,1fr)}}
+.seg button{flex:1 1 auto;min-width:70px;padding:12px 10px;border-radius:12px;border:2px solid var(--line);background:#10213a;font-size:19px}
+.seg button small{display:block;font-size:13px;color:var(--sub);margin-top:2px}
+.seg button.on{border-color:var(--acc);background:linear-gradient(#3a3418,#2a2712)}
+.seg button.on small{color:#e9d9a3}
+.seg.sm button{font-size:16px;padding:8px 10px;min-width:60px}
+input[type=text],textarea{width:100%;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:#10213a;color:var(--txt);font-size:19px;font-family:inherit}
+textarea{min-height:90px;resize:vertical;font-size:17px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:640px){.grid2{grid-template-columns:1fr}}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+.btn{flex:1 1 200px;padding:18px;border-radius:16px;border:none;font-size:21px;font-weight:700;background:var(--acc);color:#2a2000}
+.btn.ghost{background:transparent;border:2px solid var(--line);color:var(--txt);font-weight:500}
+.btn.small{flex:0 1 auto;font-size:17px;padding:12px 18px}
+.btn:disabled{opacity:.35}
+.note{color:var(--sub);font-size:15px;margin-top:10px;line-height:1.6}
+details summary{color:var(--sub);cursor:pointer;padding:6px 0}
+#stage{position:fixed;inset:0;display:none;background:#000}
+#stage.on{display:block}
+#cv{position:absolute;inset:0;width:100%;height:100%}
+video{display:none}
+#hud{position:absolute;left:0;right:0;top:0;height:72px;display:flex;align-items:center;gap:12px;padding:0 14px;background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}
+#hud .big{font-size:34px;font-weight:800;text-shadow:0 2px 6px #000}
+#hud .lbl{font-size:16px;color:#dfe8f5;margin-right:4px}
+#hud .sp{flex:1}
+#hud button{pointer-events:auto;padding:10px 16px;border-radius:12px;border:2px solid rgba(255,255,255,.5);background:rgba(0,0,0,.35);font-size:18px}
+#banner{position:absolute;left:50%;top:74px;transform:translateX(-50%);background:rgba(8,16,30,.78);border:2px solid rgba(255,255,255,.25);padding:10px 24px;border-radius:30px;font-size:26px;display:none;white-space:nowrap;pointer-events:none}
+#hint{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:12px 22px;border-radius:30px;font-size:24px;display:none;white-space:nowrap;pointer-events:none}
+#panel{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(92vw,680px);background:rgba(10,20,36,.88);border:2px solid var(--line);border-radius:18px;padding:16px 18px;display:none;text-align:center}
+#panel .t{font-size:24px;font-weight:700;margin-bottom:6px}
+#panel .d{font-size:18px;color:#d6e2f2;margin-bottom:12px;line-height:1.5}
+#panel .cta{margin-top:0}
+#panel .btn{padding:14px;font-size:20px}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:22px;background:var(--bg);text-align:center;padding:20px}
+.spin{width:54px;height:54px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--acc);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.score{font-size:64px;font-weight:800;color:var(--acc);margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stat b{display:block;font-size:24px}
+.stat span{color:var(--sub);font-size:14px}
+canvas.chart{width:100%;border-radius:12px;display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--sub);font-size:14px;margin:8px 0 2px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.side h3{margin:0 0 8px;font-size:18px}
+.bar{height:16px;border-radius:8px;background:#0a1424;border:1px solid var(--line);overflow:hidden;margin:4px 0 8px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#f6a35b,#7cfc9a)}
+.kv{display:flex;justify-content:space-between;font-size:16px;margin:3px 0}
+.kv span{color:var(--sub)}
+.trends{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(max-width:760px){.trends{grid-template-columns:1fr}}
+.trends div>span{display:block;color:var(--sub);font-size:14px;margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--sub);font-weight:500}
+tr.click{cursor:pointer}
+tr.cur td{color:var(--acc)}
+.printhead{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{overflow:visible;height:auto;background:#fff;color:#111}
+  #setup,#stage,.noprint{display:none!important}
+  #result{display:block!important;position:static;overflow:visible;padding:0}
+  .printhead{display:block;font-size:22px;font-weight:700;margin-bottom:4px}
+  .row,.stat{background:#fff;border-color:#bbb;break-inside:avoid}
+  .stat span,.row>label,.sub,.kv span,.trends div>span,th,.legend{color:#555}
+  .score{color:#9a6b00;font-size:44px}
+  .bar{background:#eee;border-color:#bbb}
+  textarea{background:#fff;color:#111;border-color:#bbb}
+  td,th{border-color:#ccc}
+  tr.cur td{color:#111;font-weight:700}
+}
+</style>
+</head>
+<body>
+
+<!-- ===== 治療師設定 ===== -->
+<div id="setup" class="screen on"><div class="wrap">
+  <h1>伸手<span>摘星</span></h1>
+  <p class="sub">治療師設定 · 長輩用手碰觸畫面中的目標</p>
+
+  <div class="row"><label>長輩名稱（紀錄會存在這台平板）</label>
+    <input type="text" id="name" list="elders" placeholder="例如：王阿嬤" autocomplete="off">
+    <datalist id="elders"></datalist>
+  </div>
+
+  <div class="row"><label>遊戲模式</label>
+    <div class="seg g3" data-key="mode">
+      <button data-v="fruit">🍎 摘果子<small>伸手範圍・不限時</small></button>
+      <button data-v="bubble">🫧 拍泡泡<small>反應速度・會消失</small></button>
+      <button data-v="color">🔴 只碰指定顏色<small>選擇性注意・抑制</small></button>
+      <button data-v="sort">🧺 分類放籃子<small>分類判斷・跨身體搬運</small></button>
+      <button data-v="order">🔢 照順序點<small>注意力・順序</small></button>
+      <button data-v="memory">⭐ 閃現記位置<small>視覺空間記憶</small></button>
+    </div>
+  </div>
+
+  <div class="row" id="countRow"><label>起始難度（照順序＝幾個數字；記位置＝盒子多寡）</label>
+    <div class="seg" data-key="count">
+      <button data-v="3">3<small>最簡單</small></button>
+      <button data-v="4">4</button>
+      <button data-v="5">5</button>
+      <button data-v="6">6<small>最難</small></button>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="row"><label>用哪隻手</label>
+      <div class="seg" data-key="hand">
+        <button data-v="any">任一手</button>
+        <button data-v="left">左手</button>
+        <button data-v="right">右手</button>
+        <button data-v="alt">左右交替</button>
+      </div>
+    </div>
+    <div class="row"><label>目標出現區域</label>
+      <div class="seg" data-key="zone">
+        <button data-v="all">全範圍</button>
+        <button data-v="left">偏左</button>
+        <button data-v="right">偏右</button>
+        <button data-v="cross">跨中線</button>
+        <button data-v="high">高處</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row"><label>忽略側訓練（目標從靠中間開始，碰得到就一步步往這一側推）</label>
+    <div class="seg" data-key="neglect">
+      <button data-v="off">關</button>
+      <button data-v="left">左側忽略</button>
+      <button data-v="right">右側忽略</button>
+    </div>
+    <div class="note" id="negNote"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="row"><label>距離（相對於校正範圍）</label>
+      <div class="seg" data-key="reach">
+        <button data-v="in">範圍內<small>輕鬆</small></button>
+        <button data-v="edge">邊緣<small>伸到底</small></button>
+        <button data-v="over">稍超出<small>挑戰</small></button>
+      </div>
+    </div>
+    <div class="row"><label>目標大小</label>
+      <div class="seg" data-key="size">
+        <button data-v="L">大</button>
+        <button data-v="M">中</button>
+        <button data-v="S">小</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="row"><label>手要停留多久才算碰到</label>
+      <div class="seg" data-key="dwell">
+        <button data-v="0.3">0.3 秒</button>
+        <button data-v="0.5">0.5 秒</button>
+        <button data-v="0.8">0.8 秒</button>
+        <button data-v="1.2">1.2 秒</button>
+      </div>
+    </div>
+    <div class="row"><label>每回合時間</label>
+      <div class="seg" data-key="duration">
+        <button data-v="60">1 分</button>
+        <button data-v="90">1.5 分</button>
+        <button data-v="120">2 分</button>
+        <button data-v="180">3 分</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="row"><label>代償動作偵測（聳肩、軀幹側傾、身體前傾）</label>
+      <div class="seg" data-key="comp">
+        <button data-v="off">關</button>
+        <button data-v="remind">提醒<small>照算分</small></button>
+        <button data-v="block">提醒＋不算<small>代償時碰到不算</small></button>
+      </div>
+    </div>
+    <div class="row"><label>代償靈敏度</label>
+      <div class="seg" data-key="compSens">
+        <button data-v="low">低<small>明顯才算</small></button>
+        <button data-v="mid">中</button>
+        <button data-v="high">高<small>小代償也抓</small></button>
+      </div>
+    </div>
+  </div>
+  <div class="note" id="compNote" style="margin:-4px 0 12px"></div>
+
+  <div class="row"><label>自動調整難度（表現好就變難，吃力就放寬）</label>
+    <div class="seg" data-key="adaptive">
+      <button data-v="on">開</button>
+      <button data-v="off">關</button>
+    </div>
+  </div>
+
+  <details class="row"><summary>進階：左右手辨識相反時</summary>
+    <div class="seg" data-key="swap" style="margin-top:8px">
+      <button data-v="off">正常</button>
+      <button data-v="on">左右對調</button>
+    </div>
+    <div class="note">遊戲中手腕旁會標「左／右」，若跟長輩實際的手相反，切到「左右對調」。</div>
+  </details>
+
+  <div class="cta">
+    <button class="btn" id="goCalib">先校正範圍，再開始</button>
+    <button class="btn ghost" id="goSaved" disabled>沿用上次範圍</button>
+  </div>
+  <div class="note" id="calibInfo"></div>
+  <div class="cta">
+    <button class="btn ghost small" id="reportBtn">看這位長輩的報表</button>
+    <button class="btn ghost small" id="exportBtn">匯出紀錄 CSV</button>
+  </div>
+  <div class="note">建議：平板橫放立在桌上，鏡頭與長輩胸口同高、距離約 60–80 公分，讓上半身和兩隻手都在畫面內。</div>
+</div></div>
+
+<!-- ===== 遊戲畫面 ===== -->
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="cv"></canvas>
+  <div id="hud">
+    <span class="lbl">得分</span><span class="big" id="hScore">0</span>
+    <span class="sp"></span>
+    <span class="lbl">剩</span><span class="big" id="hTime">--</span>
+    <span class="sp"></span>
+    <button id="pauseBtn">暫停</button>
+    <button id="endBtn">結束</button>
+  </div>
+  <div id="banner"></div>
+  <div id="hint"></div>
+  <div id="panel">
+    <div class="t" id="pT"></div>
+    <div class="d" id="pD"></div>
+    <div class="cta" id="pBtns"></div>
+  </div>
+  <div id="loading"><div class="spin"></div><div id="loadTxt">啟動相機中…</div></div>
+</div>
+
+<!-- ===== 結果／報表 ===== -->
+<div id="result" class="screen"><div class="wrap">
+  <div class="printhead">伸手摘星・訓練報告</div>
+  <p class="sub" id="rSub"></p>
+  <p class="score" id="rScore">0</p>
+  <div style="font-size:22px;font-weight:700" id="rPraise"></div>
+  <div class="stats" id="rStats"></div>
+
+  <div class="row"><h2>左右側比較（以長輩身體中線分）</h2>
+    <div class="sides" id="rSides"></div>
+  </div>
+
+  <div class="row"><h2>可及範圍熱區圖</h2>
+    <div class="seg sm noprint" id="heatScope" style="margin-bottom:10px">
+      <button data-v="one">本次</button>
+      <button data-v="five">近 5 次</button>
+      <button data-v="all">全部</button>
+    </div>
+    <canvas id="heat" class="chart"></canvas>
+    <div class="legend">
+      <span>每格數字＝碰到／出現</span>
+      <span><i class="dot" style="background:hsl(120,70%,45%)"></i>都碰得到</span>
+      <span><i class="dot" style="background:hsl(55,80%,50%)"></i>一半</span>
+      <span><i class="dot" style="background:hsl(0,75%,52%)"></i>碰不到</span>
+      <span id="heatDots"><i class="dot" style="background:var(--left)"></i>左手 <i class="dot" style="background:var(--right);margin-left:8px"></i>右手<span id="heatComp"> <i class="dot" style="background:transparent;border:3px solid #ff4d4d;margin-left:8px"></i>紅框＝伴隨代償</span></span>
+    </div>
+  </div>
+
+  <div class="row" id="compRow"><h2>代償動作</h2>
+    <div id="compSum" style="font-size:18px;margin-bottom:10px;line-height:1.6"></div>
+    <div class="stats" id="compStats" style="margin:0 0 10px"></div>
+    <div class="sides" id="compSides"></div>
+  </div>
+
+  <div class="row"><h2 id="trendTitle">進步趨勢</h2>
+    <div class="trends">
+      <div><span>命中數</span><canvas id="tr1" class="chart"></canvas></div>
+      <div><span>平均反應（秒，越低越好）</span><canvas id="tr2" class="chart"></canvas></div>
+      <div><span>校正範圍（佔畫面 %）</span><canvas id="tr3" class="chart"></canvas></div>
+      <div><span>伴隨代償的命中（%，越低越好）</span><canvas id="tr4" class="chart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="row"><h2>治療師備註</h2>
+    <textarea id="note" placeholder="例如：今天坐姿穩定，右手可跨中線到左側 2/3；需口頭提醒注意左側。"></textarea>
+  </div>
+
+  <div class="row"><h2>紀錄列表 <small class="noprint" style="color:var(--sub);font-weight:400;font-size:14px">點一列可看那次的報表</small></h2><table id="hist"></table></div>
+
+  <div class="cta noprint">
+    <button class="btn" id="againBtn">再玩一次</button>
+    <button class="btn ghost" id="backBtn">回設定</button>
+  </div>
+  <div class="cta noprint">
+    <button class="btn ghost small" id="printBtn">列印／存成 PDF</button>
+    <button class="btn ghost small" id="export2">匯出 CSV</button>
+  </div>
+</div></div>
+
+<script type="module">
+import {FilesetResolver, HandLandmarker, PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+const $ = s => document.querySelector(s);
+const LS = 'reachstar.v1';
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ================= 儲存 =================
+let db;
+try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
+db.elders = db.elders || {};
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid'}, db.settings || {});
+function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
+
+// ================= 設定畫面 =================
+function syncRows(){
+  $('#countRow').style.display = (S.mode === 'order' || S.mode === 'memory') ? '' : 'none';
+  $('#negNote').textContent = S.neglect === 'off' ? '' :
+    (S.mode === 'sort' ? '「分類放籃子」籃子位置固定，忽略側推進不適用。' : '開啟時會取代「目標出現區域」。推進程度會記在這位長輩名下，下次接著練。');
+  $('#compNote').textContent = S.comp === 'off' ? '' :
+    '開始前會先記錄 3 秒「坐正放鬆」的姿勢當基準。鏡頭要拍得到頭和兩邊肩膀，平板可以往後放一點。';
+}
+document.querySelectorAll('.seg[data-key]').forEach(seg => {
+  const key = seg.dataset.key;
+  const mark = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S[key]));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; mark(); save(); syncRows(); });
+  mark();
+});
+syncRows();
+const nameIn = $('#name');
+nameIn.value = db.lastName || '';
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function refreshElders(){ $('#elders').innerHTML = Object.keys(db.elders).map(n => `<option value="${esc(n)}">`).join(''); }
+function elderName(){ return nameIn.value.trim() || '未命名'; }
+function elder(){ const n = elderName(); const e = db.elders[n] || (db.elders[n] = {calib:null, sessions:[]}); e.neg = e.neg || {}; return e; }
+function fmtDate(ts){ const d = new Date(ts); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+function refreshCalibInfo(){
+  const e = db.elders[elderName()];
+  const has = !!(e && e.calib);
+  $('#goSaved').disabled = !has;
+  $('#reportBtn').disabled = !(e && e.sessions && e.sessions.length);
+  $('#calibInfo').textContent = has
+    ? `已有校正範圍（${fmtDate(e.calib.date)}）。範圍有進步或換位置時，建議重新校正。`
+    : '第一次玩請先校正：長輩用手在空中畫一個最大的圈，目標會依他的範圍擺放。';
+}
+nameIn.addEventListener('input', refreshCalibInfo);
+refreshElders(); refreshCalibInfo();
+
+// ================= 畫布與相機 =================
+const video = $('#video'), cv = $('#cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+let stream = null, landmarker = null;
+let vw = 0, vh = 0, dw = 0, dh = 0, ox = 0, oy = 0;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.width = Math.round(innerWidth * DPR);
+  H = cv.height = Math.round(innerHeight * DPR);
+  fit();
+}
+function fit(){
+  vw = video.videoWidth || 1280; vh = video.videoHeight || 720;
+  const s = Math.max(W / vw, H / vh);
+  dw = vw * s; dh = vh * s; ox = (W - dw) / 2; oy = (H - dh) / 2;
+}
+addEventListener('resize', resize);
+async function initCamera(){
+  if (stream) return;
+  $('#loadTxt').textContent = '啟動相機中…（請按「允許」）';
+  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
+  video.srcObject = stream;
+  await video.play();
+  if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, {once:true}));
+  fit();
+}
+function stopCamera(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
+let visionFS = null, poseLandmarker = null;
+async function initPose(){
+  if (poseLandmarker || S.comp === 'off') return;
+  $('#loading').style.display = 'flex';
+  $('#loadTxt').textContent = '載入姿勢辨識中…（代償偵測用）';
+  visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
+  const opt = d => ({baseOptions:{modelAssetPath:POSE_MODEL, delegate:d}, runningMode:'VIDEO', numPoses:1,
+    minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.5, minTrackingConfidence:0.5});
+  try { poseLandmarker = await PoseLandmarker.createFromOptions(visionFS, opt('GPU')); }
+  catch (e) { poseLandmarker = await PoseLandmarker.createFromOptions(visionFS, opt('CPU')); }
+}
+async function initModel(){
+  if (landmarker) return;
+  $('#loadTxt').textContent = '載入手部辨識中…（第一次約 5–15 秒）';
+  const fs = visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
+  const opt = d => ({baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numHands:2,
+    minHandDetectionConfidence:0.4, minHandPresenceConfidence:0.4, minTrackingConfidence:0.4});
+  try { landmarker = await HandLandmarker.createFromOptions(fs, opt('GPU')); }
+  catch (e) { landmarker = await HandLandmarker.createFromOptions(fs, opt('CPU')); }
+}
+
+// ================= 手部偵測 =================
+let hands = [], lastVT = -1, lastSeen = 0;
+let fakeHands = null; // 測試用
+const TOUCH_IDX = [4, 8, 12, 16, 20, 9]; // 五指尖＋掌心
+function detect(now){
+  if (fakeHands){ hands = fakeHands.map(f => ({h: f.h, pts: Array.from({length:21}, () => ({x: f.x * W, y: f.y * H}))})); if (hands.length) lastSeen = now; return; }
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  let res;
+  try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
+  const hd = res.handednesses || res.handedness || [];
+  hands = (res.landmarks || []).map((lm, i) => {
+    const label = hd[i] && hd[i][0] ? hd[i][0].categoryName : 'Right';
+    let h = label === 'Left' ? 'right' : 'left'; // 原始（未鏡像）影像下，模型標示的左右與實際相反
+    if (S.swap === 'on') h = h === 'left' ? 'right' : 'left';
+    return {h, pts: lm.map(p => ({x: W - (p.x * dw + ox), y: p.y * dh + oy}))};
+  });
+  if (hands.length) lastSeen = now;
+  if (poseLandmarker && (poseFrame++ & 1) === 0) runPose(now);
+}
+
+// ================= 姿勢（代償偵測） =================
+let pose = null, poseSeen = 0, poseFrame = 0, fakePose = null;
+function runPose(now){
+  let res;
+  try { res = poseLandmarker.detectForVideo(video, now); } catch (e) { return; }
+  const lm = res.landmarks && res.landmarks[0]; if (!lm) return;
+  const vis = i => (lm[i].visibility ?? 1) > .5;
+  if (!vis(11) || !vis(12)) return;
+  const P = i => ({x: W - (lm[i].x * dw + ox), y: lm[i].y * dh + oy});
+  setPose(P(11), P(12), P(7), P(8), vis(7) && vis(8), now);
+}
+// 以「畫面左右」分肩膀與耳朵；畫面是鏡像，所以畫面左＝長輩的左邊
+function setPose(a, b, e1, e2, earOk, now){
+  const [sL, sR] = a.x < b.x ? [a, b] : [b, a];
+  const [eL, eR] = e1.x < e2.x ? [e1, e2] : [e2, e1];
+  const raw = {sL, sR, eL, eR, earOk};
+  if (!pose) pose = raw;
+  else { const L = (p, q) => ({x: p.x + (q.x - p.x) * .5, y: p.y + (q.y - p.y) * .5}); pose = {sL: L(pose.sL, sL), sR: L(pose.sR, sR), eL: L(pose.eL, eL), eR: L(pose.eR, eR), earOk}; }
+  poseSeen = now;
+}
+function poseMetrics(p){
+  const sw = Math.hypot(p.sR.x - p.sL.x, p.sR.y - p.sL.y) || 1;
+  return {sw, mx: (p.sL.x + p.sR.x) / 2, my: (p.sL.y + p.sR.y) / 2,
+    tilt: Math.atan2(p.sR.y - p.sL.y, p.sR.x - p.sL.x) * 180 / Math.PI,
+    hL: p.earOk ? (p.sL.y - p.eL.y) / sw : null, hR: p.earOk ? (p.sR.y - p.eR.y) / sw : null};
+}
+function avgMetrics(list){
+  const avg = k => { const v = list.map(m => m[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return {sw: avg('sw'), mx: avg('mx'), my: avg('my'), tilt: avg('tilt'), hL: avg('hL'), hR: avg('hR')};
+}
+const COMP_K = {low: 1.4, mid: 1, high: .7};
+const COMP_ALL = ['hikeL', 'hikeR', 'leanL', 'leanR', 'fwd'];
+const COMP_NAME = {hikeL:'左肩聳肩', hikeR:'右肩聳肩', leanL:'軀幹向左側傾', leanR:'軀幹向右側傾', fwd:'身體前傾'};
+const COMP_HINT = {hike:'肩膀放鬆，不要聳肩喔 😊', lean:'身體坐正，用手伸過去 🙂', fwd:'背靠好，不要往前趴喔'};
+function compCheck(m, B){
+  const k = COMP_K[S.compSens] || 1, f = [];
+  if (m.hL != null && B.hL != null && m.hL < B.hL * (1 - .22 * k)) f.push('hikeL');
+  if (m.hR != null && B.hR != null && m.hR < B.hR * (1 - .22 * k)) f.push('hikeR');
+  const hike = f.length > 0;
+  const shift = (m.mx - B.mx) / B.sw, dTilt = m.tilt - B.tilt;
+  if (shift < -.3 * k || (!hike && dTilt < -12 * k)) f.push('leanL');
+  else if (shift > .3 * k || (!hike && dTilt > 12 * k)) f.push('leanR');
+  if (m.sw / B.sw > 1 + .15 * k || ((m.my - B.my) / B.sw > .35 * k && Math.abs(shift) < .2)) f.push('fwd');
+  return f;
+}
+const comp = {B: null, on: {}, off: {}, act: new Set(), since: new Set(), ep: {}, time: {}, hintCD: 0};
+let skipComp = false, posture = null;
+function compReset(){ Object.assign(comp, {on: {}, off: {}, act: new Set(), since: new Set(), ep: {}, time: {}, hintCD: 0}); }
+function compOn(){ return !!(game && game.compOn); }
+function compUpdate(dt, now){
+  if (!compOn()) return;
+  comp.hintCD -= dt;
+  const seen = pose && now - poseSeen < 500;
+  const flags = seen ? compCheck(poseMetrics(pose), comp.B) : [];
+  comp.raw = flags;
+  for (const k of COMP_ALL){
+    if (flags.includes(k)){
+      comp.on[k] = (comp.on[k] || 0) + dt; comp.off[k] = 0;
+      if (!comp.act.has(k) && comp.on[k] >= .4){
+        comp.act.add(k); comp.ep[k] = (comp.ep[k] || 0) + 1;
+        if (comp.hintCD <= 0){ hint(COMP_HINT[k.slice(0, 4) === 'hike' ? 'hike' : k.slice(0, 4) === 'lean' ? 'lean' : 'fwd'], 2.2); soft(); comp.hintCD = 3; }
+      }
+    } else {
+      comp.off[k] = (comp.off[k] || 0) + dt; comp.on[k] = 0;
+      if (comp.act.has(k) && comp.off[k] >= .3) comp.act.delete(k);
+    }
+    if (comp.act.has(k)){ comp.time[k] = (comp.time[k] || 0) + dt; comp.since.add(k); }
+  }
+}
+function drawPose(){
+  if (!pose || !(phase === 'posture' || compOn())) return;
+  const bad = compOn() && comp.act.size > 0;
+  const col = phase === 'posture' ? '#ffffff' : bad ? '#ff4d4d' : 'rgba(124,252,154,.85)';
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 6 * DPR; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(pose.sL.x, pose.sL.y); ctx.lineTo(pose.sR.x, pose.sR.y); ctx.stroke();
+  if (pose.earOk){
+    ctx.lineWidth = 3 * DPR; ctx.setLineDash([8 * DPR, 8 * DPR]);
+    ctx.beginPath(); ctx.moveTo(pose.sL.x, pose.sL.y); ctx.lineTo(pose.eL.x, pose.eL.y); ctx.moveTo(pose.sR.x, pose.sR.y); ctx.lineTo(pose.eR.x, pose.eR.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const p of [pose.sL, pose.sR]){ ctx.beginPath(); ctx.arc(p.x, p.y, 9 * DPR, 0, 7); ctx.fill(); }
+  ctx.lineCap = 'butt';
+  if (bad) label([...comp.act].map(k => COMP_NAME[k]).join('、'), (pose.sL.x + pose.sR.x) / 2, Math.max(pose.sL.y, pose.sR.y) + 40 * DPR, '#ff4d4d', 26);
+}
+
+// ---- 坐姿基準 ----
+function beginGame(){
+  skipComp = false;
+  if (S.comp !== 'off' && (poseLandmarker || fakePose)) beginPosture(); else beginCount();
+}
+function beginPosture(){
+  phase = 'posture'; comp.B = null; posture = {samples: [], need: 3};
+  $('#hud').style.visibility = 'hidden'; setBanner('');
+  panel('坐姿基準', '請坐正、肩膀放鬆，看著畫面。', [['跳過代償偵測', () => { skipComp = true; beginCount(); }, true]]);
+}
+function updatePosture(dt, now){
+  const seen = pose && now - poseSeen < 400;
+  if (seen){
+    posture.samples.push(poseMetrics(pose)); posture.need -= dt;
+    $('#pD').textContent = (pose.earOk ? '很好，保持坐正不動… ' : '看不到耳朵，聳肩偵測會關閉；保持坐正… ') + Math.max(0, Math.ceil(posture.need)) + ' 秒';
+  } else $('#pD').textContent = '看不到兩邊肩膀。請把平板往後放一點，讓頭和兩邊肩膀都在畫面裡。';
+  if (posture.need <= 0){ comp.B = avgMetrics(posture.samples.slice(-60)); tone(660, .12); beginCount(); }
+}
+
+// ================= 幾何 =================
+function hull(points){
+  const p = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lo = [], up = [];
+  for (const q of p){ while (lo.length >= 2 && cr(lo[lo.length-2], lo[lo.length-1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--){ const q = p[i]; while (up.length >= 2 && cr(up[up.length-2], up[up.length-1], q) <= 0) up.pop(); up.push(q); }
+  up.pop(); lo.pop();
+  return lo.concat(up);
+}
+function area(poly){ let a = 0; for (let i = 0; i < poly.length; i++){ const p = poly[i], q = poly[(i+1) % poly.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a) / 2; }
+function centroid(poly){ let x = 0, y = 0; for (const p of poly){ x += p.x; y += p.y; } return {x: x / poly.length, y: y / poly.length}; }
+function rayDist(c, d, poly){
+  let best = 0;
+  for (let i = 0; i < poly.length; i++){
+    const a = poly[i], b = poly[(i+1) % poly.length];
+    const ex = b.x - a.x, ey = b.y - a.y, den = d.x * ey - d.y * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((a.x - c.x) * ey - (a.y - c.y) * ex) / den;
+    const u = ((a.x - c.x) * d.y - (a.y - c.y) * d.x) / den;
+    if (t > 0 && u >= 0 && u <= 1) best = Math.max(best, t);
+  }
+  return best;
+}
+function defaultHull(){ const pts = []; for (let i = 0; i < 28; i++){ const a = i / 28 * Math.PI * 2; pts.push({x: .5 + .36 * Math.cos(a), y: .56 + .34 * Math.sin(a)}); } return pts; }
+const toPx = poly => poly.map(p => ({x: p.x * W, y: p.y * H}));
+
+// ================= 音效 =================
+let ac = null;
+function audioInit(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
+function tone(f, d = .12, type = 'sine', vol = .25, delay = 0){
+  if (!ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + d);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + .02);
+}
+function hitSound(streak){ const b = 523 * Math.pow(2, Math.min(streak, 12) / 12); tone(b, .14, 'triangle'); tone(b * 1.5, .2, 'sine', .2, .08); }
+function popSound(){ tone(880, .06, 'square', .08); tone(1320, .1, 'sine', .15, .03); }
+function soft(){ tone(330, .18, 'sine', .08); }
+function chord(){ tone(523, .15); tone(659, .15, 'sine', .25, .12); tone(784, .3, 'sine', .25, .24); }
+
+// ================= 狀態 =================
+let phase = 'idle';      // idle | calib | count | play | pause | done
+let calib = null, cal = null, game = null, countT = 0;
+let particles = [], floats = [];
+const PRAISE = ['好棒！', '讚喔！', '真厲害！', '漂亮！', '太好了！', '好身手！'];
+const FRUITS = ['🍎', '🍊', '🍇', '🍑', '🍐', '🍌', '🍓', '🥭', '🍋', '🍒'];
+const SORT_FRUIT = ['🍎', '🍌', '🍇', '🍊', '🍐', '🍓', '🍑', '🍉', '🍍', '🥭'];
+const SORT_VEG = ['🥕', '🥦', '🌽', '🥬', '🥒', '🧅', '🧄', '🍠'];
+const COLORS = [{n:'紅色', c:'#ff3b3b'}, {n:'黃色', c:'#ffd60a'}, {n:'綠色', c:'#2ecc71'}, {n:'藍色', c:'#2f80ff'}, {n:'紫色', c:'#b05cf0'}];
+const HAND_COLOR = {left:'#4fc3f7', right:'#ffb74d'};
+const REACH_BAND = {in:[.4, .78], edge:[.85, 1.0], over:[1.0, 1.12]};
+const MODE_TXT = {fruit:'摘果子', bubble:'拍泡泡', color:'只碰指定顏色', sort:'分類放籃子', order:'照順序點', memory:'閃現記位置'};
+const HAND_TXT = {any:'任一手', left:'左手', right:'右手', alt:'左右交替'};
+const ZONE_TXT = {all:'全範圍', left:'偏左', right:'偏右', cross:'跨中線', high:'高處'};
+const REACH_TXT = {in:'範圍內', edge:'邊緣', over:'稍超出'};
+const NEG_TXT = {off:'', left:'左側忽略訓練', right:'右側忽略訓練'};
+const COG = m => m === 'color' || m === 'sort' || m === 'order' || m === 'memory';
+
+function show(id){ ['setup', 'result'].forEach(s => $('#' + s).classList.toggle('on', s === id)); $('#stage').classList.toggle('on', id === 'stage'); }
+function panel(title, desc, btns){
+  const p = $('#panel');
+  if (!title){ p.style.display = 'none'; return; }
+  $('#pT').textContent = title; $('#pD').textContent = desc || '';
+  const box = $('#pBtns'); box.innerHTML = '';
+  (btns || []).forEach(([txt, fn, ghost]) => { const b = document.createElement('button'); b.className = 'btn' + (ghost ? ' ghost' : ''); b.textContent = txt; b.onclick = fn; box.appendChild(b); });
+  p.style.display = 'block';
+}
+let hintT = 0;
+function hint(txt, sec = 1.8){ const h = $('#hint'); h.textContent = txt; h.style.display = 'block'; hintT = sec; }
+let bannerHTML = '';
+function setBanner(html){ if (html === bannerHTML) return; bannerHTML = html; const b = $('#banner'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+
+// ================= 開始流程 =================
+$('#goCalib').onclick = () => start(false);
+$('#goSaved').onclick = () => start(true);
+async function goFull(){ try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (e) {} }
+async function start(useSaved){
+  db.lastName = elderName(); elder(); save(); refreshElders();
+  audioInit(); await goFull();
+  show('stage'); resize();
+  $('#loading').style.display = 'flex'; $('#hud').style.visibility = 'hidden'; setBanner('');
+  try { await initCamera(); await initModel(); }
+  catch (e) {
+    $('#loadTxt').innerHTML = '無法啟動相機或辨識模型。<br>請確認已允許相機權限、網路正常，然後重新整理。<br><small style="color:#a9bbd3">' + esc(e.message || e) + '</small><br><br><button class="btn ghost small" onclick="location.reload()">重新整理</button>';
+    return;
+  }
+  try { await initPose(); } catch (e) { poseLandmarker = null; hint('姿勢辨識載入失敗，這回合不做代償偵測', 3); }
+  $('#loading').style.display = 'none';
+  resize();
+  const e = elder();
+  if (useSaved && e.calib){ calib = e.calib; beginGame(); } else beginCalib();
+  ensureLoop();
+}
+
+// ================= 校正 =================
+const CAL_SEC = 12;
+function beginCalib(){
+  phase = 'calib'; setBanner('');
+  cal = {left:[], right:[], all_h:null, remain:CAL_SEC, frame:0};
+  $('#hud').style.visibility = 'hidden';
+  panel('校正範圍', '請用要練習的手，慢慢伸到最遠的地方，在空中畫一個大圈（上、下、左、右都要到）。', [
+    ['重來', () => beginCalib(), true], ['完成', () => finishCalib()]
+  ]);
+}
+function updateCalib(dt, now){
+  const seen = now - lastSeen < 300;
+  if (seen) cal.remain -= dt;
+  for (const hd of hands){
+    const p = hd.pts[8], arr = cal[hd.h], last = arr[arr.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 6 * DPR) arr.push({x: p.x, y: p.y});
+  }
+  if (++cal.frame % 8 === 0){ const all = cal.left.concat(cal.right); cal.all_h = all.length >= 3 ? hull(all) : null; }
+  $('#pD').textContent = seen ? `很好，繼續畫大圈… 還剩 ${Math.max(0, Math.ceil(cal.remain))} 秒` : '請把手舉到鏡頭前，慢慢伸到最遠的地方畫一個大圈。';
+  if (cal.remain <= 0) finishCalib();
+}
+function drawCalib(){
+  for (const k of ['left', 'right']){ ctx.fillStyle = HAND_COLOR[k]; for (const p of cal[k]){ ctx.beginPath(); ctx.arc(p.x, p.y, 5 * DPR, 0, 7); ctx.fill(); } }
+  if (cal.all_h) drawPoly(cal.all_h, 'rgba(255,209,102,.9)', 'rgba(255,209,102,.12)', true);
+}
+function finishCalib(){
+  const all = cal.left.concat(cal.right);
+  const h = all.length >= 3 ? hull(all) : [];
+  if (all.length < 25 || area(h) < W * H * 0.015){ cal.remain = CAL_SEC; hint('範圍太小，請再畫大一點的圈', 2.2); soft(); return; }
+  const norm = poly => poly.map(p => ({x: +(p.x / W).toFixed(4), y: +(p.y / H).toFixed(4)}));
+  const mk = arr => (arr.length >= 15 ? norm(hull(arr)) : null);
+  calib = {all: norm(h), left: mk(cal.left), right: mk(cal.right), date: Date.now()};
+  elder().calib = calib; save(); refreshCalibInfo();
+  tone(660, .15); tone(990, .25, 'sine', .2, .12);
+  beginGame();
+}
+
+// ================= 倒數＆遊戲共用 =================
+function beginCount(){
+  phase = 'count'; countT = 3.2; panel(null);
+  $('#hud').style.visibility = 'visible';
+  newGame(); updHud();
+}
+function newGame(){
+  const e = elder();
+  const hullN = calib ? calib.all : defaultHull();
+  game = {t:0, dur:+S.duration, score:0, miss:0, skip:0, wrong:0, errors:0, streak:0, best:0, targets:[], events:[],
+    altNext:'right', reachAdj:1, life:4.5, spawnCD:0.3, lastPos:null, clearAt:null,
+    compOn: S.comp !== 'off' && !!comp.B && !skipComp,
+    midX: centroid(hullN).x, neg: S.neglect !== 'off' ? (e.neg[S.neglect] ?? 0.2) : 0, level: +S.count, roundErr:0};
+  particles = []; floats = []; bannerHTML = null; setBanner(''); compReset();
+  M[S.mode].init && M[S.mode].init();
+}
+function updHud(){
+  $('#hScore').textContent = game ? game.score : 0;
+  $('#hTime').textContent = game ? Math.max(0, Math.ceil(game.dur - game.t)) : '--';
+}
+$('#pauseBtn').onclick = () => {
+  if (phase === 'play'){ phase = 'pause'; $('#pauseBtn').textContent = '繼續'; panel('暫停中', '休息一下，準備好再繼續。', [['繼續', () => $('#pauseBtn').onclick()], ['結束這回合', () => finish(), true]]); }
+  else if (phase === 'pause'){ phase = 'play'; $('#pauseBtn').textContent = '暫停'; panel(null); }
+};
+$('#endBtn').onclick = () => {
+  if (phase === 'play' || phase === 'pause' || phase === 'count') finish();
+  else if (phase === 'calib' || phase === 'posture'){ phase = 'idle'; panel(null); stopCamera(); show('setup'); }
+};
+
+function radius(){ return Math.min(W, H) * ({L:.105, M:.082, S:.062}[S.size] || .105); }
+function requiredHand(){
+  if (S.hand === 'left' || S.hand === 'right') return S.hand;
+  if (S.hand === 'alt' || (S.zone === 'cross' && S.neglect === 'off')){ const h = game.altNext; game.altNext = h === 'left' ? 'right' : 'left'; return h; }
+  return null;
+}
+// 依校正範圍找一個目標位置。opts: avoid[], band, up, free(不套區域/忽略側), negWide
+function sampleTarget(handReq, r, opts = {}){
+  const allPx = toPx(calib ? calib.all : defaultHull());
+  const negOn = S.neglect !== 'off' && !opts.free;
+  const useHand = handReq && calib && calib[handReq] && S.zone !== 'cross' && !negOn;
+  const poly = useHand ? toPx(calib[handReq]) : allPx;
+  const c = centroid(poly), midX = game.midX * W;
+  let xmin = Infinity, xmax = -Infinity;
+  for (const p of allPx){ xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); }
+  let band = opts.band || REACH_BAND[S.reach] || REACH_BAND.in;
+  if (negOn) band = [.25, Math.max(1.05, band[1])];
+  const top = 80 * DPR + r + (COG(S.mode) ? 56 * DPR : 0), m = r + 8 * DPR;
+  const avoid = (opts.avoid || []).concat(game.targets.filter(t => !t.dead).map(t => ({x: t.x * W, y: t.y * H})));
+  let best = null, bestPen = Infinity;
+  for (let i = 0; i < 140; i++){
+    const a = Math.random() * Math.PI * 2, d = {x: Math.cos(a), y: Math.sin(a)};
+    const R = rayDist(c, d, poly) || Math.min(W, H) * .3;
+    const f = (band[0] + Math.random() * (band[1] - band[0])) * (opts.band ? 1 : game.reachAdj);
+    const raw = {x: c.x + d.x * R * f, y: c.y + d.y * R * f};
+    const p = {x: clamp(raw.x, m, W - m), y: clamp(raw.y, top, H - m)};
+    let pen = (Math.abs(raw.x - p.x) + Math.abs(raw.y - p.y)) / r;
+    if (negOn){
+      const ratio = S.neglect === 'left' ? (midX - p.x) / Math.max(1, midX - xmin) : (p.x - midX) / Math.max(1, xmax - midX);
+      const lo = game.neg - (opts.negWide ? .45 : .22), hi = game.neg + .12;
+      pen += Math.max(0, lo - ratio, ratio - hi) * 6;
+    } else if (!opts.free){
+      if (S.zone === 'left') pen += Math.max(0, p.x - (midX - W * .04)) / r;
+      else if (S.zone === 'right') pen += Math.max(0, (midX + W * .04) - p.x) / r;
+      else if (S.zone === 'high') pen += Math.max(0, d.y + .35) * 3;
+      else if (S.zone === 'cross' && handReq) pen += (handReq === 'right' ? Math.max(0, p.x - (midX - W * .04)) : Math.max(0, (midX + W * .04) - p.x)) / r;
+    }
+    if (opts.up) pen += Math.max(0, d.y + .2) * 3;
+    for (const q of avoid){ const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < r * 2.3) pen += (r * 2.3 - dd) / r * 2; }
+    if (pen < bestPen){ best = p; bestPen = pen; }
+    if (pen === 0) break;
+  }
+  return best;
+}
+function mkTarget(p, extra){ return Object.assign({x: p.x / W, y: p.y / H, born: game.t, dwell: 0, by: null, cool: 0, dead: false}, extra); }
+
+// ---- 觸碰判定（停留滿秒數才算） ----
+function touching(t, r){
+  let ok = null, wrong = false;
+  const tx = t.x * W, ty = t.y * H, rr = r * 1.05;
+  for (const hd of hands){
+    let inside = false;
+    for (const i of TOUCH_IDX){ const p = hd.pts[i]; if (Math.hypot(p.x - tx, p.y - ty) < rr){ inside = true; break; } }
+    if (!inside) continue;
+    if (!t.hand || t.hand === hd.h) ok = hd.h; else wrong = true;
+  }
+  return {ok, wrong};
+}
+let wrongCD = 0;
+function dwellStep(t, dt){
+  if (t.cool > 0){ t.cool -= dt; t.dwell = 0; return null; }
+  const tc = touching(t, radius() * (t.rs || 1));
+  if (tc.ok && S.comp === 'block' && compOn() && (comp.act.size || (comp.raw && comp.raw.length))){
+    t.dwell = Math.max(0, t.dwell - dt * 1.5); t.blocked = .25; return null;
+  }
+  if (tc.ok){ t.dwell += dt; t.by = tc.ok; } else t.dwell = Math.max(0, t.dwell - dt * 1.5);
+  if (tc.wrong && !tc.ok && wrongCD <= 0){ game.wrong++; wrongCD = 2.5; hint(t.hand === 'left' ? '用左手碰喔 👈' : '用右手碰喔 👉'); }
+  if (t.dwell >= +S.dwell){ t.dwell = 0; return t.by; }
+  return null;
+}
+
+// ---- 事件紀錄 ----
+function record(type, t, extra = {}, pos){
+  const p = pos || {x: t.x, y: t.y};
+  const ev = Object.assign({type, by: t.by || null, req: t.hand || null, x: +p.x.toFixed(4), y: +p.y.toFixed(4), side: p.x < game.midX ? 'L' : 'R'}, extra);
+  // 這次伸手過程中（上一個事件到現在）出現過的代償
+  if (compOn()){ ev.comp = [...comp.since]; comp.since = new Set(comp.act); }
+  game.events.push(ev);
+}
+function good(t, rt, o = {}){
+  game.score++; game.streak++; game.best = Math.max(game.best, game.streak);
+  record('hit', t, {rt: +rt.toFixed(2)}, o.pos);
+  let txt = o.txt || pick(PRAISE);
+  if (!o.txt && game.streak >= 5 && game.streak % 5 === 0) txt = `連續 ${game.streak} 個！`;
+  const fx = o.fx || {x: t.x * W, y: t.y * H};
+  burst(fx.x, fx.y, o.color || '#ffd166');
+  floats.push({x: fx.x, y: fx.y - radius() * 1.2, txt, life: 1.2});
+  hitSound(game.streak);
+  if (!o.noNeg) negAdapt(true);
+}
+function lost(t, type, pos){ game.streak = 0; if (type === 'miss') game.miss++; else game.skip++; record(type, t, {}, pos); negAdapt(false); }
+function wrongPick(t, extra, pos){ game.errors++; game.roundErr++; game.streak = 0; record('error', t, extra, pos); soft(); }
+function negAdapt(ok){
+  if (S.neglect === 'off' || S.mode === 'sort' || S.adaptive !== 'on') return;
+  game.neg = clamp(game.neg + (ok ? .06 : -.1), 0, 1);
+}
+
+// ================= 各模式 =================
+const M = {};
+
+// ---- 摘果子 ----
+function spawnSingle(kind){
+  const r = radius(), hand = requiredHand();
+  const p = sampleTarget(hand, r, {avoid: game.lastPos ? [game.lastPos] : []});
+  game.lastPos = p;
+  game.targets.push(mkTarget(p, {hand, kind, life: kind === 'bubble' ? game.life : 15, emoji: pick(FRUITS), hue: Math.floor(Math.random() * 360)}));
+}
+M.fruit = {
+  update(dt){
+    if (!game.targets.length && game.spawnCD <= 0) spawnSingle('fruit');
+    for (const t of game.targets){
+      const age = game.t - t.born;
+      if (dwellStep(t, dt)){ t.dead = true; good(t, age); game.spawnCD = .5; adaptReach('hit', age); continue; }
+      if (age > t.life){ t.dead = true; lost(t, 'skip'); hint('換一個試試看 😊'); game.spawnCD = .5; adaptReach('skip'); }
+    }
+  },
+  draw(){ drawSingles(); }
+};
+function adaptReach(type, rt){
+  if (S.adaptive !== 'on' || S.neglect !== 'off') return;
+  if (type === 'hit' && rt < 3) game.reachAdj = Math.min(1.15, game.reachAdj + .03);
+  else if (type === 'hit' && rt > 7) game.reachAdj = Math.max(.6, game.reachAdj - .05);
+  else if (type === 'skip') game.reachAdj = Math.max(.6, game.reachAdj - .08);
+}
+
+// ---- 拍泡泡 ----
+M.bubble = {
+  update(dt){
+    if (game.targets.length < 2 && game.spawnCD <= 0){ spawnSingle('bubble'); game.spawnCD = .9; }
+    for (const t of game.targets){
+      const age = game.t - t.born;
+      if (dwellStep(t, dt)){ t.dead = true; good(t, age, {color:'#bfe9ff'}); popSound(); adaptLife(); continue; }
+      if (age > t.life){ t.dead = true; lost(t, 'miss'); adaptLife(); }
+    }
+  },
+  draw(){ drawSingles(); }
+};
+function adaptLife(){
+  if (S.adaptive !== 'on') return;
+  const last = game.events.filter(e => e.type === 'hit' || e.type === 'miss').slice(-6);
+  if (last.length < 6) return;
+  const rate = last.filter(e => e.type === 'hit').length / last.length;
+  if (rate >= .84) game.life = Math.max(1.6, game.life * .9);
+  else if (rate < .5) game.life = Math.min(8, game.life * 1.15);
+}
+
+// ---- 只碰指定顏色 ----
+M.color = {
+  init(){ game.colorIdx = Math.floor(Math.random() * COLORS.length); game.colorHits = 0; game.distractN = 2; game.clean = 0; },
+  banner(){ const c = COLORS[game.colorIdx]; return `只碰 <b style="color:${c.c}">● ${c.n}</b> 的球`; },
+  update(dt){
+    if (!game.targets.length && game.spawnCD <= 0) spawnColorSet();
+    const want = COLORS[game.colorIdx];
+    for (const t of game.targets){
+      if (t.dead) continue;
+      if (!dwellStep(t, dt)) continue;
+      if (t.correct){ good(t, game.t - t.born, {color: want.c}); game.targets.forEach(o => o.dead = true); game.spawnCD = .6; colorRoundEnd(false); break; }
+      t.dead = true; wrongPick(t, {want: want.n, got: COLORS[t.col].n});
+      burst(t.x * W, t.y * H, '#8a96a8'); hint(`這是${COLORS[t.col].n}，要找${want.n}喔`, 2);
+    }
+    const cor = game.targets.find(t => t.correct && !t.dead);
+    if (cor && game.t - cor.born > 12){ lost(cor, 'skip'); game.roundErr++; game.targets.forEach(o => o.dead = true); game.spawnCD = .6; colorRoundEnd(true); }
+  },
+  draw(){
+    for (const t of game.targets){
+      const {x, y, rr} = popIn(t);
+      const col = COLORS[t.col].c;
+      const g = ctx.createRadialGradient(x - rr * .35, y - rr * .35, rr * .1, x, y, rr);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(.25, col); g.addColorStop(1, shade(col));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+      decor(t, x, y, rr);
+    }
+  }
+};
+function spawnColorSet(){
+  const r = radius(), hand = requiredHand();
+  const p = sampleTarget(hand, r, {avoid: game.lastPos ? [game.lastPos] : []});
+  game.lastPos = p;
+  game.targets.push(mkTarget(p, {hand, col: game.colorIdx, correct: true}));
+  for (let i = 0; i < game.distractN; i++){
+    let col; do { col = Math.floor(Math.random() * COLORS.length); } while (col === game.colorIdx);
+    const q = sampleTarget(null, r, {free: true});
+    game.targets.push(mkTarget(q, {hand: null, col, correct: false}));
+  }
+}
+function colorRoundEnd(skipped){
+  if (S.adaptive === 'on'){
+    if (game.roundErr === 0){ if (++game.clean >= 3){ game.distractN = Math.min(4, game.distractN + 1); game.clean = 0; } }
+    else { game.distractN = Math.max(1, game.distractN - 1); game.clean = 0; }
+  }
+  game.roundErr = 0;
+  if (!skipped && ++game.colorHits % 5 === 0){
+    let n; do { n = Math.floor(Math.random() * COLORS.length); } while (n === game.colorIdx);
+    game.colorIdx = n; hint(`換顏色了！現在找 ${COLORS[n].n}`, 2.6); chord(); game.spawnCD = 1.4;
+  }
+}
+function shade(hex){ const n = parseInt(hex.slice(1), 16); const f = v => Math.round(v * .55); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
+
+// ---- 分類放籃子 ----
+M.sort = {
+  init(){ game.sortLeft = Math.random() < .5 ? 'fruit' : 'veg'; computeBaskets(); },
+  banner(){ const l = game.sortLeft === 'fruit'; return `<b>水果</b>放${l ? '左' : '右'}邊籃子，<b>蔬菜</b>放${l ? '右' : '左'}邊`; },
+  update(dt){
+    if (!game.targets.length && game.spawnCD <= 0) spawnSortItem();
+    const t = game.targets[0]; if (!t) return;
+    const rB = radius() * 1.4, origin = {x: t.ox, y: t.oy}, catTxt = t.cat === 'fruit' ? '水果' : '蔬菜';
+    if (t.state === 'wait'){
+      const sel = dwellStep(t, dt);
+      if (sel){ t.state = 'carry'; t.carry = sel; t.lostT = 0; t.grab = game.t; tone(700, .08, 'sine', .15); }
+      else if (game.t - (t.ws ?? t.born) > 20){ t.dead = true; lost(t, 'skip', origin); hint('換一個試試看 😊'); game.spawnCD = .6; }
+      return;
+    }
+    const hd = hands.find(h => h.h === t.carry);
+    if (!hd){ t.lostT += dt; if (t.lostT > .8) returnItem(t); return; }
+    t.lostT = 0;
+    const p = hd.pts[9]; t.x = p.x / W; t.y = p.y / H;
+    for (const b of game.baskets){
+      if (Math.hypot((b.x - t.x) * W, (b.y - t.y) * H) >= rB) continue;
+      if (b.cat === t.cat){ t.dead = true; good(t, game.t - t.born, {pos: origin, fx: {x: b.x * W, y: b.y * H}, txt: catTxt + '放對了！', noNeg: true}); game.spawnCD = .6; }
+      else { wrongPick(t, {want: catTxt}, origin); returnItem(t); hint(`${t.emoji} 是${catTxt}，放另一邊喔`, 2.2); }
+      break;
+    }
+  },
+  draw(){
+    const rB = radius() * 1.4, t = game.targets[0];
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const b of game.baskets){
+      const x = b.x * W, y = b.y * H;
+      const over = t && t.state === 'carry' && Math.hypot((b.x - t.x) * W, (b.y - t.y) * H) < rB * 1.6;
+      ctx.fillStyle = over ? 'rgba(255,209,102,.35)' : 'rgba(255,255,255,.16)';
+      ctx.strokeStyle = over ? '#ffd166' : 'rgba(255,255,255,.7)'; ctx.lineWidth = 5 * DPR;
+      ctx.beginPath(); ctx.arc(x, y, rB, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.font = `${rB * .95}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText('🧺', x, y - rB * .12);
+      label(b.cat === 'fruit' ? '水果' : '蔬菜', x, y + rB * .62, '#ffffff', 30);
+    }
+    if (!t) return;
+    if (t.state === 'carry'){
+      const x = t.x * W, y = t.y * H, rr = radius() * .9;
+      ctx.font = `${rr * 1.3}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.emoji, x, y);
+    } else {
+      const {x, y, rr} = popIn(t);
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+      ctx.font = `${rr * 1.25}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.emoji, x, y + rr * .06);
+      decor(t, x, y, rr);
+    }
+  }
+};
+function computeBaskets(){
+  const allPx = toPx(calib ? calib.all : defaultHull());
+  const c = centroid(allPx), rB = radius() * 1.4, m = rB + 10 * DPR;
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const p of allPx){ xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y); }
+  const y = clamp(c.y + (ymax - ymin) * .12, 140 * DPR + rB, H - m);
+  const xl = clamp(xmin + rB * .5, m, W / 2 - rB * 1.2), xr = clamp(xmax - rB * .5, W / 2 + rB * 1.2, W - m);
+  const other = game.sortLeft === 'fruit' ? 'veg' : 'fruit';
+  game.baskets = [{x: xl / W, y: y / H, cat: game.sortLeft}, {x: xr / W, y: y / H, cat: other}];
+}
+function spawnSortItem(){
+  const r = radius(), hand = requiredHand();
+  const avoid = game.baskets.map(b => ({x: b.x * W, y: b.y * H})).concat(game.baskets.map(b => ({x: b.x * W, y: b.y * H - r})));
+  const p = sampleTarget(hand, r, {up: true, band: [.15, .55], avoid, free: true});
+  const cat = Math.random() < .5 ? 'fruit' : 'veg';
+  game.targets.push(mkTarget(p, {hand, cat, emoji: pick(cat === 'fruit' ? SORT_FRUIT : SORT_VEG), state: 'wait', ox: p.x / W, oy: p.y / H}));
+}
+function returnItem(t){ t.x = t.ox; t.y = t.oy; t.state = 'wait'; t.dwell = 0; t.cool = .8; t.ws = game.t; }
+
+// ---- 照順序點 ----
+M.order = {
+  banner(){ return `照順序碰 1 → ${game.setN || game.level}　下一個：<b style="color:#ffd166;font-size:32px">${game.next || 1}</b>`; },
+  update(dt){
+    if (game.clearAt != null){ if (game.t >= game.clearAt){ game.targets = []; game.clearAt = null; game.spawnCD = .3; } return; }
+    if (!game.targets.length && game.spawnCD <= 0) spawnOrderSet();
+    for (const t of game.targets){
+      if (t.done) continue;
+      if (t.flash > 0) t.flash -= dt;
+      if (!dwellStep(t, dt)) continue;
+      if (t.num === game.next){
+        t.done = true;
+        const last = game.next === game.setN;
+        good(t, game.t - game.lastProg, {txt: last ? '完成一組！🎉' : `${t.num} ✓`});
+        game.lastProg = game.t; game.next++;
+        if (last){ chord(); seqRoundEnd(true); break; }
+      } else { wrongPick(t, {want: game.next, got: t.num}); t.cool = 1; t.flash = .6; hint(`先找 ${game.next} 喔`); }
+    }
+    if (game.clearAt == null && game.targets.length && game.t - game.lastProg > 25){
+      for (const t of game.targets) if (!t.done) lost(t, 'skip');
+      hint('沒關係，換一組 😊'); seqRoundEnd(false);
+    }
+  },
+  draw(){
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const cue = game.t - game.lastProg > 8;
+    for (const t of game.targets){
+      const {x, y, rr} = popIn(t);
+      if (t.done){
+        ctx.globalAlpha = .55; ctx.fillStyle = '#2e7d4f'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+        label('✓', x, y, '#ffffff', rr / DPR * 1.1); ctx.globalAlpha = 1; continue;
+      }
+      if (cue && t.num === game.next){ ctx.fillStyle = `rgba(255,209,102,${.25 + .2 * Math.sin(game.t * 6)})`; ctx.beginPath(); ctx.arc(x, y, rr * 1.35, 0, 7); ctx.fill(); }
+      ctx.fillStyle = t.flash > 0 ? '#c0392b' : 'rgba(20,40,70,.85)';
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+      label(String(t.num), x, y + 2 * DPR, '#ffffff', rr / DPR * 1.1);
+      decor(t, x, y, rr);
+    }
+  }
+};
+function spawnOrderSet(){
+  const n = game.level, r = radius() * .85;
+  game.setN = n; game.next = 1; game.lastProg = game.t; game.roundErr = 0;
+  for (let i = 1; i <= n; i++){
+    const hand = requiredHand();
+    const p = sampleTarget(hand, r, {negWide: true});
+    game.targets.push(mkTarget(p, {hand, num: i, done: false, rs: .85, flash: 0}));
+  }
+}
+function seqRoundEnd(ok){
+  if (S.adaptive === 'on'){
+    if (ok && game.roundErr === 0 && game.level < 6){ game.level++; hint('下一組多一個 💪', 2); }
+    else if ((!ok || game.roundErr >= 2) && game.level > 3) game.level--;
+  }
+  game.roundErr = 0; game.clearAt = game.t + (ok ? .9 : 1.5);
+}
+
+// ---- 閃現記位置 ----
+M.memory = {
+  banner(){
+    const m = game.mem; if (!m) return '準備…';
+    if (m.phase === 'show') return `記住 ⭐ 在哪 <b>${m.k}</b> 個盒子！`;
+    if (m.phase === 'recall') return `星星藏在哪裡？已找到 <b style="color:#ffd166">${m.found} / ${m.k}</b>`;
+    return m.found === m.k ? '全部找到了！🎉' : '星星原來在這裡 ⭐';
+  },
+  update(dt){
+    if (game.clearAt != null){ if (game.t >= game.clearAt){ game.targets = []; game.clearAt = null; game.mem = null; game.spawnCD = .4; } return; }
+    if (!game.targets.length && game.spawnCD <= 0) spawnMemorySet();
+    const m = game.mem; if (!m) return;
+    if (m.phase === 'show'){ if (game.t - m.t0 > m.showDur){ m.phase = 'recall'; m.t1 = game.t; m.last = game.t; tone(440, .12); } return; }
+    if (m.phase !== 'recall') return;
+    for (const t of game.targets){
+      if (t.open) continue;
+      if (!dwellStep(t, dt)) continue;
+      t.open = true;
+      if (t.star){ m.found++; good(t, game.t - m.last, {txt: '找到了！⭐'}); m.last = game.t; }
+      else { m.err++; wrongPick(t, {}); burst(t.x * W, t.y * H, '#8a96a8'); hint('這個是空的，再想想 🤔'); }
+    }
+    if (m.found === m.k){ chord(); memEnd(true); }
+    else if (m.err >= Math.max(2, m.k) || game.t - m.t1 > 30){
+      for (const t of game.targets) if (t.star && !t.open){ lost(t, 'miss'); t.reveal = true; }
+      memEnd(false);
+    }
+  },
+  draw(){
+    const m = game.mem; if (!m) return;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of game.targets){
+      const {x, y, rr} = popIn(t);
+      const s = rr * .92;
+      ctx.fillStyle = t.open ? (t.star ? 'rgba(46,125,79,.85)' : 'rgba(90,100,115,.7)') : '#2b5d9b';
+      roundRect(x - s, y - s, s * 2, s * 2, s * .3); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4 * DPR; ctx.stroke();
+      const emo = `${s * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      if (m.phase === 'show' && t.star){ ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); }
+      else if (t.open && t.star){ ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); }
+      else if (t.open){ label('✕', x, y, '#e5e9f0', s / DPR * 1.1); }
+      else if (t.reveal || (m.phase === 'reveal' && t.star)){ ctx.globalAlpha = .6; ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); ctx.globalAlpha = 1; }
+      else if (m.phase === 'recall'){ label('?', x, y + 2 * DPR, 'rgba(255,255,255,.85)', s / DPR * 1.1); }
+      if (m.phase === 'recall' && !t.open) decor(t, x, y, s * 1.15);
+    }
+  }
+};
+function spawnMemorySet(){
+  const lv = game.level, n = lv + 2, k = Math.max(2, lv - 1), r = radius() * .85;
+  const stars = new Set(); while (stars.size < k) stars.add(Math.floor(Math.random() * n));
+  for (let i = 0; i < n; i++){
+    const hand = requiredHand();
+    const p = sampleTarget(hand, r, {negWide: true});
+    game.targets.push(mkTarget(p, {hand, star: stars.has(i), open: false, rs: .85}));
+  }
+  game.mem = {phase: 'show', t0: game.t, showDur: 2 + .6 * k, k, found: 0, err: 0};
+}
+function memEnd(ok){
+  const m = game.mem; m.phase = 'reveal';
+  if (S.adaptive === 'on'){
+    if (ok && m.err === 0 && game.level < 6){ game.level++; hint('下一回合多一顆星 💪', 2); }
+    else if ((!ok || m.err >= 2) && game.level > 3) game.level--;
+  }
+  game.roundErr = 0; game.clearAt = game.t + (ok ? 1.3 : 2.4);
+}
+
+// ================= 繪圖 =================
+function burst(x, y, color){
+  for (let i = 0; i < 26; i++){
+    const a = Math.random() * Math.PI * 2, v = (2 + Math.random() * 6) * DPR * 60;
+    particles.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120 * DPR, life: .7 + Math.random() * .5, c: Math.random() < .5 ? color : '#ffffff', s: (4 + Math.random() * 6) * DPR});
+  }
+}
+function drawFx(dt){
+  for (const p of particles){ p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * DPR * dt;
+    ctx.globalAlpha = clamp(p.life * 1.5, 0, 1); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, 7); ctx.fill(); }
+  particles = particles.filter(p => p.life > 0);
+  ctx.globalAlpha = 1;
+  for (const f of floats){ f.life -= dt; f.y -= 50 * DPR * dt; ctx.globalAlpha = clamp(f.life * 2, 0, 1); label(f.txt, f.x, f.y, '#ffd166', 44); }
+  floats = floats.filter(f => f.life > 0);
+  ctx.globalAlpha = 1;
+}
+function label(txt, x, y, color, size){
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `800 ${size * DPR}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;
+  ctx.lineWidth = Math.max(4, size * .18) * DPR; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(txt, x, y);
+  ctx.fillStyle = color; ctx.fillText(txt, x, y);
+}
+function drawPoly(poly, stroke, fill, dashed){
+  if (!poly || poly.length < 3) return;
+  ctx.beginPath(); poly.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+  if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+  ctx.setLineDash(dashed ? [12 * DPR, 10 * DPR] : []); ctx.lineWidth = 4 * DPR; ctx.strokeStyle = stroke; ctx.stroke(); ctx.setLineDash([]);
+}
+function roundRect(x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function easeBack(x){ const c = 1.7; x = Math.min(1, x); return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
+function popIn(t){ const age = game.t - t.born; return {x: t.x * W, y: t.y * H, rr: radius() * (t.rs || 1) * Math.max(.01, easeBack(Math.max(0, age) * 3))}; }
+// 外圈：指定手的顏色＋停留進度＋手別標籤
+function decor(t, x, y, rr){
+  ctx.lineWidth = 6 * DPR; ctx.strokeStyle = t.hand ? HAND_COLOR[t.hand] : 'rgba(255,255,255,.9)';
+  if (t.blocked > 0){ t.blocked -= 1 / 60; ctx.strokeStyle = '#ff4d4d'; ctx.lineWidth = 10 * DPR; }
+  ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke();
+  if (t.dwell > 0){
+    ctx.lineWidth = 12 * DPR; ctx.strokeStyle = '#7cfc9a'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, rr + 10 * DPR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, t.dwell / +S.dwell)); ctx.stroke(); ctx.lineCap = 'butt';
+  }
+  if (t.hand) label(t.hand === 'left' ? '左手' : '右手', x, y + rr + 28 * DPR, HAND_COLOR[t.hand], 24);
+}
+function drawSingles(){
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const t of game.targets){
+    const age = game.t - t.born;
+    let {x, y, rr} = popIn(t);
+    y += S.mode === 'fruit' ? Math.sin(age * 2.2) * 5 * DPR : -age * 6 * DPR;
+    ctx.globalAlpha = S.mode === 'bubble' ? clamp(t.life - age, .25, 1) : 1;
+    if (S.mode === 'bubble'){
+      const g = ctx.createRadialGradient(x - rr * .35, y - rr * .35, rr * .1, x, y, rr);
+      g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(.35, `hsla(${t.hue},90%,75%,.35)`); g.addColorStop(1, `hsla(${t.hue},90%,60%,.55)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
+      ctx.font = `${rr * 1.25}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.emoji, x, y + rr * .06);
+    }
+    decor(t, x, y, rr);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawHands(){
+  for (const hd of hands){
+    const c = HAND_COLOR[hd.h];
+    ctx.fillStyle = c; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * DPR;
+    for (const i of [4, 8, 12, 16, 20]){ const p = hd.pts[i]; ctx.beginPath(); ctx.arc(p.x, p.y, 9 * DPR, 0, 7); ctx.fill(); ctx.stroke(); }
+    const m = hd.pts[9]; ctx.globalAlpha = .35; ctx.beginPath(); ctx.arc(m.x, m.y, 26 * DPR, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    const w = hd.pts[0]; label(hd.h === 'left' ? '左' : '右', w.x, w.y + 30 * DPR, c, 24);
+  }
+}
+
+// ================= 主迴圈 =================
+let looping = false, lastT = 0;
+function ensureLoop(){ if (!looping){ looping = true; requestAnimationFrame(loop); } }
+function updatePlay(dt, now){
+  game.t += dt; game.spawnCD -= dt; wrongCD -= dt;
+  compUpdate(dt, now);
+  M[S.mode].update(dt);
+  game.targets = game.targets.filter(t => !t.dead);
+  if (M[S.mode].banner) setBanner(M[S.mode].banner());
+  if (now - lastSeen > 3000 && hintT <= 0) hint('請把手舉到鏡頭前 🙌', 2);
+  if (game.t >= game.dur) finish();
+  updHud();
+}
+function loop(now){
+  if (!looping) return;
+  const dt = Math.min(.05, (now - (lastT || now)) / 1000); lastT = now;
+  detect(now);
+  if (fakePose){ const F = p => ({x: p.x * W, y: p.y * H}); setPose(F(fakePose.sL), F(fakePose.sR), F(fakePose.eL), F(fakePose.eR), true, now); }
+  ctx.clearRect(0, 0, W, H);
+  if (stream){
+    ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, ox, oy, dw, dh); ctx.restore();
+    ctx.fillStyle = 'rgba(8,16,30,.22)'; ctx.fillRect(0, 0, W, H);
+  }
+  if (hintT > 0){ hintT -= dt; if (hintT <= 0) $('#hint').style.display = 'none'; }
+  if (phase === 'calib'){ updateCalib(dt, now); drawCalib(); drawHands(); }
+  else if (phase === 'posture'){ updatePosture(dt, now); drawPose(); }
+  else if (phase === 'count'){
+    countT -= dt;
+    const n = Math.ceil(countT);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = n > 0 ? `900 ${Math.min(W, H) * .32}px -apple-system,sans-serif` : `900 ${Math.min(W, H) * .2}px -apple-system,"PingFang TC",sans-serif`;
+    ctx.lineWidth = 14 * DPR; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#ffd166';
+    const s = n > 0 ? String(n) : '開始！';
+    ctx.strokeText(s, W / 2, H / 2); ctx.fillText(s, W / 2, H / 2);
+    if (M[S.mode].banner) setBanner(M[S.mode].banner());
+    if (countT <= -.4) phase = 'play';
+    drawHands();
+  }
+  else if (phase === 'play'){ updatePlay(dt, now); drawPose(); M[S.mode].draw(); drawHands(); drawFx(dt); }
+  else if (phase === 'pause'){ M[S.mode].draw(); drawHands(); }
+  requestAnimationFrame(loop);
+}
+
+// ================= 統計 =================
+function sideStats(s){
+  const evs = s.events || [], mid = s.midX ?? .5;
+  const out = {};
+  for (const k of ['L', 'R']){
+    const e = evs.filter(x => (x.side || (x.x < mid ? 'L' : 'R')) === k);
+    const reach = e.filter(x => x.type !== 'error'), hits = e.filter(x => x.type === 'hit');
+    out[k] = {att: reach.length, hits: hits.length, rate: reach.length ? hits.length / reach.length : null,
+      rt: hits.length ? hits.reduce((a, x) => a + x.rt, 0) / hits.length : null, err: e.filter(x => x.type === 'error').length};
+  }
+  return out;
+}
+function sessStats(g){
+  const hits = g.events.filter(e => e.type === 'hit');
+  const avg = a => a.length ? +(a.reduce((s, e) => s + e.rt, 0) / a.length).toFixed(2) : null;
+  const L = hits.filter(e => e.by === 'left'), R = hits.filter(e => e.by === 'right');
+  return {avg: avg(hits), L: L.length, Lavg: avg(L), R: R.length, Ravg: avg(R)};
+}
+
+// ================= 結算 =================
+function finish(){
+  if (!game || phase === 'done') return;
+  phase = 'done'; panel(null); setBanner(''); $('#hint').style.display = 'none'; $('#pauseBtn').textContent = '暫停';
+  const st = sessStats(game), e = elder();
+  if (S.neglect !== 'off' && S.mode !== 'sort') e.neg[S.neglect] = +game.neg.toFixed(2);
+  const hullN = calib ? calib.all : null;
+  const sess = {date: Date.now(), mode: S.mode, hand: S.hand, zone: S.zone, reach: S.reach, size: S.size, dwell: +S.dwell, neglect: S.neglect,
+    dur: Math.round(game.t), score: game.score, miss: game.miss, skip: game.skip, wrong: game.wrong, errors: game.errors, best: game.best,
+    avg: st.avg, L: st.L, Lavg: st.Lavg, R: st.R, Ravg: st.Ravg,
+    reachAdj: +game.reachAdj.toFixed(2), life: +game.life.toFixed(2), level: game.level, neg: +game.neg.toFixed(2),
+    midX: +game.midX.toFixed(4), aspect: +(H / W).toFixed(4), hull: hullN, calibArea: hullN ? +(area(hullN) * 100).toFixed(1) : null,
+    compOn: game.compOn, compMode: game.compOn ? S.comp : 'off', compSens: S.compSens, compEp: {...comp.ep},
+    compTime: Object.fromEntries(Object.entries(comp.time).map(([k, v]) => [k, +v.toFixed(1)])),
+    note: '', events: game.events};
+  e.sessions.push(sess); if (e.sessions.length > 300) e.sessions.shift(); save();
+  chord();
+  heatScope = 'one';
+  renderReport(sess, true);
+  show('result'); refreshCalibInfo();
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch (err) {}
+}
+
+// ================= 報表 =================
+let curSess = null, heatScope = 'one', theme = 'dark';
+const THEMES = {
+  dark: {bg:'#0a1424', grid:'rgba(255,255,255,.12)', txt:'#a9bbd3', hull:'rgba(255,209,102,.9)', line:'#ffd166', bar:'#4fc3f7', cellTxt:'#ffffff', dotStroke:'#0a1424'},
+  light:{bg:'#ffffff', grid:'#d5dce5', txt:'#444444', hull:'#b8860b', line:'#b8860b', bar:'#2f80c0', cellTxt:'#111111', dotStroke:'#ffffff'}
+};
+function renderReport(s, fresh){
+  curSess = s;
+  const e = elder();
+  const extra = [s.neglect && s.neglect !== 'off' ? NEG_TXT[s.neglect] : ZONE_TXT[s.zone], REACH_TXT[s.reach]].join(' · ');
+  $('#rSub').textContent = `${elderName()} · ${fmtDate(s.date)} · ${MODE_TXT[s.mode] || s.mode} · ${HAND_TXT[s.hand]} · ${extra} · ${s.dur} 秒`;
+  $('#rScore').textContent = s.score + ' 個';
+  const prev = e.sessions.filter(x => x.mode === s.mode && x.date < s.date).pop();
+  $('#rPraise').textContent = fresh ? (prev && s.score > prev.score ? `比上次多 ${s.score - prev.score} 個，進步了！🎉` : '完成了，做得很好！👏')
+    : (prev ? `上次同模式：${prev.score} 個` : '');
+  const f = v => v == null ? '–' : v + ' 秒';
+  const items = [['命中', s.score + ' 個']];
+  if (COG(s.mode)) items.push(['認知錯誤', (s.errors || 0) + ' 次']);
+  items.push([s.mode === 'bubble' ? '沒拍到' : (s.mode === 'memory' ? '沒找到' : '跳過'), (s.mode === 'bubble' || s.mode === 'memory' ? s.miss : s.skip) + ' 個']);
+  items.push(['平均反應', f(s.avg)], ['最佳連續', s.best + ' 個'], ['左手', `${s.L} 個｜${f(s.Lavg)}`], ['右手', `${s.R} 個｜${f(s.Ravg)}`]);
+  if (s.wrong) items.push(['用錯手提醒', s.wrong + ' 次']);
+  if (s.mode === 'order' || s.mode === 'memory') items.push(['結束時難度', s.level ?? '–']);
+  if (s.mode === 'bubble') items.push(['泡泡停留（結束）', s.life + ' 秒']);
+  if (s.mode === 'fruit' && (!s.neglect || s.neglect === 'off')) items.push(['距離倍率（結束）', '×' + s.reachAdj]);
+  if (s.neglect && s.neglect !== 'off' && s.mode !== 'sort') items.push([`${s.neglect === 'left' ? '左' : '右'}側推進程度`, Math.round((s.neg || 0) * 100) + '%']);
+  $('#rStats').innerHTML = items.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+
+  const sd = sideStats(s);
+  const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+  $('#rSides').innerHTML = [['L', '長輩左側'], ['R', '長輩右側']].map(([k, name]) => {
+    const d = sd[k];
+    return `<div class="side"><h3>${name}</h3>
+      <div class="kv"><span>命中率</span><b>${pct(d.rate)}（${d.hits}/${d.att}）</b></div>
+      <div class="bar"><i style="width:${d.rate == null ? 0 : Math.round(d.rate * 100)}%"></i></div>
+      <div class="kv"><span>平均反應</span><b>${d.rt == null ? '–' : d.rt.toFixed(2) + ' 秒'}</b></div>
+      ${COG(s.mode) ? `<div class="kv"><span>認知錯誤</span><b>${d.err} 次</b></div>` : ''}</div>`;
+  }).join('');
+
+  renderComp(s);
+  $('#note').value = s.note || '';
+  $('#trendTitle').textContent = `進步趨勢（${MODE_TXT[s.mode] || s.mode}，最近 12 次）`;
+  markScope();
+  drawCharts();
+  const rows = e.sessions.slice(-15).reverse();
+  $('#hist').innerHTML = '<tr><th>日期</th><th>模式</th><th>用手</th><th>命中</th><th>錯誤</th><th>平均反應</th></tr>' +
+    rows.map(x => `<tr class="click${x === s ? ' cur' : ''}" data-d="${x.date}"><td>${fmtDate(x.date)}</td><td>${MODE_TXT[x.mode] || x.mode}</td><td>${HAND_TXT[x.hand]}</td><td>${x.score}</td><td>${x.errors ?? '–'}</td><td>${f(x.avg)}</td></tr>`).join('');
+}
+function compRatio(s){
+  if (!s.compOn) return null;
+  const hits = (s.events || []).filter(e => e.type === 'hit');
+  return hits.length ? Math.round(hits.filter(e => e.comp && e.comp.length).length / hits.length * 100) : null;
+}
+function renderComp(s){
+  const row = $('#compRow');
+  $('#heatComp').style.display = s.compOn ? '' : 'none';
+  if (!s.compOn){ row.style.display = 'none'; return; }
+  row.style.display = '';
+  const hits = (s.events || []).filter(e => e.type === 'hit');
+  const withC = hits.filter(e => e.comp && e.comp.length);
+  const cnt = {}; for (const e of withC) for (const k of e.comp) cnt[k] = (cnt[k] || 0) + 1;
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+  const pct = hits.length ? Math.round(withC.length / hits.length * 100) : 0;
+  const sideOf = e => e.side || (e.x < (s.midX ?? .5) ? 'L' : 'R');
+  const sd = {L: hits.filter(e => sideOf(e) === 'L'), R: hits.filter(e => sideOf(e) === 'R')};
+  const sc = k => sd[k].length ? Math.round(sd[k].filter(e => e.comp && e.comp.length).length / sd[k].length * 100) : null;
+  let sum = `${hits.length} 次命中中，<b>${withC.length} 次（${pct}%）</b>伴隨代償`;
+  if (top.length) sum += `，最常見是 <b>${COMP_NAME[top[0][0]]}</b>（${top[0][1]} 次）`;
+  const worse = sc('L') != null && sc('R') != null && Math.abs(sc('L') - sc('R')) >= 20 ? (sc('L') > sc('R') ? '左' : '右') : null;
+  if (worse) sum += `；伸到長輩<b>${worse}側</b>時明顯較常代償`;
+  sum += '。';
+  if (s.compMode === 'block') sum += `<br><span style="color:var(--sub);font-size:15px">本次為「代償時不算分」模式。</span>`;
+  $('#compSum').innerHTML = sum;
+  $('#compStats').innerHTML = COMP_ALL.map(k => `<div class="stat"><span>${COMP_NAME[k]}</span><b>${(s.compEp || {})[k] || 0} 次</b><span>累計 ${((s.compTime || {})[k] || 0)} 秒</span></div>`).join('');
+  $('#compSides').innerHTML = [['L', '伸到長輩左側'], ['R', '伸到長輩右側']].map(([k, n]) => {
+    const v = sc(k);
+    return `<div class="side"><h3>${n}</h3><div class="kv"><span>伴隨代償</span><b>${v == null ? '–' : v + '%'}（${sd[k].filter(e => e.comp && e.comp.length).length}/${sd[k].length}）</b></div>
+      <div class="bar"><i style="width:${v || 0}%;background:linear-gradient(90deg,#ffb74d,#ff4d4d)"></i></div></div>`;
+  }).join('');
+}
+$('#hist').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr[data-d]'); if (!tr) return;
+  const s = elder().sessions.find(x => String(x.date) === tr.dataset.d);
+  if (s){ renderReport(s, false); $('#result').scrollTo({top: 0, behavior: 'smooth'}); }
+});
+$('#note').addEventListener('input', () => { if (curSess){ curSess.note = $('#note').value; save(); } });
+function markScope(){ document.querySelectorAll('#heatScope button').forEach(b => b.classList.toggle('on', b.dataset.v === heatScope)); $('#heatDots').style.display = heatScope === 'one' ? '' : 'none'; }
+$('#heatScope').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; heatScope = b.dataset.v; markScope(); drawCharts(); });
+
+function drawCharts(){
+  if (!curSess) return;
+  const e = elder(), s = curSess;
+  const idx = e.sessions.indexOf(s);
+  const upto = idx >= 0 ? e.sessions.slice(0, idx + 1) : [s];
+  const list = heatScope === 'one' ? [s] : heatScope === 'five' ? upto.slice(-5) : upto;
+  drawHeat($('#heat'), s, list);
+  const same = upto.filter(x => x.mode === s.mode).slice(-12);
+  drawTrend($('#tr1'), same, x => x.score, true);
+  drawTrend($('#tr2'), same, x => x.avg, false);
+  drawTrend($('#tr3'), same, x => x.calibArea, false);
+  drawTrend($('#tr4'), same, compRatio, false);
+}
+function drawHeat(cvs, s, list){
+  const T = THEMES[theme], w = 900, h = Math.round(900 * (s.aspect || .75));
+  cvs.width = w; cvs.height = h;
+  const c = cvs.getContext('2d');
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const COLS = 6, ROWS = 4, cw = w / COLS, ch = h / ROWS;
+  const att = Array.from({length: ROWS}, () => Array(COLS).fill(0)), hit = Array.from({length: ROWS}, () => Array(COLS).fill(0));
+  for (const ss of list) for (const ev of (ss.events || [])){
+    if (ev.type === 'error') continue;
+    const cx = clamp(Math.floor(ev.x * COLS), 0, COLS - 1), cy = clamp(Math.floor(ev.y * ROWS), 0, ROWS - 1);
+    att[cy][cx]++; if (ev.type === 'hit') hit[cy][cx]++;
+  }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++){
+    if (!att[y][x]) continue;
+    const rate = hit[y][x] / att[y][x];
+    c.fillStyle = `hsla(${Math.round(rate * 120)},75%,${theme === 'dark' ? 45 : 55}%,${theme === 'dark' ? .72 : .6})`;
+    c.fillRect(x * cw + 2, y * ch + 2, cw - 4, ch - 4);
+    c.fillStyle = T.cellTxt; c.font = 'bold 30px sans-serif';
+    c.fillText(`${hit[y][x]}/${att[y][x]}`, x * cw + cw / 2, y * ch + ch / 2);
+  }
+  c.strokeStyle = T.grid; c.lineWidth = 1;
+  for (let x = 1; x < COLS; x++){ c.beginPath(); c.moveTo(x * cw, 0); c.lineTo(x * cw, h); c.stroke(); }
+  for (let y = 1; y < ROWS; y++){ c.beginPath(); c.moveTo(0, y * ch); c.lineTo(w, y * ch); c.stroke(); }
+  const mx = (s.midX ?? .5) * w;
+  c.strokeStyle = T.txt; c.lineWidth = 3; c.setLineDash([4, 8]); c.beginPath(); c.moveTo(mx, 0); c.lineTo(mx, h); c.stroke();
+  const hullN = s.hull || (calib ? calib.all : null);
+  if (hullN){
+    c.strokeStyle = T.hull; c.lineWidth = 4; c.setLineDash([14, 10]);
+    c.beginPath(); hullN.forEach((p, i) => i ? c.lineTo(p.x * w, p.y * h) : c.moveTo(p.x * w, p.y * h)); c.closePath(); c.stroke();
+  }
+  c.setLineDash([]);
+  if (list.length === 1){
+    for (const ev of (s.events || [])){
+      const x = ev.x * w, y = ev.y * h;
+      if (ev.type === 'hit'){
+        c.fillStyle = ev.by === 'left' ? '#4fc3f7' : '#ffb74d'; c.strokeStyle = T.dotStroke; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill(); c.stroke();
+        if (ev.comp && ev.comp.length){ c.strokeStyle = '#ff2d2d'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, 14, 0, 7); c.stroke(); }
+      }
+    }
+  }
+  c.fillStyle = T.txt; c.font = '22px sans-serif'; c.textBaseline = 'alphabetic';
+  c.textAlign = 'left'; c.fillText('← 長輩的左邊', 12, h - 12);
+  c.textAlign = 'right'; c.fillText('長輩的右邊 →', w - 12, h - 12);
+}
+function drawTrend(cvs, list, get, asBar){
+  const T = THEMES[theme], w = 600, h = 300;
+  cvs.width = w; cvs.height = h;
+  const c = cvs.getContext('2d');
+  c.fillStyle = T.bg; c.fillRect(0, 0, w, h);
+  const pts = list.map((s, i) => ({i, v: get(s), d: new Date(s.date)})).filter(p => p.v != null);
+  c.fillStyle = T.txt; c.font = '22px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  if (pts.length < 2){ c.fillText(pts.length ? `目前 ${pts[0].v}，再玩幾次就會出現趨勢` : '還沒有資料', w / 2, h / 2); return; }
+  const L = 56, R = 16, Tp = 20, B = 44;
+  const max = Math.max(...pts.map(p => p.v)) * 1.15 || 1, min = 0;
+  const X = asBar ? (k => L + (k + .5) / pts.length * (w - L - R)) : (k => L + 14 + k / (pts.length - 1) * (w - L - R - 28));
+  const Y = v => Tp + (1 - (v - min) / (max - min)) * (h - Tp - B);
+  c.strokeStyle = T.grid; c.lineWidth = 1; c.textAlign = 'right'; c.font = '18px sans-serif';
+  for (let g = 0; g <= 4; g++){ const v = min + (max - min) * g / 4, y = Y(v); c.beginPath(); c.moveTo(L, y); c.lineTo(w - R, y); c.stroke(); c.fillText(asBar || v >= 10 ? Math.round(v) : v.toFixed(1), L - 8, y); }
+  c.textAlign = 'center';
+  const step = Math.ceil(pts.length / 6);
+  pts.forEach((p, k) => { if (k % step === 0 || k === pts.length - 1) c.fillText(`${p.d.getMonth() + 1}/${p.d.getDate()}`, X(k), h - 18); });
+  if (asBar){
+    const bw = Math.min(40, (w - L - R) / pts.length * .6);
+    c.fillStyle = T.bar;
+    pts.forEach((p, k) => { const y = Y(p.v); c.fillRect(X(k) - bw / 2, y, bw, Y(0) - y); });
+  } else {
+    c.strokeStyle = T.line; c.lineWidth = 4; c.beginPath();
+    pts.forEach((p, k) => k ? c.lineTo(X(k), Y(p.v)) : c.moveTo(X(k), Y(p.v))); c.stroke();
+    c.fillStyle = T.line; pts.forEach((p, k) => { c.beginPath(); c.arc(X(k), Y(p.v), 6, 0, 7); c.fill(); });
+  }
+  const lastP = pts[pts.length - 1];
+  c.fillStyle = T.txt; c.font = 'bold 20px sans-serif'; c.textAlign = 'right'; c.fillText(String(lastP.v), w - R, Tp + 4);
+}
+function setTheme(t){ theme = t; drawCharts(); }
+addEventListener('beforeprint', () => setTheme('light'));
+addEventListener('afterprint', () => setTheme('dark'));
+$('#printBtn').onclick = () => { setTheme('light'); setTimeout(() => { window.print(); setTimeout(() => setTheme('dark'), 500); }, 50); };
+
+$('#reportBtn').onclick = () => {
+  db.lastName = elderName(); save();
+  const e = db.elders[elderName()]; if (!e || !e.sessions.length) return;
+  calib = e.calib || null; heatScope = 'one';
+  renderReport(e.sessions[e.sessions.length - 1], false); show('result'); $('#result').scrollTop = 0;
+};
+$('#againBtn').onclick = async () => {
+  audioInit(); await goFull();
+  if (!stream){ start(true); return; }
+  show('stage'); resize();
+  try { await initPose(); } catch (e) { poseLandmarker = null; }
+  $('#loading').style.display = 'none';
+  if (!calib) beginCalib(); else beginGame();
+};
+$('#backBtn').onclick = () => { phase = 'idle'; stopCamera(); show('setup'); refreshCalibInfo(); };
+
+// ================= 匯出 =================
+function exportCSV(){
+  const n = elderName(), e = db.elders[n];
+  if (!e || !e.sessions.length){ alert('這位長輩還沒有紀錄'); return; }
+  const head = ['日期', '長輩', '模式', '用手', '區域', '忽略側訓練', '距離', '大小', '停留秒', '時長秒', '命中', '認知錯誤', '沒拍到/沒找到', '跳過', '平均反應秒',
+    '左手命中', '左手平均秒', '右手命中', '右手平均秒', '左側命中率%', '右側命中率%', '最佳連續', '用錯手次數', '結束難度', '忽略側推進%', '校正範圍%', '代償偵測', '伴隨代償命中%', '左肩聳肩', '右肩聳肩', '向左側傾', '向右側傾', '身體前傾', '備註'];
+  const rows = e.sessions.map(s => {
+    const sd = sideStats(s), p = v => v == null ? '' : Math.round(v * 100);
+    return [new Date(s.date).toLocaleString('zh-TW', {hour12: false}), n, MODE_TXT[s.mode] || s.mode, HAND_TXT[s.hand], ZONE_TXT[s.zone], NEG_TXT[s.neglect || 'off'] || '', REACH_TXT[s.reach], s.size, s.dwell, s.dur,
+      s.score, s.errors ?? '', s.miss, s.skip, s.avg ?? '', s.L, s.Lavg ?? '', s.R, s.Ravg ?? '', p(sd.L.rate), p(sd.R.rate), s.best, s.wrong,
+      (s.mode === 'order' || s.mode === 'memory') ? s.level : '', s.neglect && s.neglect !== 'off' ? Math.round((s.neg || 0) * 100) : '', s.calibArea ?? '',
+      s.compOn ? (s.compMode === 'block' ? '提醒＋不算' : '提醒') : '關', compRatio(s) ?? '',
+      ...COMP_ALL.map(k => s.compOn ? ((s.compEp || {})[k] || 0) : ''), s.note || ''];
+  });
+  const csv = [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], {type: 'text/csv;charset=utf-8'}));
+  a.download = `伸手摘星_${n}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('#exportBtn').onclick = exportCSV;
+$('#export2').onclick = exportCSV;
+
+// ================= 測試掛勾（不影響正常使用） =================
+window.__rs = {
+  hull, rayDist, area, centroid,
+  fakeStart(mode){ S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginCount(); countT = 0; ensureLoop(); },
+  hands(list){ fakeHands = list; },
+  pose(p){ fakePose = p; if (!p) pose = null; },
+  begin(mode){ S.mode = mode; show('stage'); resize(); $('#loading').style.display = 'none'; calib = elder().calib; beginGame(); ensureLoop(); },
+  comp: () => comp,
+  game: () => game, phase: () => phase, finish, M
+};
+</script>
+</body>
+</html>
