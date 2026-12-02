@@ -317,24 +317,39 @@ const calibKey = () => `${S().mode}-${S().slot}`;
 
 const CATS = [
   {id:'breath', name:'呼吸／抽痰', icon:'🫁', red:true, items:[
-    {t:'幫我抽痰',red:1},{t:'呼吸器怪怪的',red:1},{t:'我有點喘',red:1},{t:'管子拉到了',red:1},{t:'口水太多，幫我擦'},{t:'鼻子不通'}]},
+    {t:'幫我抽痰',red:1},{t:'呼吸器怪怪的',red:1},{t:'呼吸器在叫',red:1},{t:'我有點喘',red:1},{t:'管子拉到了',red:1},
+    {t:'痰很多'},{t:'口水太多，幫我擦'},{t:'鼻子不通'},{t:'嘴巴好乾'},{t:'幫我拍背'},
+    {t:'再抽一次'},{t:'抽痰輕一點'},{t:'管子壓到臉了'},{t:'氣切口不舒服'}]},
   {id:'uncomf', name:'不舒服', icon:'😣', items:[
-    {t:'我很痛',go:'pain'},{t:'臉很癢'},{t:'太熱了'},{t:'太冷了'},{t:'我頭很痛又冒汗',red:1,ad:1},{t:'我頭暈'},{t:'眼睛很乾'}]},
-  {id:'pos', name:'姿勢', icon:'🛏️', items:[
-    {t:'幫我翻身'},{t:'床頭搖高一點'},{t:'床頭搖低一點'},{t:'手的位置不舒服'},{t:'腳的位置不舒服'},{t:'枕頭調一下'},{t:'平板移一下'}]},
-  {id:'body', name:'生理需求', icon:'💧', items:[
-    {t:'我口渴'},{t:'我餓了'},{t:'尿袋滿了'},{t:'幫我換尿布'},{t:'幫我擦臉'},{t:'我想刷牙'}]},
-  {id:'env', name:'環境', icon:'💡', items:[
-    {t:'開燈'},{t:'關燈'},{t:'開電視'},{t:'轉台'},{t:'冷氣調一下'},{t:'太吵了'},{t:'幫我拿手機'}]},
-  {id:'people', name:'找人', icon:'👥', items:[
-    {t:'請叫護理師'},{t:'請叫治療師'},{t:'我想找家人'}]},
-  {id:'feel', name:'心情', icon:'💬', items:[
-    {t:'謝謝'},{t:'我很好'},{t:'我想休息'},{t:'我很累'},{t:'我很煩'},{t:'我想你'},{t:'我愛你'}]},
-  {id:'talk', name:'對話', icon:'🗨️', items:[
-    {t:'再說一次'},{t:'我不知道'},{t:'請說慢一點'},{t:'等一下再說'},{t:'對，就是這個'},{t:'不是這個'}]},
+    {t:'我很痛',go:'pain'},{t:'臉很癢'},{t:'太熱了'},{t:'太冷了'},{t:'我頭很痛又冒汗',red:1,ad:1},{t:'我頭暈'},{t:'我想吐'},
+    {t:'我覺得不太對勁'},{t:'身體在抽筋'},{t:'我好像發燒了'},{t:'眼睛很乾'},{t:'眼睛有東西'},{t:'鼻子很癢'},{t:'光太刺眼'}]},
+  {id:'pos', name:'姿勢與照護', icon:'🛏️', items:[
+    {t:'幫我翻身'},{t:'床頭搖高一點'},{t:'床頭搖低一點'},{t:'手的位置不舒服'},{t:'腳的位置不舒服'},{t:'枕頭調一下'},{t:'平板移一下'},
+    {t:'幫我按摩'},{t:'幫我動一動手腳'},{t:'頭幫我轉一下'},{t:'衣服壓到了，拉一下'},{t:'被子蓋好'},
+    {t:'我想坐輪椅'},{t:'我想躺回床上'}]},
+  {id:'body', name:'清潔與如廁', icon:'🧼', items:[
+    {t:'尿袋滿了'},{t:'幫我換尿布'},{t:'我好像要大便了'},{t:'我好像尿濕了'},{t:'尿管好像卡住了'},{t:'幫我擦臉'},{t:'我想刷牙'},
+    {t:'幫我擦澡'},{t:'我想洗頭'},{t:'幫我剪指甲'},{t:'幫我刮鬍子'},{t:'幫我擦乳液'},{t:'幫我看看屁股有沒有破皮'},{t:'幫我梳頭'}]},
+  {id:'food', name:'飲食與吃藥', icon:'🍚', items:[
+    {t:'我口渴'},{t:'我餓了'},{t:'我想喝水'},{t:'嗆到了',red:1},{t:'太燙了'},{t:'太冰了'},{t:'吃慢一點'},
+    {t:'我吃飽了'},{t:'我吃不下'},{t:'我想吃水果'},{t:'我想喝熱的'},
+    {t:'該吃藥了嗎？'},{t:'我吃過藥了嗎？'},{t:'這個藥是什麼？'}]},
+  {id:'env', name:'環境與休閒', icon:'📺', items:[
+    {t:'開燈'},{t:'關燈'},{t:'開電視'},{t:'轉台'},{t:'聲音大一點'},{t:'聲音小一點'},{t:'冷氣調一下'},
+    {t:'太吵了'},{t:'開窗戶'},{t:'我想聽音樂'},{t:'我想看新聞'},{t:'幫我開影片'},{t:'幫我拿手機'},{t:'我想出去曬太陽'}]},
+  {id:'feel', name:'找人與心情', icon:'💬', items:[
+    {t:'請叫護理師'},{t:'請叫照服員'},{t:'請叫治療師'},{t:'我想找家人'},{t:'謝謝'},{t:'辛苦了'},{t:'對不起'},
+    {t:'我愛你'},{t:'我想你'},{t:'陪我一下好嗎'},{t:'我很累'},{t:'我很煩'},{t:'我好害怕'},{t:'我想一個人靜一靜'}]},
+  {id:'talk', name:'問問題與對話', icon:'❓', items:[
+    {t:'再說一次'},{t:'我不知道'},{t:'不要'},{t:'等一下再說'},{t:'對，就是這個'},{t:'不是這個'},
+    {t:'請說慢一點'},{t:'我有話想說'},{t:'現在幾點？'},{t:'今天幾號？'},{t:'你什麼時候回來？'},{t:'今天誰會來看我？'},
+    {t:'醫生怎麼說？'},{t:'我今天要復健嗎？'}]},
 ];
+/* 舊版分類代號 → 新分類（保留照顧者先前自訂的句子） */
+const CAT_ALIAS = {people:'feel'};
+const catOf = id => CAT_ALIAS[id] || id;
 const PARTS = ['頭','脖子','肩膀','背','手','肚子','屁股','腳'];
-const FREQ_DEFAULT = ['我口渴','幫我翻身','幫我抽痰','謝謝'];
+const FREQ_DEFAULT = ['我口渴','幫我翻身','幫我抽痰','謝謝','我想喝水','床頭搖高一點','我很累','再說一次'];
 const RED_SET = new Set(CATS.flatMap(c=>c.items.filter(i=>i.red).map(i=>i.t)));
 const AD_TEXT = '我頭很痛又冒汗';
 
@@ -636,11 +651,11 @@ function gridDims(){ return S().grid === '4x3' ? [4,3] : [3,3]; }
 function phrasesOf(catId){
   const c = CATS.find(x => x.id === catId); if (!c) return [];
   let list = c.items.map(i => ({...i}));
-  if (catId === 'people'){
+  if (catId === 'feel'){
     const names = S().names.split(/[,，、\s]+/).map(s=>s.trim()).filter(Boolean);
     list = names.map(n => ({t:`請叫${n}`})).concat(list);
   }
-  S().custom.filter(x => x.cat === catId).forEach(x => list.push({t:x.t}));
+  S().custom.filter(x => catOf(x.cat) === catId).forEach(x => list.push({t:x.t}));
   return list;
 }
 function itemsFor(p){
@@ -649,8 +664,8 @@ function itemsFor(p){
   if (p.type === 'pain') return PARTS.map(x => ({label:x, act:'phrase', text:`我的${x}很痛`}));
   if (p.type === 'freq'){
     const cnt = db.usage.counts;
-    let top = Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a]).slice(0, 8);
-    if (!top.length) top = FREQ_DEFAULT;
+    const top = Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a]).slice(0, 8);
+    for (const t of FREQ_DEFAULT) if (top.length < 8 && !top.includes(t)) top.push(t);   // 用得少時，用預設句補滿一頁
     return top.map(t => ({label:t, act:'phrase', text:t, red:RED_SET.has(t)}));
   }
   return [];
@@ -1154,7 +1169,7 @@ const FIELDS = [
   ['chk','sfx','選取時的提示音'],
   ['btn','testVoice','試聽語音'],
   ['sec','句卡'],
-  ['text','names','家人與照顧者的稱呼（用逗號分開，會出現在「找人」）'],
+  ['text','names','家人與照顧者的稱呼（用逗號分開，會出現在「找人與心情」第一頁）'],
   ['custom'],
   ['sec','外觀與資料'],
   ['seg','theme','外觀',[['dark','深色'],['light','淺色']]],
@@ -1196,7 +1211,7 @@ function renderSettings(){
       h += `<div class="set-row"><span class="rl">聲音</span><select data-k="voice"><option value="">自動（優先中文－台灣）</option>${voices.map(v => `<option value="${esc(v.voiceURI)}" ${s.voice===v.voiceURI?'selected':''}>${esc(v.name)}（${esc(v.lang)}）</option>`).join('')}</select></div>`;
     } else if (type === 'custom'){
       h += `<div class="set-row"><span class="rl">自訂句子</span><div class="cust-add"><select id="custCat">${CATS.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select><input type="text" id="custText" placeholder="例如：幫我把窗戶打開"><button class="set-btn" data-b="addCustom">新增</button></div>
-        <ul class="cust-list">${s.custom.map((c,i) => `<li><span>${esc((CATS.find(x=>x.id===c.cat)||{}).name||'')}｜${esc(c.t)}</span><button class="set-btn danger" data-del="${i}">刪除</button></li>`).join('') || '<li style="color:var(--muted)">尚未新增</li>'}</ul></div>`;
+        <ul class="cust-list">${s.custom.map((c,i) => `<li><span>${esc((CATS.find(x=>x.id===catOf(c.cat))||{}).name||'')}｜${esc(c.t)}</span><button class="set-btn danger" data-del="${i}">刪除</button></li>`).join('') || '<li style="color:var(--muted)">尚未新增</li>'}</ul></div>`;
     } else if (type === 'info'){
       const c = db.calib[calibKey()];
       const hist = db.usage.history.slice(0, 8).map(x => `${new Date(x.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}　${esc(x.t)}`).join('<br>');
