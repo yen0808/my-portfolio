@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="眼控打字板">
+<meta name="theme-color" content="#0e1116">
+<title>眼控 AI 打字板</title>
+<style>
+:root{
+  --bg:#0e1116; --panel:#171d25; --key:#1f2731; --key-b:#33404f; --text:#f2f5f8; --muted:#9aa7b5;
+  --accent:#4da3ff; --red:#e5484d; --green:#3fb950; --yellow:#e3b341; --shadow:rgba(0,0,0,.4);
+  --gap:12px; --top:clamp(110px,18vh,160px); --side:clamp(160px,17vw,220px);
+}
+body.light{
+  --bg:#eef1f5; --panel:#ffffff; --key:#ffffff; --key-b:#c5ced9; --text:#111823; --muted:#5b6776;
+  --accent:#0a6cdb; --shadow:rgba(0,0,0,.12);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;touch-action:manipulation}
+button{font:inherit;color:inherit}
+.screen{display:none;position:absolute;inset:0}
+.screen.show{display:block}
+.hint{color:var(--muted);font-size:15px;line-height:1.6;margin-top:6px}
+.err{color:var(--red);font-size:16px;margin-top:10px;min-height:1em}
+
+/* ---------- start ---------- */
+#scr-start{overflow:auto}
+.start-card{max-width:760px;margin:0 auto;padding:40px 28px 60px}
+.start-card h1{font-size:40px;letter-spacing:.04em}
+.lead{font-size:19px;line-height:1.7;color:var(--muted);margin:12px 0 26px}
+.field{margin:18px 0}
+.lbl{font-size:17px;font-weight:700;margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{padding:12px 20px;border-radius:12px;border:2px solid var(--key-b);background:var(--key);font-size:18px;cursor:pointer}
+.seg button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,var(--key));font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.big{padding:18px 26px;border-radius:14px;border:2px solid var(--key-b);background:var(--key);font-size:20px;font-weight:700;cursor:pointer}
+.big.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.big:disabled{opacity:.4}
+
+/* ---------- camera ---------- */
+#camFloat{position:fixed;z-index:5;overflow:hidden;background:#000;border-radius:12px;pointer-events:none}
+#camFloat video,#camFloat canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#camFloat.guide{left:20px;top:20px;width:calc(62vw - 30px);height:calc(100dvh - 40px)}
+#camFloat.mini{width:150px;height:84px;opacity:.95;border:2px solid var(--key-b)}
+#camFloat.mini canvas{display:none}
+#camFloat.off{left:0;top:0;width:2px;height:2px;opacity:.01}
+
+/* ---------- guide ---------- */
+.guide-side{position:absolute;right:20px;top:20px;bottom:20px;width:calc(38vw - 30px);overflow:auto;
+  background:var(--panel);border-radius:16px;padding:22px}
+.guide-side h2{font-size:26px}
+#checks{list-style:none;margin:18px 0}
+#checks li{display:flex;gap:10px;align-items:flex-start;font-size:18px;padding:9px 0;border-bottom:1px solid var(--key-b)}
+#checks li .st{width:28px;flex:none;font-weight:800}
+#checks li.ok .st{color:var(--green)} #checks li.warn .st{color:var(--yellow)} #checks li.bad .st{color:var(--red)}
+#checks li small{display:block;color:var(--muted);font-size:14px}
+.guide-side .big{width:100%;margin-top:10px}
+
+/* ---------- calibration ---------- */
+#scr-calib{background:#000;cursor:none}
+#dot{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#4da3ff 20% 60%,transparent 62%);
+  transition:transform .6s ease-out;display:none}
+#dot.shrink{transform:scale(.45)}
+#calibMsg{position:absolute;left:0;right:0;top:44%;text-align:center;font-size:30px;color:#cfd8e3;pointer-events:none}
+#calibStep{position:absolute;left:0;right:0;bottom:18px;text-align:center;color:#6d7a89;font-size:16px}
+#calibCancel{position:absolute;right:16px;bottom:12px;padding:10px 18px;border-radius:10px;border:1px solid #444;background:#111;color:#aaa;font-size:15px;cursor:pointer}
+
+/* ---------- board ---------- */
+#board{position:absolute;inset:0;padding:var(--gap);display:grid;gap:var(--gap);
+  grid-template-columns:1fr var(--side);grid-template-rows:var(--top) 1fr;
+  padding-left:max(var(--gap),env(safe-area-inset-left));padding-right:max(var(--gap),env(safe-area-inset-right))}
+#topbar{grid-column:1/3;display:grid;gap:var(--gap);grid-template-columns:clamp(140px,15vw,190px) 1fr clamp(130px,14vw,180px) clamp(120px,12vw,160px)}
+#grid{display:grid;gap:var(--gap);min-height:0;min-width:0}
+#side{display:grid;gap:var(--gap);grid-template-rows:repeat(4,1fr);min-height:0}
+.gk{position:relative;overflow:hidden;border-radius:18px;background:var(--key);border:3px solid var(--key-b);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;
+  font-size:clamp(22px,3vw,40px);font-weight:700;line-height:1.25;padding:8px;cursor:pointer;
+  box-shadow:0 2px 8px var(--shadow);transition:transform .12s,border-color .12s}
+.gk::before{content:"";position:absolute;inset:0;background:var(--accent);opacity:.3;transform-origin:left center;
+  transform:scaleX(var(--p,0));pointer-events:none}
+.gk>*{position:relative}
+.gk .ic{font-size:1.15em;line-height:1}
+.gk .sub{font-size:.42em;font-weight:500;color:var(--muted)}
+.gk.long{font-size:clamp(19px,2.4vw,32px)}
+.gk.hover{border-color:var(--accent);transform:scale(1.025)}
+.gk.fire{animation:fire .35s}
+@keyframes fire{0%{background:var(--accent)}100%{background:var(--key)}}
+.gk.red{border-color:color-mix(in srgb,var(--red) 70%,var(--key-b))}
+.gk.red::before{background:var(--red);opacity:.45}
+.gk.red.hover{border-color:var(--red)}
+.gk.yes{color:var(--green)} .gk.no{color:var(--red)}
+.gk.back{color:var(--muted)}
+.blank{visibility:hidden}
+.emerg{position:relative;z-index:60;background:color-mix(in srgb,var(--red) 18%,var(--key));font-size:clamp(20px,2.3vw,30px)}
+.out{position:relative;background:var(--panel);border-radius:18px;border:3px solid var(--key-b);padding:10px 18px;display:flex;flex-direction:column;min-width:0}
+.out-status{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:15px;font-weight:600;padding-right:34px}
+.out-text{flex:1;display:flex;align-items:center;font-size:clamp(28px,4vw,52px);font-weight:800;line-height:1.2;overflow:hidden}
+.out-text.acked::after{content:"　✓ 照顧者已收到";font-size:.4em;color:var(--green);font-weight:700}
+.ack{position:absolute;right:14px;bottom:10px;padding:8px 16px;border-radius:10px;border:2px solid var(--green);background:transparent;color:var(--green);font-size:16px;font-weight:700;display:none;cursor:pointer;z-index:2}
+.gear{position:absolute;right:10px;top:6px;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:20px;color:var(--muted);cursor:pointer;background:conic-gradient(var(--accent) calc(var(--g,0)*360deg),transparent 0)}
+#trk.bad{color:var(--red)} #trk.warn{color:var(--yellow)} #trk.ok{color:var(--green)}
+
+/* ---------- overlays ---------- */
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:3vh}
+.ov.show{display:flex}
+#pauseOv{z-index:50;background:rgba(5,8,12,.88)}
+#pauseOv h2{font-size:clamp(30px,5vw,56px);color:#dfe6ee}
+#pauseOv p{color:#9aa7b5;font-size:20px}
+#k-resume{width:min(46vw,560px);height:30vh;font-size:clamp(34px,5vw,60px)}
+#countOv{z-index:70;background:rgba(150,20,25,.95);color:#fff}
+#countOv h2{font-size:clamp(30px,5vw,56px)}
+#countNum{font-size:clamp(90px,18vw,200px);font-weight:900;line-height:1}
+#k-cancel{width:min(46vw,560px);height:26vh;font-size:clamp(32px,5vw,56px);color:#fff;background:#3a0d10;border-color:#fff}
+#alarmOv{z-index:75;background:#c1121f;color:#fff;animation:flash 1s infinite}
+@keyframes flash{50%{background:#7a0a12}}
+#alarmOv h2{font-size:clamp(46px,9vw,110px);font-weight:900}
+#alarmOv p{font-size:22px}
+#stopAlarm{padding:28px 50px;border-radius:20px;border:4px solid #fff;background:#fff;color:#c1121f;font-size:clamp(26px,4vw,42px);font-weight:900;cursor:pointer}
+#modal{z-index:55;background:rgba(5,8,12,.78)}
+.modal-card{background:var(--panel);border-radius:22px;padding:28px;width:min(86vw,980px);border:3px solid var(--key-b)}
+.modal-card h3{font-size:clamp(26px,3.4vw,40px)}
+.modal-card p{font-size:clamp(17px,2vw,22px);color:var(--muted);margin:10px 0 20px;line-height:1.6;white-space:pre-line}
+#modalBtns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:16px;height:26vh}
+#cgNote{position:fixed;z-index:58;left:50%;top:calc(var(--top) + 24px);transform:translateX(-50%);width:min(90vw,900px);display:none;
+  background:#fff6d6;color:#3d2e00;border:3px solid var(--yellow);border-radius:16px;padding:16px 20px;font-size:19px;line-height:1.6;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+#cgNote b{display:block;font-size:21px;margin-bottom:4px}
+#cgNote .cg-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:10px}
+#cgNote button{padding:8px 16px;border-radius:10px;border:2px solid #8a6d00;background:#fff;font-size:17px;font-weight:700;cursor:pointer}
+#toast{position:fixed;z-index:95;left:50%;bottom:22px;transform:translateX(-50%);background:#111a24;color:#fff;border:2px solid var(--accent);
+  padding:12px 22px;border-radius:14px;font-size:19px;display:none;max-width:90vw;text-align:center}
+#cursor{position:fixed;z-index:90;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:4px solid var(--accent);
+  background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;display:none}
+#cursor.dim{opacity:.35}
+#loading{position:fixed;z-index:99;inset:0;background:rgba(5,8,12,.85);color:#fff;display:none;align-items:center;justify-content:center;font-size:24px;text-align:center;padding:20px;line-height:1.7}
+#loading.show{display:flex}
+
+/* ---------- settings ---------- */
+#settings{position:fixed;z-index:80;inset:0;background:rgba(0,0,0,.6);display:none;overflow:auto}
+#settings.show{display:block}
+.set-card{max-width:760px;margin:24px auto;background:var(--panel);border-radius:18px;padding:22px 24px 30px;border:2px solid var(--key-b)}
+.set-head{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-24px;background:var(--panel);padding:8px 0;z-index:2}
+.set-head h2{font-size:26px}
+.set-sec{font-size:19px;font-weight:800;color:var(--accent);margin:24px 0 6px;padding-top:12px;border-top:1px solid var(--key-b)}
+.set-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;font-size:17px}
+.set-row .rl{flex:1 1 260px}
+.set-row input[type=range]{width:220px}
+.set-row .val{min-width:76px;text-align:right;color:var(--muted)}
+.set-row input[type=text],.set-row textarea,.set-row select{width:100%;padding:10px;border-radius:10px;border:2px solid var(--key-b);background:var(--key);color:var(--text);font-size:17px;font-family:inherit}
+.set-row textarea{min-height:76px}
+.set-row input[type=checkbox]{width:26px;height:26px}
+.set-btn{padding:10px 18px;border-radius:10px;border:2px solid var(--key-b);background:var(--key);font-size:17px;font-weight:700;cursor:pointer}
+.set-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.set-btn.danger{border-color:var(--red);color:var(--red)}
+.cust-list{width:100%;list-style:none}
+.cust-list li{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px dashed var(--key-b)}
+.cust-add{display:flex;gap:8px;width:100%}
+.cust-add select{width:auto!important;flex:none}
+.cust-add input{flex:1}
+</style>
+</head>
+<body class="dark">
+
+<!-- ===== 開始頁（照顧者操作） ===== -->
+<section id="scr-start" class="screen show">
+  <div class="start-card">
+    <h1>眼控 AI 打字板</h1>
+    <p class="lead">讓無法說話、無法動手的人，用眼睛或頭部微動選擇句子，並由平板朗讀出來。相機影像只在這台裝置上即時運算，不錄影、不上傳。</p>
+    <div class="field">
+      <div class="lbl">游標方式</div>
+      <div class="seg" id="st-mode">
+        <button data-v="eye">眼控</button>
+        <button data-v="head">頭控</button>
+        <button data-v="sim">模擬（滑鼠／手指）</button>
+      </div>
+      <div class="hint" id="st-mode-hint"></div>
+    </div>
+    <div class="field">
+      <div class="lbl">床頭位置</div>
+      <div class="seg" id="st-slot">
+        <button data-v="A">位置 A</button>
+        <button data-v="B">位置 B</button>
+      </div>
+      <div class="hint">不同擺位（例如平躺、搖高床頭）可各存一份校正資料。</div>
+    </div>
+    <div class="row">
+      <button class="big primary" id="st-go">開始（擺位＋校正）</button>
+      <button class="big" id="st-saved">用上次的校正直接開始</button>
+    </div>
+    <p class="hint" style="margin-top:22px">這一頁由照顧者用手指操作。建議在 Safari 按「分享 → 加入主畫面」，以全螢幕使用。需要 https 網址才能開啟相機。<br>本工具是溝通輔具，不能取代呼吸器警報、護理呼叫鈴或生命徵象監測。</p>
+    <p class="err" id="st-err"></p>
+  </div>
+</section>
+
+<!-- ===== 擺位檢查 ===== -->
+<section id="scr-guide" class="screen">
+  <div class="guide-side">
+    <h2>擺位檢查</h2>
+    <p class="hint">平板距離眼睛約 40–60 公分，鏡頭正對臉、和眼睛差不多高。光線從前方來，避免背對窗戶；眼鏡反光時可微調角度。</p>
+    <ul id="checks"></ul>
+    <button class="big primary" id="gd-go" disabled>開始校正</button>
+    <button class="big" id="gd-back">返回</button>
+  </div>
+</section>
+
+<!-- ===== 校正 ===== -->
+<section id="scr-calib" class="screen">
+  <div id="dot"></div>
+  <div id="calibMsg"></div>
+  <div id="calibStep"></div>
+  <button id="calibCancel">取消</button>
+</section>
+
+<!-- ===== 主畫面 ===== -->
+<section id="scr-board" class="screen">
+  <div id="board">
+    <div id="topbar">
+      <div class="gk red emerg" id="k-emerg" data-act="emerg" data-dwellkey="emerg">
+        <div class="ic">🚨</div><div>緊急呼叫</div><div class="sub" id="emergSub">注視 3 秒</div>
+      </div>
+      <div class="out" id="out">
+        <div class="out-status"><span id="crumb">首頁</span><span id="trk"></span></div>
+        <div class="out-text" id="outText"></div>
+        <button class="ack" id="ackBtn">我知道了</button>
+        <div class="gear" id="gear" title="照顧者：長按 3 秒開啟設定">⚙</div>
+      </div>
+      <div class="gk" data-act="speak"><div class="ic">🔊</div><div>朗讀</div></div>
+      <div class="gk" data-act="clear" id="k-clear"><div class="ic">✖</div><div class="lb">清除</div></div>
+    </div>
+    <div id="grid"></div>
+    <div id="side">
+      <div class="gk yes" data-act="say" data-say="是">是</div>
+      <div class="gk no" data-act="say" data-say="不是">不是</div>
+      <div class="gk" data-act="say" data-say="等一下">等一下</div>
+      <div class="gk" data-act="pause" data-dwell="2"><div class="ic">⏸</div><div>暫停</div><div class="sub">注視 2 秒</div></div>
+    </div>
+  </div>
+</section>
+
+<div id="camFloat" class="off"><video id="video" playsinline muted autoplay></video><canvas id="overlay"></canvas></div>
+
+<div class="ov" id="pauseOv">
+  <h2>已暫停</h2>
+  <p>注視下方按鍵即可繼續；左上角緊急呼叫仍然有效。</p>
+  <div class="gk" id="k-resume" data-act="resume" data-dwell="1.5"><div class="ic">▶</div><div>繼續</div></div>
+</div>
+
+<div class="ov" id="countOv">
+  <h2>即將發出緊急呼叫</h2>
+  <div id="countNum">2</div>
+  <div class="gk" id="k-cancel" data-act="cancelEmerg" data-dwell="0.6"><div>取消</div></div>
+</div>
+
+<div class="ov" id="alarmOv">
+  <h2>需要幫忙！</h2>
+  <p>照顧者請到床邊，處理後按下方按鈕停止警報。</p>
+  <button id="stopAlarm">我來了（停止警報）</button>
+</div>
+
+<div class="ov" id="modal">
+  <div class="modal-card">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <div id="modalBtns"></div>
+  </div>
+</div>
+
+<div id="cgNote"><b id="cgTitle"></b><div id="cgText"></div><div class="cg-btns" id="cgBtns"></div></div>
+<div id="settings"></div>
+<div id="toast"></div>
+<div id="cursor"></div>
+<div id="loading"></div>
+<input type="file" id="importFile" accept="application/json" hidden>
+
+<script type="module">
+/* =========================================================
+   眼控 AI 打字板 v1 — 基礎眼控
+   擺位與校正、眼控／頭控游標、注視停留選取、句卡＋是／否、朗讀、緊急呼叫
+   ========================================================= */
+const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM   = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL  = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const avg = a => a.reduce((s,v)=>s+v,0) / (a.length || 1);
+const median = a => { const b=[...a].sort((x,y)=>x-y); return b.length ? b[Math.floor(b.length/2)] : 0; };
+const dot = (w,x) => w.reduce((s,v,i)=>s+v*x[i],0);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- 資料 ---------- */
+const STORE = 'eyetype.v1';
+const DEFAULTS = {
+  mode:'eye', slot:'A', dwell:0.8, cooldown:0.5, magnet:'mid', smooth:'mid',
+  blinkSelect:false, blinkMs:600, closePause:true, autoSlow:true, grid:'3x3', homeAfter:true,
+  emergDwell:3, blinkEmerg:true, faceLost:true, restMin:20, adNote:'',
+  voice:'', rate:1, volume:0.9, autoSpeak:true, sfx:true,
+  names:'', custom:[], theme:'dark', showCursor:true, showPreview:false
+};
+function load(){
+  try {
+    const j = JSON.parse(localStorage.getItem(STORE) || '{}');
+    return { settings:{...DEFAULTS, ...(j.settings||{})}, calib:j.calib||{}, usage:j.usage||{counts:{},history:[]} };
+  } catch(e){ return { settings:{...DEFAULTS}, calib:{}, usage:{counts:{},history:[]} }; }
+}
+let db = load();
+const S = () => db.settings;
+function save(){ try { localStorage.setItem(STORE, JSON.stringify(db)); } catch(e){} }
+const calibKey = () => `${S().mode}-${S().slot}`;
+
+const CATS = [
+  {id:'breath', name:'呼吸／抽痰', icon:'🫁', red:true, items:[
+    {t:'幫我抽痰',red:1},{t:'呼吸器怪怪的',red:1},{t:'我有點喘',red:1},{t:'管子拉到了',red:1},{t:'口水太多，幫我擦'},{t:'鼻子不通'}]},
+  {id:'uncomf', name:'不舒服', icon:'😣', items:[
+    {t:'我很痛',go:'pain'},{t:'臉很癢'},{t:'太熱了'},{t:'太冷了'},{t:'我頭很痛又冒汗',red:1,ad:1},{t:'我頭暈'},{t:'眼睛很乾'}]},
+  {id:'pos', name:'姿勢', icon:'🛏️', items:[
+    {t:'幫我翻身'},{t:'床頭搖高一點'},{t:'床頭搖低一點'},{t:'手的位置不舒服'},{t:'腳的位置不舒服'},{t:'枕頭調一下'},{t:'平板移一下'}]},
+  {id:'body', name:'生理需求', icon:'💧', items:[
+    {t:'我口渴'},{t:'我餓了'},{t:'尿袋滿了'},{t:'幫我換尿布'},{t:'幫我擦臉'},{t:'我想刷牙'}]},
+  {id:'env', name:'環境', icon:'💡', items:[
+    {t:'開燈'},{t:'關燈'},{t:'開電視'},{t:'轉台'},{t:'冷氣調一下'},{t:'太吵了'},{t:'幫我拿手機'}]},
+  {id:'people', name:'找人', icon:'👥', items:[
+    {t:'請叫護理師'},{t:'請叫治療師'},{t:'我想找家人'}]},
+  {id:'feel', name:'心情', icon:'💬', items:[
+    {t:'謝謝'},{t:'我很好'},{t:'我想休息'},{t:'我很累'},{t:'我很煩'},{t:'我想你'},{t:'我愛你'}]},
+  {id:'talk', name:'對話', icon:'🗨️', items:[
+    {t:'再說一次'},{t:'我不知道'},{t:'請說慢一點'},{t:'等一下再說'},{t:'對，就是這個'},{t:'不是這個'}]},
+];
+const PARTS = ['頭','脖子','肩膀','背','手','肚子','屁股','腳'];
+const FREQ_DEFAULT = ['我口渴','幫我翻身','幫我抽痰','謝謝'];
+const RED_SET = new Set(CATS.flatMap(c=>c.items.filter(i=>i.red).map(i=>i.t)));
+const AD_TEXT = '我頭很痛又冒汗';
+
+/* ---------- 音效與語音 ---------- */
+let actx = null, siren = null;
+function audio(){
+  if (!actx){ const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+  if (actx && actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function beep(freq=880, dur=0.08, vol=0.15, force=false){
+  if (!S().sfx && !force) return;
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+  o.frequency.value = freq; o.connect(g); g.connect(a.destination);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+  o.start(t); o.stop(t+dur+0.02);
+}
+function startSiren(){
+  const a = audio(); if (!a || siren) return;
+  const o = a.createOscillator(), g = a.createGain(), lfo = a.createOscillator(), lg = a.createGain();
+  o.type = 'square'; o.frequency.value = 900; lfo.frequency.value = 1.3; lg.gain.value = 320;
+  lfo.connect(lg); lg.connect(o.frequency); g.gain.value = 0.28; o.connect(g); g.connect(a.destination);
+  o.start(); lfo.start(); siren = {o, lfo};
+}
+function stopSiren(){ if (!siren) return; try { siren.o.stop(); siren.lfo.stop(); } catch(e){} siren = null; }
+
+let voices = [];
+function loadVoices(){ try { voices = speechSynthesis.getVoices().filter(v => /^zh|cmn/i.test(v.lang)); } catch(e){ voices = []; } }
+if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function pickVoice(){
+  const s = S();
+  return voices.find(v => v.voiceURI === s.voice) || voices.find(v => /zh[-_]TW/i.test(v.lang)) || voices.find(v => /zh[-_]HK/i.test(v.lang)) || voices[0] || null;
+}
+function speak(text, {loud=false}={}){
+  if (!('speechSynthesis' in window) || !text) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'zh-TW'; const v = pickVoice(); if (v) u.voice = v;
+  u.rate = S().rate; u.volume = loud ? 1 : S().volume;
+  speechSynthesis.cancel();
+  setTimeout(() => speechSynthesis.speak(u), 40);
+}
+function unlockAudio(){
+  audio();
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch(e){}
+}
+
+/* ---------- 共用 UI ---------- */
+let toastT = 0;
+function toast(msg, ms=2600){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastT); toastT=setTimeout(()=>t.style.display='none', ms); }
+function loading(msg){ const l=$('loading'); if (msg){ l.textContent=msg; l.classList.add('show'); } else l.classList.remove('show'); }
+let scr = 'start';
+function showScreen(name){
+  scr = name;
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('show', s.id === 'scr-'+name));
+  placeCam();
+  resetGaze();
+  requestAnimationFrame(refreshTargets);
+}
+function placeCam(){
+  const cf = $('camFloat');
+  cf.className = '';
+  cf.removeAttribute('style');
+  if (scr === 'guide') cf.className = 'guide';
+  else if (scr === 'board' && S().showPreview && S().mode !== 'sim'){
+    cf.className = 'mini';
+    const r = $('out').getBoundingClientRect();
+    cf.style.left = (r.right - 150 - 130) + 'px';
+    cf.style.top  = (r.bottom - 84 - 8) + 'px';
+  } else cf.className = 'off';
+}
+function applyTheme(){ document.body.className = S().theme === 'light' ? 'light' : 'dark'; }
+
+/* ---------- 相機與臉部追蹤 ---------- */
+const video = $('video');
+let stream = null, tracker = null;
+async function startCamera(){
+  if (stream) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('這個瀏覽器無法使用相機（需 https 網址）');
+  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
+  video.srcObject = stream;
+  await video.play().catch(()=>{});
+}
+async function initTracker(){
+  if (tracker) return;
+  const {FilesetResolver, FaceLandmarker} = await import(VISION);
+  const fs = await FilesetResolver.forVisionTasks(WASM);
+  const opt = d => ({
+    baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numFaces:1,
+    outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true,
+    minFaceDetectionConfidence:0.5, minFacePresenceConfidence:0.5, minTrackingConfidence:0.5
+  });
+  try { tracker = await FaceLandmarker.createFromOptions(fs, opt('GPU')); }
+  catch(e){ tracker = await FaceLandmarker.createFromOptions(fs, opt('CPU')); }
+}
+
+/* 特徵：虹膜在眼角間的位置、眼球方向（blendshape）、頭部轉向、眨眼 */
+function pt(lm, i, W, H){ return [lm[i].x*W, lm[i].y*H]; }
+function eyeGeo(lm, W, H, a, b, up, lo){
+  const A = pt(lm,a,W,H), B = pt(lm,b,W,H), U = pt(lm,up,W,H), L = pt(lm,lo,W,H);
+  return {A, B, mid:[(A[0]+B[0])/2,(A[1]+B[1])/2], ex:B[0]-A[0], ey:B[1]-A[1], open:Math.hypot(U[0]-L[0],U[1]-L[1])};
+}
+function irisRel(e, I){
+  const L2 = e.ex*e.ex + e.ey*e.ey || 1, rx = I[0]-e.A[0], ry = I[1]-e.A[1];
+  return [(rx*e.ex + ry*e.ey)/L2, (e.ex*ry - e.ey*rx)/L2];
+}
+function extract(res, W, H){
+  if (!res || !res.faceLandmarks || !res.faceLandmarks.length) return {ok:false};
+  const lm = res.faceLandmarks[0];
+  if (lm.length < 478) return {ok:false};
+  // 兩眼都以「影像左 → 右」為方向，讓水平特徵同號
+  const e1 = eyeGeo(lm,W,H,33,133,159,145), e2 = eyeGeo(lm,W,H,362,263,386,374);
+  const I1 = pt(lm,468,W,H), I2 = pt(lm,473,W,H);
+  const d11 = Math.hypot(I1[0]-e1.mid[0], I1[1]-e1.mid[1]) + Math.hypot(I2[0]-e2.mid[0], I2[1]-e2.mid[1]);
+  const d12 = Math.hypot(I2[0]-e1.mid[0], I2[1]-e1.mid[1]) + Math.hypot(I1[0]-e2.mid[0], I1[1]-e2.mid[1]);
+  const [ia, ib] = d11 <= d12 ? [I1, I2] : [I2, I1];
+  const r1 = irisRel(e1, ia), r2 = irisRel(e2, ib);
+  const ih = (r1[0] + r2[0]) / 2, iv = (r1[1] + r2[1]) / 2;
+  const bs = {};
+  if (res.faceBlendshapes && res.faceBlendshapes[0]) for (const c of res.faceBlendshapes[0].categories) bs[c.categoryName] = c.score;
+  const g = k => bs[k] || 0;
+  const lookH = (g('eyeLookOutLeft') - g('eyeLookInLeft') + g('eyeLookInRight') - g('eyeLookOutRight')) / 2;
+  const lookV = (g('eyeLookUpLeft') + g('eyeLookUpRight') - g('eyeLookDownLeft') - g('eyeLookDownRight')) / 2;
+  const blink = (g('eyeBlinkLeft') + g('eyeBlinkRight')) / 2;
+  let yaw = 0, pitch = 0;
+  const M = res.facialTransformationMatrixes && res.facialTransformationMatrixes[0];
+  if (M && M.data){ const m = M.data; yaw = Math.atan2(m[8], m[10]); pitch = Math.atan2(-m[9], Math.hypot(m[8], m[10])); }
+  const nx = lm[1].x, ny = lm[1].y;
+  let x0=1, y0=1, x1=0, y1=0;
+  for (const p of lm){ if (p.x<x0) x0=p.x; if (p.x>x1) x1=p.x; if (p.y<y0) y0=p.y; if (p.y>y1) y1=p.y; }
+  const eyeDist = Math.hypot(e2.B[0]-e1.A[0], e2.B[1]-e1.A[1]);
+  return { ok:true, eye:[ih, iv, lookH, lookV, yaw, pitch], head:[yaw, pitch, nx, ny],
+    blink, yaw, pitch, eyeDist, bbox:[x0,y0,x1,y1], pts:{e1, e2, ia, ib} };
+}
+
+/* ---------- 視線模型：標準化特徵 → 二次多項式 → 嶺迴歸 ---------- */
+const STD_FLOOR = { eye:[0.01,0.01,0.03,0.03,0.03,0.03], head:[0.02,0.02,0.01,0.01] };
+function expand(mode, z){
+  return mode === 'head'
+    ? [1, z[0], z[1], z[2], z[3], z[0]*z[0], z[1]*z[1], z[0]*z[1]]
+    : [1, z[0], z[1], z[2], z[3], z[4], z[5], z[0]*z[0], z[1]*z[1], z[0]*z[1]];
+}
+const stdz = (c, base) => base.map((v,i) => (v - c.mean[i]) / c.std[i]);
+function solve(M, b){
+  const n = b.length, A = M.map((r,i) => [...r, b[i]]);
+  for (let c=0; c<n; c++){
+    let p = c; for (let r=c+1; r<n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    const v = A[c][c]; if (Math.abs(v) < 1e-12) continue;
+    for (let j=c; j<=n; j++) A[c][j] /= v;
+    for (let r=0; r<n; r++){ if (r===c) continue; const f = A[r][c]; if (!f) continue; for (let j=c; j<=n; j++) A[r][j] -= f*A[c][j]; }
+  }
+  return A.map(r => r[n]);
+}
+function ridge(X, y, lam, from=1){
+  const d = X[0].length, M = Array.from({length:d}, () => new Array(d).fill(0)), b = new Array(d).fill(0);
+  for (let r=0; r<X.length; r++){ const x = X[r]; for (let i=0; i<d; i++){ b[i] += x[i]*y[r]; for (let j=0; j<d; j++) M[i][j] += x[i]*x[j]; } }
+  for (let i=from; i<d; i++) M[i][i] += lam;
+  return solve(M, b);
+}
+function fitFull(mode, samples){
+  const n = samples.length, k = samples[0].base.length;
+  const mean = new Array(k).fill(0), sd = new Array(k).fill(0);
+  samples.forEach(s => s.base.forEach((v,i) => mean[i] += v/n));
+  samples.forEach(s => s.base.forEach((v,i) => sd[i] += (v-mean[i])**2/n));
+  const std = sd.map((v,i) => Math.max(Math.sqrt(v), STD_FLOOR[mode][i]));
+  const c = {mode, mean, std};
+  const X = samples.map(s => expand(mode, stdz(c, s.base)));
+  c.wx = ridge(X, samples.map(s => s.tx), 0.05*n);
+  c.wy = ridge(X, samples.map(s => s.ty), 0.05*n);
+  c.A = [1,0,0,0,1,0]; c.off = [0,0];
+  c.baseline = { yaw:avg(samples.map(s=>s.meta.yaw)), pitch:avg(samples.map(s=>s.meta.pitch)), eyeDist:avg(samples.map(s=>s.meta.eyeDist)) };
+  c.openBlink = median(samples.map(s => s.meta.blink));
+  c.at = Date.now();
+  return c;
+}
+function fitAffine(samples){
+  const X = samples.map(s => [s.rx, s.ry, 1]);
+  const ax = ridge(X, samples.map(s=>s.tx), 1e-6, 0), ay = ridge(X, samples.map(s=>s.ty), 1e-6, 0);
+  return [ax[0], ax[1], ax[2], ay[0], ay[1], ay[2]];
+}
+function predictRaw(c, base){ const x = expand(c.mode, stdz(c, base)); return [dot(c.wx,x), dot(c.wy,x)]; }
+function corrected(c, r){ const A = c.A; return [A[0]*r[0]+A[1]*r[1]+A[2]+c.off[0], A[3]*r[0]+A[4]*r[1]+A[5]+c.off[1]]; }
+
+/* ---------- One Euro 平滑 ---------- */
+class OneEuro {
+  constructor(minCut, beta){ this.minCut=minCut; this.beta=beta; this.dCut=1; this.reset(); }
+  reset(){ this.x=null; this.dx=0; this.t=null; }
+  a(cut, dt){ const tau = 1/(2*Math.PI*cut); return 1/(1 + tau/dt); }
+  f(v, t){
+    if (this.t === null){ this.t=t; this.x=v; this.dx=0; return v; }
+    const dt = Math.max(1e-3, (t-this.t)/1000); this.t = t;
+    const d = (v - this.x)/dt; const ad = this.a(this.dCut, dt);
+    this.dx = ad*d + (1-ad)*this.dx;
+    const cut = this.minCut + this.beta*Math.abs(this.dx);
+    const a = this.a(cut, dt); this.x = a*v + (1-a)*this.x; return this.x;
+  }
+}
+const SMOOTH = { low:[2.0,0.012], mid:[1.0,0.007], high:[0.45,0.004] };
+let fx, fy;
+function makeFilters(){ const [m,b] = SMOOTH[S().smooth] || SMOOTH.mid; fx = new OneEuro(m,b); fy = new OneEuro(m,b); }
+makeFilters();
+
+/* ---------- 注視選取引擎 ---------- */
+let targets = [];
+const G = { hover:null, prog:0, cand:null, candT:0, lastSel:0, mustLeave:null };
+let gazePt = null;                 // 目前游標（螢幕 px）
+let rawBuf = [];                   // 最近的校正後原始點（正規化座標），用於持續微調
+let pointer = null;                // 模擬模式
+function dwellFor(el){
+  if (el.dataset.dwellkey === 'emerg') return S().emergDwell;
+  if (el.dataset.dwell) return +el.dataset.dwell;
+  return S().dwell;
+}
+const magnetPx = () => ({none:0, mid:40, strong:90})[S().magnet] ?? 40;
+function pickTarget(x, y){
+  const m = magnetPx(); let best = null, bd = Infinity;
+  for (const t of targets){
+    const r = t.r;
+    if (x < r.left-m || x > r.right+m || y < r.top-m || y > r.bottom+m) continue;
+    const inside = x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
+    const d = inside ? -1e6 + Math.hypot(x-(r.left+r.width/2), y-(r.top+r.height/2))
+                     : Math.hypot(x-clamp(x,r.left,r.right), y-clamp(y,r.top,r.bottom));
+    if (d < bd){ bd = d; best = t; }
+  }
+  return best ? best.el : null;
+}
+function setHover(el){
+  if (G.hover){ G.hover.classList.remove('hover'); G.hover.style.setProperty('--p', 0); }
+  G.hover = el; G.prog = 0;
+  if (el) el.classList.add('hover');
+}
+/* 畫面一換（換頁、跳出對話框），剛好停在某鍵上的視線要先移開再回來，才會開始計時 */
+let curPt = null;                  // 最近一次送進選取引擎的點
+function resetGaze(){ setHover(null); G.cand = null; G.mustLeave = null; G.renderPt = curPt ? [...curPt] : null; }
+function gazeStep(x, y, now, dt){
+  curPt = (x == null) ? null : [x, y];
+  const el = (x == null) ? null : pickTarget(x, y);
+  if (el !== G.hover){
+    if (el !== G.cand){ G.cand = el; G.candT = now; }
+    if (G.hover) G.prog -= 2*dt/(dwellFor(G.hover)*1000);
+    const delay = !el ? 350 : (G.hover ? 150 : 60);
+    if (now - G.candT >= delay || (G.hover && G.prog <= 0 && el)){
+      // 只鎖「畫面切換當下視線正停著的那一鍵」；視線已移到別鍵就不鎖
+      G.mustLeave = (el && G.renderPt && pickTarget(G.renderPt[0], G.renderPt[1]) === el) ? el : null;
+      if (el) G.renderPt = null;
+      setHover(el);
+    }
+  } else {
+    G.cand = el;
+    if (el && el !== G.mustLeave && now - G.lastSel >= S().cooldown*1000) G.prog += dt/(dwellFor(el)*1000);
+  }
+  if (G.hover){
+    G.prog = Math.max(0, G.prog);
+    G.hover.style.setProperty('--p', Math.min(1, G.prog));
+    if (G.prog >= 1){ const e = G.hover; G.prog = 0; e.style.setProperty('--p', 0); G.lastSel = now; G.mustLeave = e; select(e, 'gaze'); }
+  }
+}
+function layerEls(){
+  if (scr !== 'board' || settingsOpen || alarmOn) return [];
+  if (cd) return [$('k-cancel')];
+  const em = $('k-emerg');
+  if ($('modal').classList.contains('show')) return [...$('modalBtns').querySelectorAll('.gk'), em];
+  if (paused) return [$('k-resume'), em];
+  return [...$('board').querySelectorAll('.gk')];
+}
+function refreshTargets(){
+  targets = layerEls().map(el => ({el, r:el.getBoundingClientRect()})).filter(t => t.r.width > 0);
+  if (G.hover && !targets.some(t => t.el === G.hover)) resetGaze();
+  if (scr === 'board') placeCam();
+}
+addEventListener('resize', () => requestAnimationFrame(refreshTargets));
+setInterval(refreshTargets, 1500);
+
+function select(el, how){
+  el.classList.remove('fire'); void el.offsetWidth; el.classList.add('fire');
+  beep(how === 'touch' ? 660 : 880);
+  if (how !== 'touch') learnDrift(el);
+  activate(el);
+}
+/* 每次確認選取，就用「按鍵中心 vs 剛剛的視線」慢慢修正漂移 */
+function learnDrift(el){
+  if (!calib || S().mode === 'sim') return;
+  const now = performance.now(), recent = rawBuf.filter(p => now - p.t < 450);
+  if (recent.length < 4) return;
+  const r = el.getBoundingClientRect();
+  const tx = (r.left + r.width/2)/innerWidth, ty = (r.top + r.height/2)/innerHeight;
+  const ex = tx - avg(recent.map(p=>p.x)), ey = ty - avg(recent.map(p=>p.y));
+  if (Math.hypot(ex*innerWidth, ey*innerHeight) > 0.75*Math.min(r.width, r.height)) return;
+  calib.off[0] = clamp(calib.off[0] + 0.15*ex, -0.15, 0.15);
+  calib.off[1] = clamp(calib.off[1] + 0.15*ey, -0.15, 0.15);
+  db.calib[calibKey()] = calib; save();
+}
+
+/* ---------- 主畫面 ---------- */
+let page = {type:'home'}, pageEnterT = 0, paused = false, cd = null, alarmOn = false, alarmTimer = 0;
+let lastSaid = '', clearArmed = 0, errs = [];
+function gridDims(){ return S().grid === '4x3' ? [4,3] : [3,3]; }
+function phrasesOf(catId){
+  const c = CATS.find(x => x.id === catId); if (!c) return [];
+  let list = c.items.map(i => ({...i}));
+  if (catId === 'people'){
+    const names = S().names.split(/[,，、\s]+/).map(s=>s.trim()).filter(Boolean);
+    list = names.map(n => ({t:`請叫${n}`})).concat(list);
+  }
+  S().custom.filter(x => x.cat === catId).forEach(x => list.push({t:x.t}));
+  return list;
+}
+function itemsFor(p){
+  if (p.type === 'home') return [{label:'常用', icon:'⭐', act:'freq'}].concat(CATS.map(c => ({label:c.name, icon:c.icon, act:'cat', id:c.id, red:c.red})));
+  if (p.type === 'cat') return phrasesOf(p.id).map(i => ({label:i.t, act:'phrase', text:i.t, red:i.red, go:i.go}));
+  if (p.type === 'pain') return PARTS.map(x => ({label:x, act:'phrase', text:`我的${x}很痛`}));
+  if (p.type === 'freq'){
+    const cnt = db.usage.counts;
+    let top = Object.keys(cnt).sort((a,b) => cnt[b]-cnt[a]).slice(0, 8);
+    if (!top.length) top = FREQ_DEFAULT;
+    return top.map(t => ({label:t, act:'phrase', text:t, red:RED_SET.has(t)}));
+  }
+  return [];
+}
+function pageTitle(p){
+  if (p.type === 'home') return '首頁';
+  if (p.type === 'freq') return '常用';
+  if (p.type === 'pain') return '哪裡痛？';
+  const c = CATS.find(x => x.id === p.id); return c ? c.name : '';
+}
+function keyEl(it){
+  const k = document.createElement('div');
+  k.className = 'gk' + (it.red ? ' red' : '') + (it.cls ? ' '+it.cls : '') + ((it.label||'').length > 6 ? ' long' : '');
+  k.dataset.act = it.act;
+  if (it.id) k.dataset.id = it.id;
+  if (it.text) k.dataset.text = it.text;
+  if (it.red) k.dataset.red = '1';
+  if (it.go) k.dataset.go = it.go;
+  k.innerHTML = (it.icon ? `<div class="ic">${it.icon}</div>` : '') + `<div>${esc(it.label)}</div>`;
+  bindKey(k);
+  return k;
+}
+function renderGrid(){
+  const [c, r] = gridDims(), grid = $('grid');
+  grid.style.gridTemplateColumns = `repeat(${c},1fr)`;
+  grid.style.gridTemplateRows = `repeat(${r},1fr)`;
+  const cap = c*r, items = itemsFor(page), hasBack = page.type !== 'home';
+  let slots = cap - (hasBack ? 1 : 0), pages = 1;
+  if (items.length > slots){ slots -= 1; pages = Math.ceil(items.length / slots); }
+  const pi = (page.pi || 0) % pages;
+  const shown = items.slice(pi*slots, pi*slots + slots);
+  grid.innerHTML = '';
+  shown.forEach(it => grid.appendChild(keyEl(it)));
+  const blanks = cap - shown.length - (hasBack ? 1 : 0) - (pages > 1 ? 1 : 0);
+  for (let i=0; i<blanks; i++){ const b = document.createElement('div'); b.className = 'blank'; grid.appendChild(b); }
+  if (pages > 1) grid.appendChild(keyEl({label:`下一頁 ${pi+1}/${pages}`, act:'next', icon:'➡', cls:'back'}));
+  if (hasBack) grid.appendChild(keyEl({label:'返回', act:'back', icon:'↩', cls:'back'}));
+  $('crumb').textContent = pageTitle(page);
+  resetGaze();
+  requestAnimationFrame(refreshTargets);
+}
+function goPage(p){ page = p; pageEnterT = performance.now(); renderGrid(); }
+function setOutput(t){ $('outText').textContent = t; $('outText').classList.remove('acked'); $('ackBtn').style.display = t ? 'block' : 'none'; }
+function say(t, {red=false, record=true, force=false}={}){
+  lastSaid = t; setOutput(t);
+  if (S().autoSpeak || red || force) speak(t, {loud:red});
+  if (red){ setTimeout(() => speak(t, {loud:true}), 2600); }
+  if (t === AD_TEXT && S().adNote.trim()) showCg('照顧者提醒：病人說「頭很痛又冒汗」', S().adNote, [{label:'知道了', fn:hideCg}]);
+  if (record){
+    db.usage.counts[t] = (db.usage.counts[t] || 0) + 1;
+    db.usage.history.unshift({t, at:Date.now()}); db.usage.history.length = Math.min(db.usage.history.length, 100);
+    save();
+  }
+}
+function noteError(){
+  const now = performance.now(); errs = errs.filter(t => now - t < 60000); errs.push(now);
+  if (S().autoSlow && errs.length >= 3 && S().dwell < 2.5){
+    S().dwell = Math.round((S().dwell + 0.2)*10)/10; save(); errs = [];
+    toast(`常選錯，已自動把停留時間調慢為 ${S().dwell} 秒`);
+  }
+}
+function activate(el){
+  if (!el) return;
+  const a = el.dataset.act;
+  switch (a){
+    case 'cat': goPage({type:'cat', id:el.dataset.id}); break;
+    case 'freq': goPage({type:'freq'}); break;
+    case 'phrase': {
+      say(el.dataset.text, {red: el.dataset.red === '1'});
+      if (el.dataset.go === 'pain') goPage({type:'pain'});
+      else if (S().homeAfter && page.type !== 'home') goPage({type:'home'});
+      break;
+    }
+    case 'back':
+      if (performance.now() - pageEnterT < 3000) noteError();
+      goPage(page.type === 'pain' ? {type:'cat', id:'uncomf'} : {type:'home'}); break;
+    case 'next': page.pi = (page.pi || 0) + 1; renderGrid(); break;
+    case 'say': say(el.dataset.say, {record:false, force:true}); break;
+    case 'pause': setPaused(true); break;
+    case 'resume': setPaused(false); break;
+    case 'speak': speak($('outText').textContent || lastSaid); break;
+    case 'clear': {
+      const lb = el.querySelector('.lb');
+      if (performance.now() - clearArmed < 3500){ clearArmed = 0; setOutput(''); lb.textContent = '清除'; }
+      else { clearArmed = performance.now(); lb.textContent = '確定清除？'; setTimeout(() => { if (performance.now() - clearArmed >= 3400) lb.textContent = '清除'; }, 3500); }
+      break;
+    }
+    case 'emerg': startCountdown(); break;
+    case 'cancelEmerg': cancelCountdown(); break;
+    case 'modal': modalPick(+el.dataset.i); break;
+  }
+}
+function bindKey(k){
+  k.addEventListener('click', () => { if (!settingsOpen && !alarmOn) select(k, 'touch'); });
+}
+document.querySelectorAll('#scr-board .gk, #k-resume, #k-cancel').forEach(bindKey);
+
+function setPaused(on){
+  paused = on;
+  $('pauseOv').classList.toggle('show', on);
+  if (on) beep(440, 0.15);
+  resetGaze(); requestAnimationFrame(refreshTargets);
+}
+
+/* ---------- 緊急呼叫 ---------- */
+function startCountdown(){
+  if (cd || alarmOn) return;
+  let n = 2; $('countNum').textContent = n; $('countOv').classList.add('show');
+  beep(1000, 0.2, 0.3, true);
+  cd = setInterval(() => {
+    n--; beep(1000, 0.2, 0.3, true);
+    if (n <= 0){ clearInterval(cd); cd = null; $('countOv').classList.remove('show'); startAlarm(); }
+    else $('countNum').textContent = n;
+  }, 1000);
+  resetGaze(); requestAnimationFrame(refreshTargets);
+}
+function cancelCountdown(){
+  if (!cd) return; clearInterval(cd); cd = null;
+  $('countOv').classList.remove('show'); toast('已取消緊急呼叫');
+  resetGaze(); requestAnimationFrame(refreshTargets);
+}
+function startAlarm(){
+  alarmOn = true; $('alarmOv').classList.add('show');
+  startSiren(); speak('我需要幫忙', {loud:true});
+  alarmTimer = setInterval(() => speak('我需要幫忙', {loud:true}), 5000);
+  db.usage.history.unshift({t:'【緊急呼叫】', at:Date.now()}); save();
+  resetGaze(); requestAnimationFrame(refreshTargets);
+}
+function stopAlarm(){
+  alarmOn = false; stopSiren(); clearInterval(alarmTimer);
+  try { speechSynthesis.cancel(); } catch(e){}
+  $('alarmOv').classList.remove('show'); setOutput('照顧者來了'); $('outText').classList.add('acked');
+  requestAnimationFrame(refreshTargets);
+}
+$('stopAlarm').addEventListener('click', stopAlarm);
+
+/* ---------- 對話框（可用眼睛選）與照顧者提示（只用觸控） ---------- */
+let modalBtnsCfg = [];
+function showModal(title, text, buttons){
+  $('modalTitle').textContent = title; $('modalText').textContent = text || '';
+  const box = $('modalBtns'); box.innerHTML = ''; modalBtnsCfg = buttons;
+  buttons.forEach((b, i) => {
+    const k = document.createElement('div');
+    k.className = 'gk ' + (b.cls || ''); k.dataset.act = 'modal'; k.dataset.i = i;
+    if (b.dwell) k.dataset.dwell = b.dwell;
+    k.innerHTML = `<div>${esc(b.label)}</div>`;
+    bindKey(k); box.appendChild(k);
+  });
+  $('modal').classList.add('show'); resetGaze(); requestAnimationFrame(refreshTargets);
+}
+function hideModal(){ $('modal').classList.remove('show'); resetGaze(); requestAnimationFrame(refreshTargets); }
+function modalPick(i){ const b = modalBtnsCfg[i]; hideModal(); if (b && b.fn) b.fn(); }
+function showCg(title, text, buttons){
+  $('cgTitle').textContent = title; $('cgText').textContent = text;
+  const box = $('cgBtns'); box.innerHTML = '';
+  buttons.forEach(b => { const x = document.createElement('button'); x.textContent = b.label; x.onclick = b.fn; box.appendChild(x); });
+  $('cgNote').style.display = 'block';
+}
+function hideCg(){ $('cgNote').style.display = 'none'; }
+$('ackBtn').addEventListener('click', () => { $('outText').classList.add('acked'); $('ackBtn').style.display = 'none'; beep(1200, 0.1, 0.15, true); });
+
+/* ---------- 每一幀：偵測 → 特徵 → 游標 → 選取 ---------- */
+let calib = null, collector = null, lastVT = -1, lastDet = 0, lastFace = 0, feat = {ok:false};
+let closed = false, closeStart = 0, closePaused = false, hoverAtClose = null, longBlinks = [];
+let activeMs = 0, restAsked = false, driftSince = 0, driftSnooze = 0, faceAlerted = false;
+const cursor = $('cursor');
+
+function closedThr(){ return clamp(((calib && calib.openBlink) || 0.1) + 0.35, 0.45, 0.8); }
+function onBlink(now){
+  const isClosed = feat.ok && feat.blink > closedThr();
+  if (isClosed && !closed){ closed = true; closeStart = now; closePaused = false; hoverAtClose = G.hover; }
+  else if (isClosed && closed){
+    if (!closePaused && S().closePause && !paused && now - closeStart >= 2000 && scr === 'board' && !collector && !cd && !alarmOn){
+      closePaused = true; setPaused(true); toast('閉眼 2 秒，已暫停');
+    }
+  } else if (!isClosed && closed){
+    closed = false;
+    const dur = now - closeStart;
+    if (!closePaused && dur < 2000 && scr === 'board' && !collector){
+      if (S().blinkSelect && dur >= S().blinkMs && hoverAtClose && !cd && !alarmOn && targets.some(t => t.el === hoverAtClose)){
+        G.lastSel = now; G.mustLeave = hoverAtClose; select(hoverAtClose, 'blink');
+      } else if (!S().blinkSelect && S().blinkEmerg && dur >= 400){
+        longBlinks = longBlinks.filter(t => now - t < 4000); longBlinks.push(now);
+        if (longBlinks.length >= 3){ longBlinks = []; startCountdown(); }
+      }
+    }
+  }
+}
+function updateStatus(){
+  const t = $('trk'); if (!t) return;
+  const m = {eye:'眼控', head:'頭控', sim:'模擬'}[S().mode];
+  let s = '追蹤中', cls = 'ok';
+  if (S().mode === 'sim') s = '滑鼠／手指';
+  else if (!feat.ok){ s = '找不到臉'; cls = 'bad'; }
+  else if (closed){ s = '閉眼'; cls = 'warn'; }
+  if (paused){ s = '暫停中'; cls = 'warn'; }
+  t.textContent = `${m}｜${s}`; t.className = cls;
+}
+function moveCursor(p, dim){
+  if (!p || !S().showCursor || scr !== 'board' || settingsOpen){ cursor.style.display = 'none'; return; }
+  cursor.style.display = 'block'; cursor.style.left = p[0]+'px'; cursor.style.top = p[1]+'px';
+  cursor.classList.toggle('dim', !!dim);
+}
+function checkCare(now, dt){
+  if (scr !== 'board' || S().mode === 'sim' || settingsOpen) return;
+  // 休息提醒
+  if (!paused && feat.ok) activeMs += dt;
+  if (S().restMin > 0 && activeMs > S().restMin*60000 && !restAsked && !$('modal').classList.contains('show') && !cd && !alarmOn){
+    restAsked = true;
+    showModal('要休息一下嗎？', `已連續使用 ${S().restMin} 分鐘。`, [
+      {label:'休息一下（暫停）', fn:() => { activeMs = 0; restAsked = false; setPaused(true); }},
+      {label:'繼續使用', fn:() => { activeMs = 0; restAsked = false; }}
+    ]);
+  }
+  // 偵測不到臉
+  if (S().faceLost && !paused && !feat.ok && lastFace && now - lastFace > 60000 && !faceAlerted){
+    faceAlerted = true; beep(520, 0.4, 0.3, true);
+    showCg('偵測不到臉部超過 1 分鐘', '可能是平板偏移或翻身後角度改變，請確認擺位。', [
+      {label:'重新擺位與校正', fn:() => { hideCg(); goGuide(); }}, {label:'關閉', fn:hideCg}]);
+  }
+  if (feat.ok) faceAlerted = false;
+  // 位置跑掉（眼控）
+  if (S().mode === 'eye' && calib && calib.baseline && feat.ok && !paused){
+    const b = calib.baseline, sr = feat.eyeDist / (b.eyeDist || feat.eyeDist);
+    const off = Math.abs(feat.yaw - b.yaw) > 0.15 || Math.abs(feat.pitch - b.pitch) > 0.15 || sr < 0.8 || sr > 1.25;
+    if (off){ if (!driftSince) driftSince = now; } else driftSince = 0;
+    if (driftSince && now - driftSince > 5000 && now - driftSnooze > 120000 && !$('modal').classList.contains('show') && !cd && !alarmOn){
+      driftSnooze = now; driftSince = 0;
+      showModal('位置好像跑掉了', '頭部或平板的位置和校正時不同，游標可能會不準。', [
+        {label:'快速校正', fn:() => runCalibration('quick')},
+        {label:'不用', fn:() => {}}
+      ]);
+    }
+  }
+}
+function loop(){
+  const now = performance.now();
+  if (tracker && video.readyState >= 2 && video.currentTime !== lastVT){
+    lastVT = video.currentTime;
+    let res = null; try { res = tracker.detectForVideo(video, now); } catch(e){}
+    const dt = lastDet ? Math.min(150, now - lastDet) : 33; lastDet = now;
+    feat = extract(res, video.videoWidth, video.videoHeight);
+    if (feat.ok) lastFace = now;
+    onBlink(now);
+    if (collector) collector(now);
+    if (scr === 'guide') drawGuide(now);
+    if (scr === 'board' && S().mode !== 'sim'){
+      if (feat.ok && !closed && calib){
+        const base = S().mode === 'head' ? feat.head : feat.eye;
+        const n = corrected(calib, predictRaw(calib, base));
+        rawBuf.push({t:now, x:n[0], y:n[1]}); if (rawBuf.length > 60) rawBuf.shift();
+        gazePt = [fx.f(clamp(n[0],-0.1,1.1)*innerWidth, now), fy.f(clamp(n[1],-0.1,1.1)*innerHeight, now)];
+        moveCursor(gazePt, false);
+        gazeStep(gazePt[0], gazePt[1], now, dt);
+      } else if (feat.ok && closed){
+        moveCursor(gazePt, true);            // 閉眼：凍結游標，不累積也不重置
+      } else {
+        moveCursor(null); gazeStep(null, null, now, dt);
+      }
+      checkCare(now, dt);
+    }
+    updateStatus();
+  }
+  if (scr === 'board' && S().mode === 'sim'){
+    const dt = lastDet ? Math.min(100, now - lastDet) : 16; lastDet = now;
+    if (pointer && !settingsOpen){ moveCursor(pointer); gazeStep(pointer[0], pointer[1], now, dt); }
+    else { moveCursor(null); gazeStep(null, null, now, dt); }
+    updateStatus();
+  }
+  requestAnimationFrame(loop);
+}
+addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; });
+addEventListener('pointerdown', e => { pointer = [e.clientX, e.clientY]; });
+addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointer = null; });
+document.documentElement.addEventListener('mouseleave', () => { pointer = null; });
+
+/* ---------- 擺位檢查 ---------- */
+const ov = $('overlay'), octx = ov.getContext('2d');
+const probe = document.createElement('canvas'); probe.width = 64; probe.height = 36;
+const pctx = probe.getContext('2d', {willReadFrequently:true});
+let lastProbe = 0, light = {all:128, face:128};
+function measureLight(){
+  try {
+    pctx.drawImage(video, 0, 0, 64, 36);
+    const d = pctx.getImageData(0, 0, 64, 36).data;
+    let all = 0, face = 0, fn = 0;
+    const [x0,y0,x1,y1] = feat.ok ? feat.bbox : [0,0,0,0];
+    for (let y=0; y<36; y++) for (let x=0; x<64; x++){
+      const i = (y*64+x)*4, l = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]; all += l;
+      const u = x/64, v = y/36; if (feat.ok && u>=x0 && u<=x1 && v>=y0 && v<=y1){ face += l; fn++; }
+    }
+    light = {all: all/(64*36), face: fn ? face/fn : all/(64*36)};
+  } catch(e){}
+}
+function drawGuide(now){
+  const W = video.videoWidth, H = video.videoHeight; if (!W) return;
+  if (ov.width !== W){ ov.width = W; ov.height = H; }
+  octx.clearRect(0, 0, W, H);
+  if (now - lastProbe > 500){ lastProbe = now; measureLight(); renderChecks(); }
+  if (!feat.ok) return;
+  const [x0,y0,x1,y1] = feat.bbox, good = checkState().every(c => c.s !== 'bad');
+  octx.lineWidth = 6; octx.strokeStyle = good ? '#3fb950' : '#e3b341';
+  octx.strokeRect(x0*W, y0*H, (x1-x0)*W, (y1-y0)*H);
+  const {e1, e2, ia, ib} = feat.pts;
+  octx.fillStyle = '#4da3ff';
+  for (const p of [e1.A, e1.B, e2.A, e2.B]){ octx.beginPath(); octx.arc(p[0], p[1], 4, 0, 7); octx.fill(); }
+  octx.fillStyle = '#ff5c8a';
+  for (const p of [ia, ib]){ octx.beginPath(); octx.arc(p[0], p[1], 6, 0, 7); octx.fill(); }
+}
+function checkState(){
+  const W = video.videoWidth || 1;
+  if (!feat.ok) return [{s:'bad', t:'找到臉部', d:'請讓整張臉出現在畫面中，臉不要被管路或口罩擋住'}];
+  const px = feat.eyeDist, [x0,y0,x1,y1] = feat.bbox, cx = (x0+x1)/2, cy = (y0+y1)/2;
+  const out = [{s:'ok', t:'找到臉部', d:''}];
+  out.push(px < 70 ? {s:'bad', t:'距離', d:'太遠了，請把平板靠近一些'} : px > 420 ? {s:'warn', t:'距離', d:'太近了，請把平板移遠一些'} : {s:'ok', t:'距離', d:`雙眼間距 ${Math.round(px)} 像素`});
+  out.push(Math.abs(cx-0.5) > 0.2 || Math.abs(cy-0.5) > 0.22 ? {s:'warn', t:'置中', d:'臉偏離畫面中央，請調整平板角度'} : {s:'ok', t:'置中', d:''});
+  out.push(light.face < 60 ? {s:'bad', t:'光線', d:'臉部太暗，請打開前方的燈'} : {s:'ok', t:'光線', d:''});
+  out.push(light.all - light.face > 40 ? {s:'warn', t:'背光', d:'背後比臉亮（例如背對窗戶），請調整位置或拉上窗簾'} : {s:'ok', t:'背光', d:''});
+  out.push(Math.abs(feat.yaw) > 0.35 || Math.abs(feat.pitch) > 0.45 ? {s:'warn', t:'角度', d:'臉沒有正對鏡頭'} : {s:'ok', t:'角度', d:''});
+  return out;
+}
+function renderChecks(){
+  const cs = checkState();
+  $('checks').innerHTML = cs.map(c => `<li class="${c.s}"><span class="st">${c.s==='ok'?'✓':c.s==='warn'?'!':'✗'}</span><span>${esc(c.t)}${c.d?`<small>${esc(c.d)}</small>`:''}</span></li>`).join('');
+  $('gd-go').disabled = !feat.ok;
+}
+function goGuide(){ hideModal(); setPaused(false); showScreen('guide'); renderChecks(); }
+
+/* ---------- 校正 ---------- */
+const FULL_PTS = [[.1,.12],[.5,.12],[.9,.12],[.9,.5],[.5,.5],[.1,.5],[.1,.88],[.5,.88],[.9,.88]];
+const QUICK_PTS = [[.5,.5],[.15,.18],[.85,.18],[.85,.82],[.15,.82]];
+const VALID_PTS = [[.3,.3],[.7,.32],[.32,.7],[.7,.7]];
+let calibAbort = false;
+$('calibCancel').addEventListener('click', () => { calibAbort = true; });
+function collectAt(fxn, fyn, onSample){
+  return new Promise(res => {
+    const t0 = performance.now(); let got = 0;
+    collector = now => {
+      const el = now - t0;
+      if (calibAbort){ collector = null; return res(false); }
+      if (el < 700) return;
+      if (feat.ok && !closed && feat.blink < closedThr()){ onSample(); got++; }
+      if ((el > 1700 && got >= 12) || el > 6000){ collector = null; res(got >= 6); }
+      else if (el > 2500 && !feat.ok) $('calibMsg').textContent = '找不到臉，請確認擺位';
+    };
+  });
+}
+function placeDot(fxn, fyn){
+  const d = $('dot'); d.style.display = 'block'; d.classList.remove('shrink');
+  d.style.left = (fxn*innerWidth)+'px'; d.style.top = (fyn*innerHeight)+'px';
+  void d.offsetWidth; d.classList.add('shrink');
+}
+async function runCalibration(kind){
+  const mode = S().mode; if (mode === 'sim') return;
+  if (kind === 'quick' && !calib){ kind = 'full'; }
+  hideModal(); calibAbort = false; showScreen('calib');
+  const pts = kind === 'full' ? FULL_PTS : QUICK_PTS;
+  $('calibMsg').textContent = mode === 'head' ? '請把頭轉向圓點，像用鼻子指著它' : '請看著出現的圓點';
+  speak(mode === 'head' ? '請把頭轉向圓點' : '請看著圓點');
+  await new Promise(r => setTimeout(r, 1800));
+  $('calibMsg').textContent = '';
+  const samples = [];
+  for (let i=0; i<pts.length; i++){
+    const [px, py] = pts[i];
+    $('calibStep').textContent = `${kind==='full'?'校正':'快速校正'} ${i+1} / ${pts.length}`;
+    placeDot(px, py);
+    const ok = await collectAt(px, py, () => {
+      const base = (mode === 'head' ? feat.head : feat.eye).slice();
+      const s = {base, tx:px, ty:py, meta:{yaw:feat.yaw, pitch:feat.pitch, eyeDist:feat.eyeDist, blink:feat.blink}};
+      if (kind === 'quick'){ const r = predictRaw(calib, base); s.rx = r[0]; s.ry = r[1]; }
+      samples.push(s);
+    });
+    if (calibAbort) break;
+    if (!ok){ $('calibMsg').textContent = '這一點沒抓到，再試一次'; await new Promise(r => setTimeout(r, 900)); $('calibMsg').textContent=''; i--; }
+  }
+  $('dot').style.display = 'none'; $('calibStep').textContent = '';
+  if (calibAbort){ goGuide(); return; }
+  if (kind === 'full'){
+    calib = fitFull(mode, samples);
+  } else {
+    calib.A = fitAffine(samples); calib.off = [0,0];
+    calib.baseline = { yaw:avg(samples.map(s=>s.meta.yaw)), pitch:avg(samples.map(s=>s.meta.pitch)), eyeDist:avg(samples.map(s=>s.meta.eyeDist)) };
+  }
+  db.calib[calibKey()] = calib; save();
+  fx.reset(); fy.reset(); rawBuf = [];
+  await validate();
+}
+async function validate(){
+  $('calibMsg').textContent = '最後確認一下準不準：請繼續看圓點';
+  await new Promise(r => setTimeout(r, 1300)); $('calibMsg').textContent = '';
+  const errsPx = [];
+  for (const [px, py] of VALID_PTS){
+    placeDot(px, py); const got = [];
+    await collectAt(px, py, () => {
+      const base = S().mode === 'head' ? feat.head : feat.eye;
+      const n = corrected(calib, predictRaw(calib, base)); got.push(n);
+    });
+    if (calibAbort) break;
+    if (got.length) errsPx.push(Math.hypot((avg(got.map(g=>g[0]))-px)*innerWidth, (avg(got.map(g=>g[1]))-py)*innerHeight));
+  }
+  $('dot').style.display = 'none';
+  if (calibAbort){ goGuide(); return; }
+  enterBoard();
+  const [c, r] = gridDims();
+  const keyMin = Math.min((innerWidth*0.8)/c, (innerHeight*0.7)/r);
+  const e = errsPx.length ? avg(errsPx) : 9999, ratio = e/keyMin;
+  const grade = ratio < 0.3 ? '優' : ratio < 0.5 ? '可' : '建議重做';
+  calib.valid = {errPx:Math.round(e), ratio:+ratio.toFixed(2), grade}; db.calib[calibKey()] = calib; save();
+  showModal(`校正完成：${grade}`, `平均誤差約 ${Math.round(e)} 像素，大約是按鍵大小的 ${Math.round(ratio*100)}%。` +
+    (grade === '建議重做' ? '\n誤差偏大，可檢查光線與距離後重做；頭部可動的人也可以改用頭控。' : '\n使用中每次選取都會自動微調。'), [
+    {label:'開始使用', fn:() => {}},
+    {label:'重新校正', fn:() => goGuide()}
+  ]);
+}
+
+/* ---------- 進入主畫面 ---------- */
+let wakeLock = null;
+async function keepAwake(){ try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && scr === 'board') keepAwake(); });
+function enterBoard(){
+  applyTheme();
+  $('emergSub').textContent = `注視 ${S().emergDwell} 秒`;
+  showScreen('board');
+  page = {type:'home'}; renderGrid();
+  activeMs = 0; restAsked = false; driftSince = 0; makeFilters();
+  keepAwake();
+}
+
+/* ---------- 開始頁 ---------- */
+function syncStart(){
+  document.querySelectorAll('#st-mode button').forEach(b => b.classList.toggle('on', b.dataset.v === S().mode));
+  document.querySelectorAll('#st-slot button').forEach(b => b.classList.toggle('on', b.dataset.v === S().slot));
+  $('st-mode-hint').textContent = {
+    eye:'用眼睛看哪裡，游標就到哪裡。適合頭部幾乎不能動的人（例如 C1–C3）。',
+    head:'用頭部轉動帶動游標，網路攝影機下通常比眼控穩定。適合保有部分頭部控制的人（例如 C4）。',
+    sim:'不開相機，用滑鼠或手指當作視線，方便照顧者熟悉介面或展示。'
+  }[S().mode];
+  const has = !!db.calib[calibKey()] && S().mode !== 'sim';
+  $('st-saved').style.display = has ? '' : 'none';
+  $('st-go').textContent = S().mode === 'sim' ? '開始（模擬模式）' : '開始（擺位＋校正）';
+}
+document.querySelectorAll('#st-mode button').forEach(b => b.onclick = () => { S().mode = b.dataset.v; save(); syncStart(); });
+document.querySelectorAll('#st-slot button').forEach(b => b.onclick = () => { S().slot = b.dataset.v; save(); syncStart(); });
+async function ensureTracking(){
+  loading('正在開啟相機與載入臉部追蹤模型…\n第一次開啟需要約 10–20 秒');
+  try { await startCamera(); await initTracker(); }
+  finally { loading(null); }
+}
+$('st-go').onclick = async () => {
+  unlockAudio(); $('st-err').textContent = '';
+  if (S().mode === 'sim'){ calib = null; enterBoard(); speak('眼控打字板已啟動'); return; }
+  try { await ensureTracking(); goGuide(); }
+  catch(e){ $('st-err').textContent = '無法啟動相機：' + (e.message || e) + '。請確認已允許相機權限，並使用 https 網址開啟。'; }
+};
+$('st-saved').onclick = async () => {
+  unlockAudio(); $('st-err').textContent = '';
+  try { await ensureTracking(); calib = db.calib[calibKey()]; enterBoard(); toast('已載入上次的校正；不準時可在設定裡做快速校正'); }
+  catch(e){ $('st-err').textContent = '無法啟動相機：' + (e.message || e); }
+};
+$('gd-go').onclick = () => { unlockAudio(); runCalibration('full'); };
+$('gd-back').onclick = () => { showScreen('start'); syncStart(); };
+
+/* ---------- 設定（照顧者：長按齒輪 3 秒） ---------- */
+let settingsOpen = false, gearT = 0, gearRAF = 0;
+const gear = $('gear');
+function gearAnim(t0){ const p = clamp((performance.now()-t0)/3000, 0, 1); gear.style.setProperty('--g', p); if (p >= 1){ endGear(); openSettings(); } else gearRAF = requestAnimationFrame(() => gearAnim(t0)); }
+function endGear(){ cancelAnimationFrame(gearRAF); gear.style.setProperty('--g', 0); }
+gear.addEventListener('pointerdown', e => { e.preventDefault(); gearAnim(performance.now()); });
+['pointerup','pointercancel','pointerleave'].forEach(ev => gear.addEventListener(ev, endGear));
+
+const FIELDS = [
+  ['sec','追蹤'],
+  ['seg','mode','游標方式',[['eye','眼控'],['head','頭控'],['sim','模擬']]],
+  ['seg','slot','床頭位置',[['A','位置 A'],['B','位置 B']]],
+  ['btn','recal','重新擺位與完整校正','primary'],
+  ['btn','quick','快速校正（5 點）'],
+  ['seg','smooth','游標平滑',[['low','低（較靈敏）'],['mid','中'],['high','高（較穩）']]],
+  ['chk','showCursor','顯示游標'],
+  ['chk','showPreview','在畫面上顯示小相機畫面'],
+  ['sec','選取'],
+  ['range','dwell','停留選取時間',0.4,2.5,0.1,' 秒'],
+  ['seg','magnet','磁吸強度（游標自動吸到最近的按鍵）',[['none','無'],['mid','中'],['strong','強']]],
+  ['range','cooldown','選取後冷卻時間',0.3,1.5,0.1,' 秒'],
+  ['chk','blinkSelect','長眨眼確認選取（開啟後，眨眼三次呼叫會停用）'],
+  ['range','blinkMs','長眨眼時間',400,1000,50,' 毫秒'],
+  ['chk','closePause','閉眼 2 秒自動暫停'],
+  ['chk','autoSlow','一分鐘內常選錯時，自動調慢停留時間'],
+  ['seg','grid','按鍵數量',[['3x3','大（3×3）'],['4x3','中（4×3）']]],
+  ['chk','homeAfter','說完句子自動回首頁'],
+  ['sec','安全'],
+  ['range','emergDwell','緊急鍵注視時間',2,5,0.5,' 秒'],
+  ['chk','blinkEmerg','4 秒內長眨眼 3 次＝緊急呼叫'],
+  ['chk','faceLost','偵測不到臉超過 1 分鐘時提醒照顧者'],
+  ['range','restMin','休息提醒（0＝關閉）',0,60,5,' 分鐘'],
+  ['text','adNote','病人選「我頭很痛又冒汗」時，給照顧者看的處理提醒（請由醫師／護理師審定後填寫）'],
+  ['sec','語音'],
+  ['voice'],
+  ['range','rate','語速',0.6,1.4,0.1,' 倍'],
+  ['range','volume','音量',0.2,1,0.1,''],
+  ['chk','autoSpeak','選了句卡直接朗讀'],
+  ['chk','sfx','選取時的提示音'],
+  ['btn','testVoice','試聽語音'],
+  ['sec','句卡'],
+  ['text','names','家人與照顧者的稱呼（用逗號分開，會出現在「找人」）'],
+  ['custom'],
+  ['sec','外觀與資料'],
+  ['seg','theme','外觀',[['dark','深色'],['light','淺色']]],
+  ['info'],
+  ['btns',[['export','匯出備份'],['import','匯入備份'],['clearUsage','清除使用紀錄','danger'],['resetAll','全部重設','danger']]],
+];
+let snapMode = '', snapSlot = '';
+function openSettings(){
+  settingsOpen = true; snapMode = S().mode; snapSlot = S().slot;
+  resetGaze(); moveCursor(null); renderSettings();
+  $('settings').classList.add('show');
+}
+function closeSettings(){
+  settingsOpen = false; $('settings').classList.remove('show');
+  applyTheme(); makeFilters(); $('emergSub').textContent = `注視 ${S().emergDwell} 秒`;
+  if (S().mode !== snapMode || S().slot !== snapSlot){ switchMode(); return; }
+  renderGrid(); placeCam();
+}
+async function switchMode(){
+  if (S().mode === 'sim'){ calib = null; enterBoard(); return; }
+  try { await ensureTracking(); } catch(e){ toast('無法啟動相機：' + (e.message || e)); return; }
+  calib = db.calib[calibKey()] || null;
+  if (calib){ enterBoard(); toast('已切換並載入這個模式的校正'); } else goGuide();
+}
+function fmt(v, step){ return step < 1 ? (+v).toFixed(step < 0.1 ? 2 : 1) : String(v); }
+function renderSettings(){
+  const s = S(); let h = `<div class="set-card"><div class="set-head"><h2>設定（照顧者／治療師）</h2><button class="set-btn primary" data-b="close">完成</button></div>`;
+  for (const f of FIELDS){
+    const [type, k] = f;
+    if (type === 'sec') h += `<div class="set-sec">${k}</div>`;
+    else if (type === 'seg') h += `<div class="set-row"><div class="rl">${f[2]}</div><div class="seg">${f[3].map(([v,l]) => `<button data-seg="${k}" data-v="${v}" class="${s[k]===v?'on':''}">${l}</button>`).join('')}</div></div>`;
+    else if (type === 'chk') h += `<label class="set-row"><span class="rl">${f[2]}</span><input type="checkbox" data-k="${k}" ${s[k]?'checked':''}></label>`;
+    else if (type === 'range') h += `<div class="set-row"><span class="rl">${f[2]}</span><input type="range" data-k="${k}" min="${f[3]}" max="${f[4]}" step="${f[5]}" value="${s[k]}" data-u="${f[6]}"><span class="val">${fmt(s[k],f[5])}${f[6]}</span></div>`;
+    else if (type === 'text') h += `<div class="set-row"><span class="rl">${f[2]}</span><textarea data-k="${k}">${esc(s[k])}</textarea></div>`;
+    else if (type === 'btn') h += `<div class="set-row"><button class="set-btn ${f[3]||''}" data-b="${k}">${f[2]}</button></div>`;
+    else if (type === 'btns') h += `<div class="set-row" style="justify-content:flex-start">${f[1].map(([b,l,c]) => `<button class="set-btn ${c||''}" data-b="${b}">${l}</button>`).join('')}</div>`;
+    else if (type === 'voice'){
+      loadVoices();
+      h += `<div class="set-row"><span class="rl">聲音</span><select data-k="voice"><option value="">自動（優先中文－台灣）</option>${voices.map(v => `<option value="${esc(v.voiceURI)}" ${s.voice===v.voiceURI?'selected':''}>${esc(v.name)}（${esc(v.lang)}）</option>`).join('')}</select></div>`;
+    } else if (type === 'custom'){
+      h += `<div class="set-row"><span class="rl">自訂句子</span><div class="cust-add"><select id="custCat">${CATS.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select><input type="text" id="custText" placeholder="例如：幫我把窗戶打開"><button class="set-btn" data-b="addCustom">新增</button></div>
+        <ul class="cust-list">${s.custom.map((c,i) => `<li><span>${esc((CATS.find(x=>x.id===c.cat)||{}).name||'')}｜${esc(c.t)}</span><button class="set-btn danger" data-del="${i}">刪除</button></li>`).join('') || '<li style="color:var(--muted)">尚未新增</li>'}</ul></div>`;
+    } else if (type === 'info'){
+      const c = db.calib[calibKey()];
+      const hist = db.usage.history.slice(0, 8).map(x => `${new Date(x.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}　${esc(x.t)}`).join('<br>');
+      h += `<div class="set-row"><span class="rl" style="color:var(--muted);font-size:15px;line-height:1.7">目前校正：${c ? `${c.mode==='head'?'頭控':'眼控'}－位置 ${S().slot}，${new Date(c.at).toLocaleString('zh-TW')}${c.valid?`，${c.valid.grade}（誤差約 ${c.valid.errPx} 像素）`:''}` : '尚無'}<br>最近說過：<br>${hist || '（無）'}</span></div>`;
+    }
+  }
+  h += `</div>`;
+  const box = $('settings'); box.innerHTML = h;
+  box.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => { s[b.dataset.seg] = b.dataset.v; save(); renderSettings(); });
+  box.querySelectorAll('input[type=checkbox][data-k]').forEach(i => i.onchange = () => { s[i.dataset.k] = i.checked; save(); });
+  box.querySelectorAll('input[type=range][data-k]').forEach(i => i.oninput = () => { s[i.dataset.k] = +i.value; i.nextElementSibling.textContent = fmt(i.value, +i.step) + i.dataset.u; save(); });
+  box.querySelectorAll('textarea[data-k], select[data-k]').forEach(i => i.onchange = () => { s[i.dataset.k] = i.value; save(); });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { s.custom.splice(+b.dataset.del, 1); save(); renderSettings(); });
+  box.querySelectorAll('[data-b]').forEach(b => b.onclick = () => settingsAction(b.dataset.b));
+}
+function settingsAction(a){
+  const s = S();
+  if (a === 'close') closeSettings();
+  else if (a === 'recal'){ settingsOpen = false; $('settings').classList.remove('show'); if (s.mode === 'sim'){ toast('模擬模式不需要校正'); return; } ensureTracking().then(goGuide).catch(e => toast('無法啟動相機：'+(e.message||e))); }
+  else if (a === 'quick'){
+    settingsOpen = false; $('settings').classList.remove('show');
+    if (s.mode === 'sim'){ toast('模擬模式不需要校正'); return; }
+    if (!calib){ toast('尚未完整校正，先做完整校正'); goGuide(); return; }
+    runCalibration('quick');
+  }
+  else if (a === 'testVoice') speak('你好，這是眼控打字板的聲音');
+  else if (a === 'addCustom'){
+    const t = $('custText').value.trim(); if (!t) return;
+    s.custom.push({cat:$('custCat').value, t}); save(); renderSettings();
+  }
+  else if (a === 'export'){
+    const blob = new Blob([JSON.stringify(db, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `眼控打字板備份-${new Date().toISOString().slice(0,10)}.json`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  else if (a === 'import') $('importFile').click();
+  else if (a === 'clearUsage'){ if (confirm('確定清除所有使用紀錄與常用排序？')){ db.usage = {counts:{}, history:[]}; save(); renderSettings(); } }
+  else if (a === 'resetAll'){ if (confirm('確定把設定、校正與紀錄全部重設？')){ localStorage.removeItem(STORE); location.reload(); } }
+}
+$('importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    db = { settings:{...DEFAULTS, ...(j.settings||{})}, calib:j.calib||{}, usage:j.usage||{counts:{},history:[]} };
+    save(); calib = db.calib[calibKey()] || calib; toast('已匯入備份'); renderSettings();
+  } catch(err){ toast('匯入失敗：檔案格式不對'); }
+  e.target.value = '';
+};
+
+/* ---------- 啟動 ---------- */
+applyTheme(); syncStart();
+if (new URLSearchParams(location.search).has('sim')){ S().mode = 'sim'; syncStart(); }
+requestAnimationFrame(loop);
+window.__eyeType = { get state(){ return {scr, page, paused, alarmOn, cd:!!cd, out:$('outText').textContent, hover:G.hover && G.hover.textContent, targets:targets.length}; }, fitFull, predictRaw, corrected, fitAffine };
+</script>
+</body>
+</html>
