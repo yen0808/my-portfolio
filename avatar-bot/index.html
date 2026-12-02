@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07080c">
+<title>替身機器人</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+/* VOICE: playful tech toy — "the robot does whatever you do"
+   IDEA: a little stage where a robot double mirrors you; your real self watches from a corner window
+   PICTURE: the 3D robot itself, full bleed, lit like a product shot
+   COLOUR and TYPE: night stage, white robot, one switchable neon accent; Noto Sans TC 900 titles
+   LAYOUT: works portrait and landscape; status top-left, camera window top-right, tools bottom */
+:root{--glass:rgba(14,16,22,.58);--line:rgba(255,255,255,.16);--acc:#2ec5ff;--ink:#fff;--rec:#ff3b5c}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#07080c;color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:20px}
+.top{position:fixed;top:0;left:0;z-index:5;padding:calc(env(safe-area-inset-top) + 10px) 0 0 calc(env(safe-area-inset-left) + 10px);display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none}
+.pill{font-size:13px;padding:5px 12px;border-radius:99px;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.pill b{font-weight:900;letter-spacing:.04em}
+.dot{width:8px;height:8px;border-radius:50%;background:#666;flex:none}
+.dot.ok{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.dot.warn{background:#ffd23f}
+#pip{position:fixed;z-index:5;top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 10px);width:min(30vw,260px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#111;box-shadow:0 8px 30px rgba(0,0,0,.45);transition:opacity .2s,transform .2s}
+#pip.off{opacity:0;transform:scale(.9);pointer-events:none}
+#pipInner{position:relative;width:100%;transform:scaleX(-1)}
+#pipInner video,#pipInner canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pipInner video{object-fit:cover}
+#pipTag{position:absolute;left:8px;bottom:6px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:rgba(0,0,0,.5)}
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:0 10px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.bottom>*{pointer-events:auto}
+#hint{font-size:13px;padding:5px 14px;border-radius:99px;max-width:100%;text-align:center;pointer-events:none}
+.tools{display:flex;align-items:center;gap:2px;padding:6px}
+.tools button{width:62px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px;white-space:nowrap}
+.tools button:active{background:rgba(255,255,255,.14)}
+.tools button.on svg{stroke:var(--acc)}
+.tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tools .rec{width:76px}
+.rec i{width:46px;height:46px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center}
+.rec i::after{content:"";width:30px;height:30px;border-radius:50%;background:var(--rec);transition:all .2s}
+.rec.going i::after{width:18px;height:18px;border-radius:5px}
+#swatch{width:20px;height:20px;border-radius:50%;background:var(--acc);border:2px solid #fff;margin:2px}
+#recPill{position:fixed;z-index:6;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);font-weight:900;font-size:15px;padding:5px 14px;border-radius:99px;background:var(--rec);display:flex;gap:8px;align-items:center}
+#recPill::before{content:"";width:9px;height:9px;border-radius:50%;background:#fff;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+#count{position:fixed;inset:0;z-index:7;display:grid;place-items:center;font-size:min(40vw,220px);font-weight:900;color:#fff;text-shadow:0 0 40px var(--acc);pointer-events:none}
+.layer{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;overflow:auto;background:radial-gradient(120% 80% at 50% 25%,#11263a 0%,#07080c 70%)}
+.card{max-width:380px;width:100%;text-align:center}
+.card h1{font-size:46px;font-weight:900;line-height:1.05;margin:0 0 10px;letter-spacing:.02em}
+.card h1 span{background:linear-gradient(90deg,#2ec5ff,#8b5cf6,#ff3b6b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.card p{margin:0 0 18px;color:#c3cad6;font-size:16px}
+.legend{display:grid;gap:9px;margin:0 0 22px;text-align:start}
+.legend div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.06);font-size:15px}
+.legend svg{flex:none;width:32px;height:32px;fill:none;stroke:#2ec5ff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.go{width:100%;height:54px;border-radius:18px;background:#2ec5ff;color:#04121c;font-weight:900;font-size:18px}
+.go:disabled{opacity:.6}
+.ghost{width:100%;height:46px;margin-top:10px;border-radius:16px;background:rgba(255,255,255,.1);font-weight:700}
+#msg{min-height:22px;margin-top:14px;font-size:14px;color:#ffb3c4}
+#result{background:rgba(5,6,9,.94)}
+#result video{width:100%;max-height:60vh;border-radius:16px;background:#000;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#result .acts{display:flex;gap:8px;margin-top:14px}
+#result .acts button{flex:1;height:48px;border-radius:14px;background:rgba(255,255,255,.12);font-weight:700}
+#result .acts .go{background:#2ec5ff}
+#result small{display:block;margin-top:10px;color:#a9b0bd;font-size:13px}
+.hide{display:none!important}
+@media (orientation:landscape) and (max-height:500px){
+  .card h1{font-size:34px}.legend{grid-template-columns:1fr 1fr}.legend div{font-size:13px;padding:8px 10px}
+  #pip{width:min(24vw,220px)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="top">
+  <div class="panel pill"><b>替身機器人</b></div>
+  <div class="panel pill"><span class="dot" id="bodyDot"></span><span id="bodyTxt">等待開始</span></div>
+  <div class="panel pill"><span class="dot" id="handDot"></span><span id="handTxt">手指：關</span></div>
+</div>
+
+<div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span></div>
+
+<div id="recPill" class="hide">REC <span id="recTime">0:00</span></div>
+<div id="count" class="hide"></div>
+
+<footer class="bottom">
+  <div id="hint" class="panel">往後站，讓鏡頭看到全身；坐著只拍上半身也可以</div>
+  <div class="panel tools">
+    <button id="pipBtn" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1.5"/></svg>小畫面</button>
+    <button id="handBtn" class="on"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 12v-2a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4 14.5a1.5 1.5 0 0 1 2.4-1.8L8 15"/></svg>手指</button>
+    <button id="recBtn" class="rec" aria-label="錄影"><i></i></button>
+    <button id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>視角</button>
+    <button id="colorBtn"><span id="swatch"></span>配色</button>
+  </div>
+</footer>
+
+<section class="layer" id="intro">
+  <div class="card">
+    <h1>替身<span>機器人</span></h1>
+    <p>你動，它就跟著動。全身、頭、手指都會同步，還能錄成影片。</p>
+    <div class="legend">
+      <div><svg viewBox="0 0 32 32"><circle cx="16" cy="6" r="3"/><path d="M16 9v10M9 13l7-2 7 2M12 29l4-10 4 10"/></svg>站遠一點讓全身入鏡；坐著就只跟上半身</div>
+      <div><svg viewBox="0 0 32 32"><path d="M11 17V8a2 2 0 0 1 4 0v8M15 15V6a2 2 0 0 1 4 0v9M19 15V8a2 2 0 0 1 4 0v10a9 9 0 0 1-9 9 8 8 0 0 1-7-4l-3-5a2 2 0 0 1 3-2l3 3"/></svg>手靠近鏡頭一點，手指會比較準</div>
+      <div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="5" fill="#2ec5ff"/></svg>按紅鍵倒數 3 秒開始錄影，再按一次停止</div>
+      <div><svg viewBox="0 0 32 32"><path d="M5 16a11 11 0 1 0 3.2-7.8L5 11"/><path d="M5 5v6h6"/></svg>拖曳畫面可以轉視角、雙指縮放</div>
+    </div>
+    <button class="go" id="start">開啟相機</button>
+    <button class="ghost" id="demo">先看示範（不用相機）</button>
+    <div id="msg"></div>
+  </div>
+</section>
+
+<section class="layer hide" id="result">
+  <div class="card">
+    <video id="resVid" controls playsinline loop></video>
+    <div class="acts">
+      <button id="resClose">再錄一次</button>
+      <button id="resShare" class="hide">分享</button>
+      <button class="go" id="resSave">下載影片</button>
+    </div>
+    <small id="resInfo"></small>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MOBILE = matchMedia('(pointer:coarse)').matches;
+const POSE_MODEL = `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${MOBILE ? 'lite' : 'full'}/float16/1/pose_landmarker_${MOBILE ? 'lite' : 'full'}.task`;
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const ACCENTS = ['#2ec5ff', '#ff3b6b', '#3ddc84', '#ffd23f', '#8b5cf6', '#ff9f1c'];
+const $ = id => document.getElementById(id);
+const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const QI = new THREE.Quaternion();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ================= three.js stage ================= */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0a0d14');
+scene.fog = new THREE.Fog('#0a0d14', 7, 16);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+const controls = new OrbitControls(camera, canvas);
+controls.enablePan = false; controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 1.6; controls.maxDistance = 9; controls.maxPolarAngle = Math.PI * 0.53;
+
+scene.add(new THREE.HemisphereLight('#cfe6ff', '#1a1420', 0.9));
+const key = new THREE.DirectionalLight('#ffffff', 2.2);
+key.position.set(2.5, 5, 4); key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -1, near: 1, far: 15 });
+key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
+scene.add(key);
+const rim = new THREE.DirectionalLight('#2ec5ff', 1.6); rim.position.set(-3, 2.5, -3); scene.add(rim);
+
+// floor
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.MeshStandardMaterial({ color: '#10141d', roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(12, 24, '#24304a', '#182032'); grid.position.y = 0.002; scene.add(grid);
+const ringMat = new THREE.MeshBasicMaterial({ color: ACCENTS[0], transparent: true, opacity: 0.55 });
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.6, 64), ringMat);
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.004; scene.add(ring);
+
+/* ================= robot ================= */
+const matBody = new THREE.MeshStandardMaterial({ color: '#e9edf3', metalness: 0.25, roughness: 0.32 });
+const matJoint = new THREE.MeshStandardMaterial({ color: '#2a303c', metalness: 0.6, roughness: 0.35 });
+const matVisor = new THREE.MeshStandardMaterial({ color: '#0b0e14', metalness: 0.8, roughness: 0.15 });
+const matGlow = new THREE.MeshStandardMaterial({ color: ACCENTS[0], emissive: ACCENTS[0], emissiveIntensity: 2.2, roughness: 0.4 });
+
+const TH = 0.44, SH = 0.43, ANK = 0.09, HIP_H = TH + SH + ANK + 0.04; // thighs hang 4 cm below the hip node
+const UA = 0.28, FA = 0.26;
+
+function mesh(geo, mat, parent, pos) {
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true;
+  if (pos) m.position.set(...pos);
+  parent.add(m); return m;
+}
+function limb(parent, len, r, dir, mat = matBody) {
+  const g = new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 6, 14);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
+  g.translate(dir.x * len / 2, dir.y * len / 2, dir.z * len / 2);
+  return mesh(g, mat, parent);
+}
+const joint = (parent, r, mat = matJoint) => mesh(new THREE.SphereGeometry(r, 18, 12), mat, parent);
+function node(parent, pos, rest) {
+  const n = new THREE.Group(); n.position.set(...pos); parent.add(n);
+  n.userData.rest = rest || null; return n;
+}
+
+const root = new THREE.Group(); scene.add(root);
+const B = {};
+B.hips = node(root, [0, HIP_H, 0]);
+mesh(new RoundedBoxGeometry(0.3, 0.14, 0.2, 3, 0.05), matBody, B.hips, [0, -0.02, 0]);
+B.abd = node(B.hips, [0, 0.07, 0]);
+mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.16, 18), matJoint, B.abd, [0, 0.07, 0]);
+B.chest = node(B.abd, [0, 0.16, 0]);
+mesh(new RoundedBoxGeometry(0.4, 0.3, 0.23, 4, 0.07), matBody, B.chest, [0, 0.13, 0]);
+mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 24).rotateX(Math.PI / 2), matGlow, B.chest, [0, 0.15, 0.117]);
+mesh(new THREE.BoxGeometry(0.22, 0.012, 0.01), matGlow, B.chest, [0, 0.06, 0.116]);
+B.neck = node(B.chest, [0, 0.28, 0]);
+mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 14), matJoint, B.neck, [0, 0.03, 0]);
+B.head = node(B.neck, [0, 0.07, 0]);
+mesh(new RoundedBoxGeometry(0.25, 0.23, 0.24, 4, 0.07), matBody, B.head, [0, 0.11, 0]);
+mesh(new RoundedBoxGeometry(0.21, 0.09, 0.03, 3, 0.012), matVisor, B.head, [0, 0.12, 0.115]);
+for (const x of [-0.05, 0.05]) mesh(new THREE.SphereGeometry(0.018, 12, 8), matGlow, B.head, [x, 0.12, 0.13]);
+mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), matJoint, B.head, [0, 0.26, 0]);
+mesh(new THREE.SphereGeometry(0.022, 12, 8), matGlow, B.head, [0, 0.305, 0]);
+for (const x of [-0.13, 0.13]) mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 16).rotateZ(Math.PI / 2), matJoint, B.head, [x, 0.11, 0]);
+
+// finger layout in hand-local units: [along a, along s(thumb side), seg lengths]
+const FINGERS = [
+  { lm: [1, 2, 3, 4], base: [0.025, 0.035, -0.008], len: [0.038, 0.03, 0.026], r: 0.0095 },
+  { lm: [5, 6, 7, 8], base: [0.09, 0.03, 0], len: [0.038, 0.025, 0.021], r: 0.0085 },
+  { lm: [9, 10, 11, 12], base: [0.095, 0.009, 0], len: [0.042, 0.027, 0.022], r: 0.0088 },
+  { lm: [13, 14, 15, 16], base: [0.09, -0.012, 0], len: [0.039, 0.025, 0.021], r: 0.0085 },
+  { lm: [17, 18, 19, 20], base: [0.079, -0.032, 0], len: [0.03, 0.02, 0.018], r: 0.0078 },
+];
+const SIDES = [1, -1];
+for (const s of SIDES) {
+  const S = B[s] = {};
+  const ax = V3(s, 0, 0);
+  // shoulder pad + arm
+  S.ua = node(B.chest, [s * 0.215, 0.21, 0], ax.clone());
+  joint(S.ua, 0.065);
+  mesh(new RoundedBoxGeometry(0.14, 0.1, 0.16, 3, 0.04), matBody, S.ua, [s * 0.04, 0.035, 0]);
+  limb(S.ua, UA, 0.052, ax);
+  S.fa = node(S.ua, [s * UA, 0, 0], ax.clone());
+  joint(S.fa, 0.05);
+  mesh(new THREE.TorusGeometry(0.052, 0.008, 8, 24).rotateY(Math.PI / 2), matGlow, S.fa, [s * 0.15, 0, 0]);
+  limb(S.fa, FA, 0.046, ax);
+  S.hand = node(S.fa, [s * FA, 0, 0]);
+  joint(S.hand, 0.035);
+  mesh(new RoundedBoxGeometry(0.095, 0.032, 0.088, 2, 0.012), matBody, S.hand, [s * 0.05, 0, 0.0]);
+  // rest frame of the hand: a = along fingers, t = toward thumb (+Z, palms down), n = a x t
+  S.handRest = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, V3(0, 0, 1), V3().crossVectors(ax, V3(0, 0, 1))));
+  S.fingers = FINGERS.map((f, fi) => {
+    let parent = node(S.hand, [s * f.base[0], f.base[2], f.base[1]]);
+    const segs = [];
+    f.len.forEach((L, j) => {
+      const n = j === 0 ? parent : node(parent, [s * f.len[j - 1], 0, 0]);
+      n.userData.rest = ax.clone();
+      joint(n, f.r * 1.15);
+      limb(n, L, f.r, ax, j === 2 ? matJoint : matBody);
+      segs.push(n); parent = n;
+    });
+    // relaxed curl: rotate a toward palm (-Y)
+    const k = V3().crossVectors(ax, V3(0, -1, 0)).normalize();
+    const curl = fi === 0 ? [0.25, 0.2, 0.15] : [0.3, 0.35, 0.25];
+    segs.forEach((n, j) => { n.userData.relax = new THREE.Quaternion().setFromAxisAngle(k, curl[j]); n.quaternion.copy(n.userData.relax); });
+    if (fi === 0) segs[0].userData.relax.premultiply(new THREE.Quaternion().setFromAxisAngle(ax, -0.5 * s)); // thumb opens forward
+    return segs;
+  });
+  // leg
+  S.th = node(B.hips, [s * 0.1, -0.04, 0], V3(0, -1, 0));
+  joint(S.th, 0.07);
+  limb(S.th, TH, 0.068, V3(0, -1, 0));
+  S.sh = node(S.th, [0, -TH, 0], V3(0, -1, 0));
+  joint(S.sh, 0.062);
+  mesh(new RoundedBoxGeometry(0.09, 0.08, 0.04, 2, 0.015), matGlow, S.sh, [0, 0.0, 0.06]);
+  limb(S.sh, SH, 0.058, V3(0, -1, 0));
+  S.ft = node(S.sh, [0, -SH, 0], V3(0, -0.45, 1).normalize());
+  joint(S.ft, 0.05);
+  mesh(new RoundedBoxGeometry(0.12, 0.07, 0.25, 3, 0.03), matBody, S.ft, [0, -0.055, 0.06]);
+  // idle pose (arms down at the sides)
+  S.ua.userData.idle = new THREE.Quaternion().setFromUnitVectors(ax, V3(s * 0.18, -1, 0.02).normalize());
+  S.fa.userData.idle = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), 0);
+}
+
+function setAccent(c) {
+  document.documentElement.style.setProperty('--acc', c);
+  matGlow.color.set(c); matGlow.emissive.set(c); ringMat.color.set(c); rim.color.set(c);
+}
+
+/* ================= camera framing ================= */
+function frameView(reset) {
+  const w = innerWidth, h = innerHeight, aspect = w / h;
+  renderer.setSize(w, h, false);
+  camera.aspect = aspect;
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const wide = aspect > 1;
+  const dist = Math.max(2.15 / 2 / t, 1.5 / 2 / (t * aspect)) * (wide ? 1.28 : 1.12);
+  camera.updateProjectionMatrix();
+  if (reset) {
+    controls.target.set(0, wide ? 0.82 : 0.95, 0);
+    camera.position.set(0, 1.15, dist);
+  }
+  controls.update();
+}
+addEventListener('resize', () => frameView(false));
+frameView(true);
+
+/* ================= filters ================= */
+class OneEuro {
+  constructor(minCut = 1.5, beta = 0.6, dCut = 1.0) { Object.assign(this, { minCut, beta, dCut, x: null, dx: 0 }); }
+  a(cut, dt) { const r = 2 * Math.PI * cut * dt; return r / (r + 1); }
+  f(v, dt) {
+    if (this.x === null || dt <= 0 || dt > 0.5) { this.x = v; this.dx = 0; return v; }
+    const d = (v - this.x) / dt;
+    this.dx += this.a(this.dCut, dt) * (d - this.dx);
+    const cut = this.minCut + this.beta * Math.abs(this.dx);
+    this.x += this.a(cut, dt) * (v - this.x);
+    return this.x;
+  }
+}
+const makeBank = (n, mc, b) => Array.from({ length: n * 3 }, () => new OneEuro(mc, b));
+const poseBank = makeBank(33, 1.4, 0.7);
+const handBanks = { 1: makeBank(21, 2.0, 1.2), [-1]: makeBank(21, 2.0, 1.2) };
+// MediaPipe (x right, y down, z away from camera) → three (mirror view: x left/right flipped, y up, z toward viewer)
+function toThree(list, bank, dt) {
+  return list.map((p, i) => V3(-bank[i * 3].f(p.x, dt), -bank[i * 3 + 1].f(p.y, dt), -bank[i * 3 + 2].f(p.z, dt)));
+}
+
+/* ================= solver ================= */
+// pose landmark ids per avatar side: +1 → person's right (shows on screen right, like a mirror)
+const PL = {
+  1: { sh: 12, el: 14, wr: 16, pk: 18, ix: 20, hip: 24, kn: 26, an: 28, hl: 30, ft: 32 },
+  [-1]: { sh: 11, el: 13, wr: 15, pk: 17, ix: 19, hip: 23, kn: 25, an: 27, hl: 29, ft: 31 },
+};
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = V3();
+function basisQ(xAxis, upHint, out = new THREE.Quaternion()) {
+  const x = xAxis.clone().normalize();
+  const z = V3().crossVectors(x, upHint).normalize();
+  const y = V3().crossVectors(z, x).normalize();
+  return out.setFromRotationMatrix(_m.makeBasis(x, y, z));
+}
+function handQ(a, t, out = new THREE.Quaternion()) {
+  const A = a.clone().normalize();
+  const T = t.clone().addScaledVector(A, -t.dot(A)).normalize();
+  const N = V3().crossVectors(A, T);
+  return out.setFromRotationMatrix(_m.makeBasis(A, T, N));
+}
+// point node (with userData.rest dir) toward world dir d, given parent world quat pw; returns new world quat
+function aim(n, pw, d, k) {
+  const local = d.clone().normalize().applyQuaternion(_q.copy(pw).invert());
+  _q2.setFromUnitVectors(n.userData.rest, local);
+  n.quaternion.slerp(_q2, k);
+  return pw.clone().multiply(n.quaternion);
+}
+function settle(n, pw, target, k) { n.quaternion.slerp(target || QI, k); return pw.clone().multiply(n.quaternion); }
+const vis = (lm, i) => (lm[i].visibility ?? 1);
+
+let lastSeen = -1e9, legsOn = false, handsOn = { 1: false, [-1]: false };
+const status = { body: 'none', hands: 0 };
+
+function solve(frame, dt, now) {
+  const k = 1 - Math.pow(0.0004, dt); // frame-rate independent smoothing (~0.12 s)
+  const kIdle = 1 - Math.pow(0.05, dt);
+  const P = frame && frame.pose ? toThree(frame.pose.world, poseBank, dt) : null;
+  const lm = frame && frame.pose ? frame.pose.world : null;
+  if (P) lastSeen = now;
+  const tracking = !!P;
+
+  // ---- torso ----
+  let Wh;
+  if (P) {
+    const hipVis = Math.min(vis(lm, 23), vis(lm, 24));
+    const hipMid = P[23].clone().add(P[24]).multiplyScalar(0.5);
+    const shMid = P[11].clone().add(P[12]).multiplyScalar(0.5);
+    const up = hipVis > 0.5 ? shMid.clone().sub(hipMid) : V3(0, 1, 0);
+    const chestQ = basisQ(P[12].clone().sub(P[11]), up);
+    const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), up)
+      : basisQ(V3(P[12].x - P[11].x, 0, P[12].z - P[11].z), V3(0, 1, 0)); // seated: upright, follow shoulder yaw
+    B.hips.quaternion.slerp(hipsQ, k);
+    Wh = B.hips.quaternion.clone();
+    const full = Wh.clone().invert().multiply(chestQ);
+    const half = QI.clone().slerp(full, 0.5);
+    B.abd.quaternion.slerp(half, k); B.chest.quaternion.slerp(half, k);
+    // head
+    if (Math.min(vis(lm, 7), vis(lm, 8), vis(lm, 0)) > 0.4) {
+      const earMid = P[7].clone().add(P[8]).multiplyScalar(0.5);
+      const fwd = P[0].clone().sub(earMid);
+      const x = P[8].clone().sub(P[7]).normalize();
+      const y = V3().crossVectors(fwd, x).normalize();
+      const headQ = basisQ(x, y).multiply(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -0.28));
+      const Wc = Wh.clone().multiply(B.abd.quaternion).multiply(B.chest.quaternion);
+      const hf = Wc.invert().multiply(headQ);
+      B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
+      B.head.quaternion.slerp(QI.clone().slerp(hf, 0.65), k);
+    }
+  } else {
+    // idle: gentle breathing
+    const br = Math.sin(now * 1.6) * 0.02;
+    B.hips.quaternion.slerp(QI, kIdle); B.abd.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), br), kIdle);
+    B.chest.quaternion.slerp(QI, kIdle); B.neck.quaternion.slerp(QI, kIdle);
+    B.head.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.sin(now * 0.5) * 0.25), kIdle);
+    Wh = B.hips.quaternion.clone();
+  }
+  const Wc = Wh.clone().multiply(B.abd.quaternion).multiply(B.chest.quaternion);
+
+  // ---- arms + hands ----
+  let legCount = 0, handCount = 0;
+  for (const s of SIDES) {
+    const S = B[s], L = PL[s];
+    let Wua, Wfa;
+    const armVis = P ? Math.min(vis(lm, L.sh), vis(lm, L.el)) : 0;
+    if (P && armVis > 0.35) {
+      Wua = aim(S.ua, Wc, P[L.el].clone().sub(P[L.sh]), k);
+      Wfa = vis(lm, L.wr) > 0.3 ? aim(S.fa, Wua, P[L.wr].clone().sub(P[L.el]), k) : settle(S.fa, Wua, null, kIdle);
+    } else {
+      Wua = settle(S.ua, Wc, S.ua.userData.idle, kIdle);
+      Wfa = settle(S.fa, Wua, S.fa.userData.idle, kIdle);
+    }
+    // hand orientation: hand model if present, else pose knuckles
+    const H = frame && frame.hands ? frame.hands[s] : null;
+    let Hp = null, handTarget = null;
+    if (H) {
+      Hp = toThree(H.world, handBanks[s], dt);
+      handTarget = handQ(Hp[9].clone().sub(Hp[0]), Hp[5].clone().sub(Hp[17]));
+      handCount++;
+    } else if (P && vis(lm, L.wr) > 0.4) {
+      const knuck = P[L.ix].clone().add(P[L.pk]).multiplyScalar(0.5);
+      handTarget = handQ(knuck.sub(P[L.wr]), P[L.ix].clone().sub(P[L.pk]));
+    }
+    let Wha;
+    if (handTarget) {
+      const tq = handTarget.multiply(S.handRest.clone().invert());
+      S.hand.quaternion.slerp(Wfa.clone().invert().multiply(tq), k);
+    } else S.hand.quaternion.slerp(QI, kIdle);
+    Wha = Wfa.clone().multiply(S.hand.quaternion);
+    S.fingers.forEach((segs, fi) => {
+      let pw = Wha;
+      segs.forEach((n, j) => {
+        if (Hp) {
+          const ids = FINGERS[fi].lm;
+          pw = aim(n, pw, Hp[ids[j + 1]].clone().sub(Hp[ids[j]]), Math.min(1, k * 1.3));
+        } else pw = settle(n, pw, n.userData.relax, kIdle);
+      });
+    });
+
+    // legs
+    const legVis = P ? Math.min(vis(lm, L.hip), vis(lm, L.kn), vis(lm, L.an)) : 0;
+    if (P && legVis > 0.55) {
+      legCount++;
+      const Wt = aim(S.th, Wh, P[L.kn].clone().sub(P[L.hip]), k);
+      const Ws = aim(S.sh, Wt, P[L.an].clone().sub(P[L.kn]), k);
+      if (vis(lm, L.ft) > 0.4) aim(S.ft, Ws, P[L.ft].clone().sub(P[L.an]), k); else settle(S.ft, Ws, null, kIdle);
+    } else {
+      // keep legs standing straight in world space even if hips tilt
+      const Wt = aim(S.th, Wh, V3(s * 0.03, -1, 0), kIdle);
+      const Ws = aim(S.sh, Wt, V3(0, -1, 0), kIdle);
+      aim(S.ft, Ws, V3(0, -0.45, 1), kIdle);
+    }
+  }
+  legsOn = legCount === 2;
+
+  // ---- root: ground the feet & follow sideways movement ----
+  root.updateMatrixWorld(true);
+  let targetY = 0;
+  if (legsOn) {
+    let minY = Infinity;
+    for (const s of SIDES) minY = Math.min(minY, B[s].ft.getWorldPosition(_v).y - root.position.y - ANK);
+    targetY = -minY;
+  }
+  root.position.y += (clamp(targetY, -0.9, 0.3) - root.position.y) * (1 - Math.pow(0.002, dt));
+  let targetX = 0;
+  if (frame && frame.pose && legsOn) {
+    const n = frame.pose.norm;
+    targetX = clamp(-((n[23].x + n[24].x) / 2 - 0.5) * 2.4, -1.3, 1.3);
+  }
+  root.position.x += (targetX - root.position.x) * (1 - Math.pow(0.02, dt));
+  ring.position.x = root.position.x;
+
+  status.body = tracking ? (legsOn ? 'full' : 'upper') : (now - lastSeen < 1 ? 'upper' : 'none');
+  status.hands = handCount;
+}
+
+/* ================= vision ================= */
+const video = $('cam');
+let pose = null, hands = null, camOn = false, demo = false, fingerOn = true, frameNo = 0, lastVT = -1, lastFrame = null;
+async function loadModels() {
+  const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
+  const mk = async (Cls, opts) => { try { return await Cls.createFromOptions(files, opts('GPU')); } catch (e) { return await Cls.createFromOptions(files, opts('CPU')); } };
+  return Promise.all([
+    mk(PoseLandmarker, d => ({ baseOptions: { modelAssetPath: POSE_MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: 1,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 })),
+    mk(HandLandmarker, d => ({ baseOptions: { modelAssetPath: HAND_MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: 0.45, minHandPresenceConfidence: 0.45, minTrackingConfidence: 0.45 })),
+  ]);
+}
+// assign detected hands to avatar sides by nearest pose wrist on the image
+function matchHands(hr, poseNorm) {
+  const out = {};
+  if (!hr || !hr.landmarks || !hr.landmarks.length) return out;
+  hr.landmarks.forEach((nl, i) => {
+    const w = nl[0];
+    let best = null, bd = 0.2;
+    for (const s of SIDES) {
+      let d;
+      if (poseNorm) { const p = poseNorm[PL[s].wr]; d = Math.hypot(p.x - w.x, p.y - w.y); }
+      else { const lab = hr.handednesses?.[i]?.[0]?.categoryName; d = (lab === 'Left') === (s === 1) ? 0 : 1; } // selfie-flipped labels
+      if (d < bd && !out[s]) { bd = d; best = s; }
+    }
+    if (best !== null) out[best] = { world: hr.worldLandmarks[i], norm: nl };
+  });
+  return out;
+}
+function detect(now) {
+  if (!camOn || video.readyState < 2 || video.currentTime === lastVT) return lastFrame;
+  lastVT = video.currentTime;
+  const ts = performance.now();
+  const pr = pose.detectForVideo(video, ts);
+  const fr = { pose: null, hands: null };
+  if (pr.worldLandmarks && pr.worldLandmarks.length) fr.pose = { world: pr.worldLandmarks[0], norm: pr.landmarks[0] };
+  if (fingerOn && hands && (!MOBILE || frameNo % 2 === 0)) {
+    fr.hands = matchHands(hands.detectForVideo(video, ts), fr.pose && fr.pose.norm);
+  } else if (fingerOn && lastFrame) fr.hands = lastFrame.hands;
+  frameNo++;
+  lastFrame = fr;
+  return fr;
+}
+
+/* ================= demo (synthetic landmarks, no camera) ================= */
+function demoFrame(t) {
+  const P = new Array(33);
+  const yaw = 0.35 * Math.sin(t * 0.55);
+  const sq = Math.pow(Math.max(0, Math.sin(t * 0.8)), 2);
+  const lean = sq * 0.35;
+  const rotL = v => v.applyAxisAngle(V3(1, 0, 0), -lean); // lean torso toward camera
+  const up = rotL(V3(0, 1, 0));
+  const tx = V3(1, 0, 0);
+  P[24] = V3(0.1, 0, 0); P[23] = V3(-0.1, 0, 0);
+  const sh = up.clone().multiplyScalar(0.5);
+  P[12] = sh.clone().addScaledVector(tx, 0.18); P[11] = sh.clone().addScaledVector(tx, -0.18);
+  const neck = up.clone().multiplyScalar(0.58);
+  const headTurn = Math.sin(t * 1.1) * 0.4;
+  const hx = V3(Math.cos(headTurn), 0, -Math.sin(headTurn)), hz = V3(Math.sin(headTurn), 0, Math.cos(headTurn));
+  P[0] = neck.clone().addScaledVector(up, 0.09).addScaledVector(hz, 0.1);
+  P[8] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, 0.075);
+  P[7] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, -0.075);
+  for (let i = 1; i <= 6; i++) P[i] = P[0].clone().addScaledVector(up, 0.03).addScaledVector(hx, (i <= 3 ? -1 : 1) * 0.015 * ((i - 1) % 3 + 1));
+  P[9] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(hx, -0.02); P[10] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(hx, 0.02);
+  const handPts = {};
+  for (const s of SIDES) {
+    const L = PL[s];
+    let d1, d2;
+    if (s === 1) { // wave
+      const a = 2.3, b = 2.75 + 0.45 * Math.sin(t * 5);
+      d1 = V3(s * Math.sin(a), -Math.cos(a), 0.1); d2 = V3(s * Math.sin(b) * 0.5, -Math.cos(b), 0.15);
+    } else { // punch forward
+      const p = (Math.sin(t * 1.6) + 1) / 2;
+      d1 = V3(s * (0.55 - 0.4 * p), -0.8 + 0.8 * p, 0.25 + 0.75 * p); d2 = V3(s * 0.25 * (1 - p), 0.4 * (1 - p), 0.25 + 0.9 * p);
+    }
+    d1 = rotL(d1.normalize()); d2 = rotL(d2.normalize());
+    P[L.el] = P[L.sh].clone().addScaledVector(d1, 0.28);
+    P[L.wr] = P[L.el].clone().addScaledVector(d2, 0.26);
+    const tvec = V3(0, 0, 1).addScaledVector(d2, -d2.z).normalize();
+    const palm = V3().crossVectors(d2, tvec).multiplyScalar(s);
+    P[L.ix] = P[L.wr].clone().addScaledVector(d2, 0.08).addScaledVector(tvec, 0.03);
+    P[L.pk] = P[L.wr].clone().addScaledVector(d2, 0.07).addScaledVector(tvec, -0.03);
+    P[s === 1 ? 22 : 21] = P[L.wr].clone().addScaledVector(d2, 0.03).addScaledVector(tvec, 0.05);
+    // hand landmarks
+    const c = (Math.sin(t * 2.2 + (s === 1 ? 0 : 1.5)) + 1) / 2;
+    const H = [V3()];
+    const thumbDir = j => d2.clone().multiplyScalar(Math.cos(0.7 - c * 0.3 * j)).addScaledVector(tvec, Math.sin(0.7 - c * 0.3 * j) * 0.9).addScaledVector(palm, c * 0.25 * j).normalize();
+    let p = d2.clone().multiplyScalar(0.025).addScaledVector(tvec, 0.035); H[1] = p.clone();
+    [0.04, 0.032, 0.026].forEach((len, j) => { p = p.clone().addScaledVector(thumbDir(j + 1), len); H[2 + j] = p; });
+    FINGERS.slice(1).forEach((f, fi) => {
+      let q = d2.clone().multiplyScalar(f.base[0]).addScaledVector(tvec, f.base[1]);
+      H[f.lm[0]] = q.clone();
+      let ang = 0;
+      f.len.forEach((len, j) => {
+        ang += c * [0.9, 1.3, 1.0][j] + (fi === 3 ? 0.1 : 0);
+        const d = d2.clone().multiplyScalar(Math.cos(ang)).addScaledVector(palm, Math.sin(ang));
+        q = q.clone().addScaledVector(d, len * 1.4); H[f.lm[j + 1]] = q;
+      });
+    });
+    handPts[s] = H.map(v => v.add(P[L.wr]));
+  }
+  const th = sq * 1.05, kn = th - sq * 1.9;
+  for (const s of SIDES) {
+    const L = PL[s];
+    const d1 = V3(s * 0.04, -Math.cos(th), Math.sin(th)).normalize(), d2 = V3(0, -Math.cos(kn), Math.sin(kn));
+    P[L.kn] = P[L.hip].clone().addScaledVector(d1, 0.42);
+    P[L.an] = P[L.kn].clone().addScaledVector(d2, 0.42);
+    P[L.hl] = P[L.an].clone().add(V3(0, -0.05, -0.06));
+    P[L.ft] = P[L.an].clone().add(V3(s * 0.02, -0.07, 0.15));
+  }
+  const yawQ = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), yaw);
+  const drop = (0.42 + 0.42) - (P[28].y < P[27].y ? -P[28].y : -P[27].y); // hip lowers when squatting
+  const sway = Math.sin(t * 0.35) * 0.12;
+  const toMP = v => { const r = v.clone().applyQuaternion(yawQ); return { x: -r.x, y: -r.y, z: -r.z, visibility: 0.99 }; };
+  const toNorm = v => { const r = v.clone().applyQuaternion(yawQ); return { x: 0.5 - r.x * 0.32 - sway, y: 0.42 - r.y * 0.32 + drop * 0.32, z: 0 }; };
+  const world = P.map(toMP), norm = P.map(toNorm);
+  const handsOut = {};
+  if (fingerOn) for (const s of SIDES) handsOut[s] = { world: handPts[s].map(toMP), norm: handPts[s].map(toNorm) };
+  return { pose: { world, norm }, hands: handsOut };
+}
+
+/* ================= picture-in-picture skeleton ================= */
+const pipCv = $('pipCv'), pctx = pipCv.getContext('2d'), pip = $('pip'), pipInner = $('pipInner');
+const POSE_CONN = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32], [7, 8]];
+const HAND_CONN = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+let pipAspect = 4 / 3;
+function sizePip() {
+  const w = pip.clientWidth, h = w / pipAspect, dpr = Math.min(devicePixelRatio, 2);
+  pipInner.style.height = h + 'px';
+  pipCv.width = Math.round(w * dpr); pipCv.height = Math.round(h * dpr);
+}
+addEventListener('resize', sizePip);
+function drawPip(frame) {
+  const W = pipCv.width, H = pipCv.height, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#2ec5ff';
+  pctx.clearRect(0, 0, W, H);
+  if (demo) { pctx.fillStyle = '#141a26'; pctx.fillRect(0, 0, W, H); }
+  if (!frame) return;
+  const lw = Math.max(2, W / 90);
+  if (frame.pose) {
+    const n = frame.pose.norm;
+    pctx.strokeStyle = acc; pctx.lineWidth = lw; pctx.lineCap = 'round';
+    pctx.beginPath();
+    for (const [a, b] of POSE_CONN) {
+      if ((n[a].visibility ?? 1) < 0.4 || (n[b].visibility ?? 1) < 0.4) continue;
+      pctx.moveTo(n[a].x * W, n[a].y * H); pctx.lineTo(n[b].x * W, n[b].y * H);
+    }
+    pctx.stroke();
+    pctx.fillStyle = '#fff';
+    for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+      if ((n[i].visibility ?? 1) < 0.4) continue;
+      pctx.beginPath(); pctx.arc(n[i].x * W, n[i].y * H, lw * 1.1, 0, 7); pctx.fill();
+    }
+  }
+  if (frame.hands) for (const s of SIDES) {
+    const h = frame.hands[s]; if (!h) continue;
+    const n = h.norm;
+    pctx.strokeStyle = '#fff'; pctx.lineWidth = lw * 0.6; pctx.beginPath();
+    for (const [a, b] of HAND_CONN) { pctx.moveTo(n[a].x * W, n[a].y * H); pctx.lineTo(n[b].x * W, n[b].y * H); }
+    pctx.stroke();
+  }
+}
+
+/* ================= recording ================= */
+const recCv = document.createElement('canvas'), rctx = recCv.getContext('2d');
+let recorder = null, chunks = [], recStart = 0, recMime = '', recURL = null, recBlob = null, counting = false;
+const REC_MAX = 60;
+function pickMime() {
+  const list = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4;codecs=avc1', 'video/mp4'];
+  return list.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+function composite() {
+  const W = recCv.width, H = recCv.height, sx = W / innerWidth;
+  rctx.drawImage(canvas, 0, 0, W, H);
+  if (!pip.classList.contains('off')) {
+    const r = pip.getBoundingClientRect();
+    const x = r.left * sx, y = r.top * sx, w = r.width * sx, h = (r.width / pipAspect) * sx;
+    rctx.save();
+    rctx.beginPath(); rctx.roundRect ? rctx.roundRect(x, y, w, h, 14 * sx) : rctx.rect(x, y, w, h); rctx.clip();
+    rctx.translate(x + w, y); rctx.scale(-1, 1);
+    if (camOn && video.readyState >= 2) rctx.drawImage(video, 0, 0, w, h); else { rctx.fillStyle = '#141a26'; rctx.fillRect(0, 0, w, h); }
+    rctx.drawImage(pipCv, 0, 0, w, h);
+    rctx.restore();
+    rctx.strokeStyle = 'rgba(255,255,255,.35)'; rctx.lineWidth = 2 * sx;
+    rctx.beginPath(); rctx.roundRect ? rctx.roundRect(x, y, w, h, 14 * sx) : rctx.rect(x, y, w, h); rctx.stroke();
+  }
+  rctx.font = `900 ${Math.round(18 * sx)}px "Noto Sans TC", sans-serif`;
+  rctx.fillStyle = 'rgba(255,255,255,.75)'; rctx.textBaseline = 'bottom';
+  rctx.fillText('替身機器人', 16 * sx, H - 14 * sx);
+}
+function startRec() {
+  recMime = pickMime();
+  if (!recMime || !canvas.captureStream) { hint('這個瀏覽器不支援錄影，請改用 Chrome 或新版 Safari。'); return; }
+  const scale = Math.min(1, 1280 / Math.max(innerWidth, innerHeight)) * Math.min(devicePixelRatio, 2);
+  recCv.width = Math.round(innerWidth * scale / 2) * 2; recCv.height = Math.round(innerHeight * scale / 2) * 2;
+  composite();
+  const stream = recCv.captureStream(30);
+  recorder = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: 6e6 });
+  chunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = showResult;
+  recorder.start(500);
+  recStart = performance.now();
+  $('recBtn').classList.add('going'); $('recPill').classList.remove('hide');
+}
+function stopRec() {
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  $('recBtn').classList.remove('going'); $('recPill').classList.add('hide');
+}
+function countdown() {
+  counting = true; const el = $('count'); let n = 3;
+  el.classList.remove('hide'); el.textContent = n;
+  const iv = setInterval(() => {
+    n--;
+    if (n > 0) { el.textContent = n; return; }
+    clearInterval(iv); el.classList.add('hide'); counting = false; startRec();
+  }, 1000);
+}
+function showResult() {
+  const type = recMime.split(';')[0];
+  recBlob = new Blob(chunks, { type });
+  if (recURL) URL.revokeObjectURL(recURL);
+  recURL = URL.createObjectURL(recBlob);
+  const v = $('resVid'); v.src = recURL; v.play().catch(() => {});
+  const secs = Math.round((performance.now() - recStart) / 1000);
+  $('resInfo').textContent = `${secs} 秒・${(recBlob.size / 1048576).toFixed(1)} MB・${type === 'video/webm' ? 'WebM' : 'MP4（這台裝置不支援 WebM）'}`;
+  const file = new File([recBlob], fileName(), { type });
+  $('resShare').classList.toggle('hide', !(navigator.canShare && navigator.canShare({ files: [file] })));
+  $('result').classList.remove('hide');
+}
+const fileName = () => {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `替身機器人_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${recMime.includes('mp4') ? 'mp4' : 'webm'}`;
+};
+$('resSave').onclick = () => { const a = document.createElement('a'); a.href = recURL; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove(); };
+$('resShare').onclick = async () => { try { await navigator.share({ files: [new File([recBlob], fileName(), { type: recBlob.type })], title: '替身機器人' }); } catch (e) {} };
+$('resClose').onclick = () => { $('resVid').pause(); $('result').classList.add('hide'); };
+$('recBtn').onclick = () => {
+  if (counting) return;
+  if (recorder && recorder.state === 'recording') stopRec(); else countdown();
+};
+
+/* ================= UI ================= */
+let hintTimer = 0;
+function hint(t, ms = 3500) { const h = $('hint'); h.textContent = t; h.classList.remove('hide'); clearTimeout(hintTimer); if (ms) hintTimer = setTimeout(() => h.classList.add('hide'), ms); }
+$('pipBtn').onclick = e => { const off = pip.classList.toggle('off'); e.currentTarget.classList.toggle('on', !off); };
+$('handBtn').onclick = e => {
+  fingerOn = !fingerOn; e.currentTarget.classList.toggle('on', fingerOn);
+  hint(fingerOn ? '手指同步：開' : '手指同步：關（比較省電、比較順）', 2000);
+};
+$('viewBtn').onclick = () => frameView(true);
+let accIdx = 0;
+$('colorBtn').onclick = () => { accIdx = (accIdx + 1) % ACCENTS.length; setAccent(ACCENTS[accIdx]); };
+
+let shownBody = '', shownHands = -1;
+function updateStatus() {
+  if (status.body !== shownBody) {
+    shownBody = status.body;
+    const map = { full: ['ok', '全身同步中'], upper: ['warn', '上半身模式'], none: ['', '找不到人，請退後一點'] };
+    const [cls, txt] = map[shownBody];
+    $('bodyDot').className = 'dot ' + cls; $('bodyTxt').textContent = txt;
+  }
+  const hc = fingerOn ? status.hands : -1;
+  if (hc !== shownHands) {
+    shownHands = hc;
+    $('handDot').className = 'dot ' + (hc > 0 ? 'ok' : '');
+    $('handTxt').textContent = hc < 0 ? '手指：關' : hc > 0 ? `手指：抓到 ${hc} 隻手` : '手指：舉手靠近一點';
+  }
+}
+
+function enter() {
+  $('intro').classList.add('hide');
+  sizePip(); frameView(true);
+  hint(demo ? '示範模式：拖曳畫面轉視角，也可以試錄影' : '往後站，讓鏡頭看到全身；坐著只拍上半身也可以', 6000);
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+}
+$('start').onclick = async () => {
+  const msg = $('msg'), btn = $('start');
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return; }
+  btn.disabled = true; btn.textContent = '開啟相機…'; msg.textContent = '';
+  try {
+    const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const modelP = loadModels();
+    video.srcObject = await camP; await video.play();
+    pipAspect = (video.videoWidth || 4) / (video.videoHeight || 3);
+    btn.textContent = '載入 AI 模型（身體＋手指）…';
+    [pose, hands] = await modelP;
+    camOn = true; demo = false; $('pipTag').textContent = '你'; enter();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '再試一次';
+    msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
+  }
+};
+$('demo').onclick = () => { demo = true; camOn = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '示範'; enter(); };
+
+/* ================= loop ================= */
+let prevT = performance.now(), statusT = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const t = performance.now(), dt = Math.min(0.1, (t - prevT) / 1000); prevT = t;
+  const now = t / 1000;
+  let frame = null;
+  if (camOn) { try { frame = detect(now); } catch (e) { console.warn(e); } }
+  else if (demo) frame = demoFrame(now);
+  solve(frame, dt, now);
+  controls.update();
+  renderer.render(scene, camera);
+  if (!pip.classList.contains('off')) drawPip(frame);
+  if (recorder && recorder.state === 'recording') {
+    composite();
+    const sec = (t - recStart) / 1000;
+    $('recTime').textContent = `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    if (sec >= REC_MAX) stopRec();
+  }
+  if (t - statusT > 250) { statusT = t; updateStatus(); }
+}
+window.__avatar = { B, root, status, camera, controls };
+loop();
+</script>
+</body>
+</html>
