@@ -361,6 +361,10 @@ function aim(n, pw, d, k) {
 function settle(n, pw, target, k) { n.quaternion.slerp(target || QI, k); return pw.clone().multiply(n.quaternion); }
 const vis = (lm, i) => (lm[i].visibility ?? 1);
 
+const HEAD_GAIN = 1.8;
+const headBank = makeBank(3, 1.2, 0.8);
+const headCal = { sum: 0, n: 0, p0: 0 };
+const resetHeadCal = () => Object.assign(headCal, { sum: 0, n: 0, p0: 0 });
 let lastSeen = -1e9, legsOn = false, handsOn = { 1: false, [-1]: false };
 const status = { body: 'none', hands: 0 };
 
@@ -369,6 +373,7 @@ function solve(frame, dt, now) {
   const kIdle = 1 - Math.pow(0.05, dt);
   const P = frame && frame.pose ? toThree(frame.pose.world, poseBank, dt) : null;
   const lm = frame && frame.pose ? frame.pose.world : null;
+  if (P && now - lastSeen > 2) resetHeadCal(); // person (re)entered: relearn neutral head position
   if (P) lastSeen = now;
   const tracking = !!P;
 
@@ -387,15 +392,27 @@ function solve(frame, dt, now) {
     const full = Wh.clone().invert().multiply(chestQ);
     const half = QI.clone().slerp(full, 0.5);
     B.abd.quaternion.slerp(half, k); B.chest.quaternion.slerp(half, k);
-    // head
-    if (Math.min(vis(lm, 7), vis(lm, 8), vis(lm, 0)) > 0.4) {
-      const earMid = P[7].clone().add(P[8]).multiplyScalar(0.5);
-      const fwd = P[0].clone().sub(earMid);
-      const x = P[8].clone().sub(P[7]).normalize();
-      const y = V3().crossVectors(fwd, x).normalize();
-      const headQ = basisQ(x, y).multiply(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -0.28));
+    // head: angles read from the camera image (nose vs. ears), which reacts far more than the 3D ear points,
+    // then made relative to the chest and amplified
+    const N = frame.pose.norm;
+    if ((N[0].visibility ?? 1) > 0.4 && Math.max(N[7].visibility ?? 1, N[8].visibility ?? 1) > 0.2) {
+      const [nose, eL, eR] = [0, 7, 8].map((i, j) => ({ x: headBank[j * 3].f(N[i].x * pipAspect, dt), y: headBank[j * 3 + 1].f(N[i].y, dt) }));
+      const mx = (eL.x + eR.x) / 2, my = (eL.y + eR.y) / 2;
+      const ed = Math.hypot(eR.x - eL.x, eR.y - eL.y) + 1e-4;
+      const ux = (eR.x - eL.x) / ed, uy = (eR.y - eL.y) / ed;           // ear axis on the image
+      const ox = nose.x - mx, oy = nose.y - my;
+      const along = ox * ux + oy * uy, down = ox * uy - oy * ux;          // nose offset along / across the ear axis
+      const yaw = Math.atan(1.5 * along / ed);
+      const face = ed / Math.max(Math.cos(yaw), 0.35);                    // ear distance as if facing the camera
+      let pitch = Math.asin(clamp(down / face / 0.674, -1, 1)) - 0.149;
+      if (headCal.n < 36) { headCal.sum += pitch; headCal.n++; headCal.p0 = headCal.sum / headCal.n; } // learn your neutral nod
+      pitch -= headCal.p0;
+      const roll = Math.atan2(-uy, -ux);
+      const headQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
       const Wc = Wh.clone().multiply(B.abd.quaternion).multiply(B.chest.quaternion);
-      const hf = Wc.invert().multiply(headQ);
+      const e = new THREE.Euler().setFromQuaternion(Wc.invert().multiply(headQ), 'YXZ');
+      e.set(clamp(e.x * HEAD_GAIN, -1.0, 1.0), clamp(e.y * HEAD_GAIN, -1.5, 1.5), clamp(e.z * HEAD_GAIN, -0.8, 0.8), 'YXZ');
+      const hf = new THREE.Quaternion().setFromEuler(e);
       B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
       B.head.quaternion.slerp(QI.clone().slerp(hf, 0.65), k);
     }
@@ -737,7 +754,7 @@ $('handBtn').onclick = e => {
   fingerOn = !fingerOn; e.currentTarget.classList.toggle('on', fingerOn);
   hint(fingerOn ? '手指同步：開' : '手指同步：關（比較省電、比較順）', 2000);
 };
-$('viewBtn').onclick = () => frameView(true);
+$('viewBtn').onclick = () => { frameView(true); resetHeadCal(); if (camOn) hint('視角已重設；頭擺正看鏡頭 1 秒，重新校正頭部', 2500); };
 let accIdx = 0;
 $('colorBtn').onclick = () => { accIdx = (accIdx + 1) % ACCENTS.length; setAccent(ACCENTS[accIdx]); };
 
