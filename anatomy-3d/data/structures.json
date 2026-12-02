@@ -1,0 +1,1604 @@
+[
+ {
+  "en": "Humerus",
+  "zh": "肱骨",
+  "layer": "bone",
+  "region": "Arm"
+ },
+ {
+  "en": "Articular capsule of glenohumeral joint",
+  "zh": "盂肱關節囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Coracohumeral ligament",
+  "zh": "喙肱韌帶",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Glenoid labrum",
+  "zh": "盂唇",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Art cart of humerus distal end",
+  "zh": "肱骨遠端關節軟骨",
+  "layer": "bone",
+  "region": "Arm"
+ },
+ {
+  "en": "Art cart of humerus head",
+  "zh": "肱骨頭關節軟骨",
+  "layer": "bone",
+  "region": "Arm"
+ },
+ {
+  "en": "Bicipital aponeurosis",
+  "zh": "肱二頭肌腱膜",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Brachialis muscle",
+  "zh": "肱肌",
+  "layer": "deep",
+  "region": "Arm"
+ },
+ {
+  "en": "Common tendon of biceps brachii",
+  "zh": "肱二頭肌總腱",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Common tendon of triceps brachii",
+  "zh": "肱三頭肌總腱",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Coracobrachialis muscle",
+  "zh": "喙肱肌",
+  "layer": "deep",
+  "region": "Arm"
+ },
+ {
+  "en": "Lateral head of triceps brachii",
+  "zh": "肱三頭肌外側頭",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Long head of biceps brachii tendon sheath",
+  "zh": "肱二頭肌長頭腱鞘",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Long head of biceps brachii",
+  "zh": "肱二頭肌長頭",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Long head of triceps brachii",
+  "zh": "肱三頭肌長頭",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Medial head of triceps brachii",
+  "zh": "肱三頭肌內側頭",
+  "layer": "deep",
+  "region": "Arm"
+ },
+ {
+  "en": "Short head of biceps brachii",
+  "zh": "肱二頭肌短頭",
+  "layer": "sup",
+  "region": "Arm"
+ },
+ {
+  "en": "Coracobrachial bursa",
+  "zh": "喙肱肌滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Intratendinous olecranon bursa",
+  "zh": "鷹嘴腱內滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Subcutaneous olecranon bursa",
+  "zh": "鷹嘴皮下滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Subtendinous bursa of infraspinatus muscle",
+  "zh": "棘下肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Subtendinous bursa of latissimus dorsi",
+  "zh": "背闊肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Subtendinous bursa of subscapularis",
+  "zh": "肩胛下肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Subtendinous bursa of teres major",
+  "zh": "大圓肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Arm"
+ },
+ {
+  "en": "Lumbar vertebra (L1)",
+  "zh": "第1腰椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Lumbar vertebra (L2)",
+  "zh": "第2腰椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Lumbar vertebra (L3)",
+  "zh": "第3腰椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Lumbar vertebra (L4)",
+  "zh": "第4腰椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Lumbar vertebra (L5)",
+  "zh": "第5腰椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Sacrum",
+  "zh": "薦骨",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T1)",
+  "zh": "第1胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T2)",
+  "zh": "第2胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T3)",
+  "zh": "第3胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T4)",
+  "zh": "第4胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T5)",
+  "zh": "第5胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T6)",
+  "zh": "第6胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T7)",
+  "zh": "第7胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T8)",
+  "zh": "第8胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T9)",
+  "zh": "第9胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T10)",
+  "zh": "第10胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T11)",
+  "zh": "第11胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Thoracic vertebra (T12)",
+  "zh": "第12胸椎",
+  "layer": "trunk",
+  "region": "Back"
+ },
+ {
+  "en": "Radius",
+  "zh": "橈骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Ulna",
+  "zh": "尺骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Articular capsule of elbow joint",
+  "zh": "肘關節囊",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Dorsal radio-ulnar ligament",
+  "zh": "背側橈尺韌帶",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Interosseous membrane of forearm",
+  "zh": "前臂骨間膜",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Oblique cord or radio-ulnar syndesmosis",
+  "zh": "斜索",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Quadrate ligament",
+  "zh": "方形韌帶",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Art cart of radius distal end",
+  "zh": "橈骨遠端關節軟骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Art cart of radius head",
+  "zh": "橈骨頭關節軟骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Art cart of ulna (proximal end)",
+  "zh": "尺骨近端關節軟骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Art cart of ulna. (distal end)",
+  "zh": "尺骨遠端關節軟骨",
+  "layer": "bone",
+  "region": "Forearm"
+ },
+ {
+  "en": "Abductor pollicis longus",
+  "zh": "外展拇長肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Anconeus muscle",
+  "zh": "肘肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Brachioradialis muscle",
+  "zh": "肱橈肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Common tendon of extensor carpi ulnaris",
+  "zh": "尺側伸腕肌總腱",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Common tendon of flexor carpi ulnaris",
+  "zh": "尺側屈腕肌總腱",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor carpi radialis brevis",
+  "zh": "橈側伸腕短肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor carpi radialis longus",
+  "zh": "橈側伸腕長肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor digiti minimi",
+  "zh": "伸小指肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor digitorum",
+  "zh": "伸指肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor indicis",
+  "zh": "伸食指肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor pollicis brevis",
+  "zh": "伸拇短肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Extensor pollicis longus",
+  "zh": "伸拇長肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Flexor carpi radialis",
+  "zh": "橈側屈腕肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Flexor digitorum profundus",
+  "zh": "屈指深肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Flexor digitorum superficialis humero-ulnar head",
+  "zh": "屈指淺肌肱尺頭",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Flexor digitorum superficialis radial head",
+  "zh": "屈指淺肌橈骨頭",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Flexor pollicis longus",
+  "zh": "屈拇長肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Humeral head of extensor carpi ulnaris",
+  "zh": "尺側伸腕肌肱骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Humeral head of flexor carpi ulnaris",
+  "zh": "尺側屈腕肌肱骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Humeral head of pronator teres",
+  "zh": "旋前圓肌肱骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Palmaris longus muscle",
+  "zh": "掌長肌",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Pronator quadratus",
+  "zh": "旋前方肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Supinator",
+  "zh": "旋後肌",
+  "layer": "deep",
+  "region": "Forearm"
+ },
+ {
+  "en": "Ulnar head of extensor carpi ulnaris",
+  "zh": "尺側伸腕肌尺骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Ulnar head of flexor carpi ulnaris",
+  "zh": "尺側屈腕肌尺骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Ulnar head of pronator teres",
+  "zh": "旋前圓肌尺骨頭",
+  "layer": "sup",
+  "region": "Forearm"
+ },
+ {
+  "en": "Bicipitoradial bursa",
+  "zh": "二頭肌橈骨滑液囊",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Interosseous cubital bursa",
+  "zh": "肘骨間滑液囊",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "Subtendinous bursa of triceps brachii",
+  "zh": "肱三頭肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Forearm"
+ },
+ {
+  "en": "1st metacarpal bone",
+  "zh": "第一掌骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "2nd metacarpal bone",
+  "zh": "第二掌骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "3rd metacarpal bone",
+  "zh": "第三掌骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "4th metacarpal bone",
+  "zh": "第四掌骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "5th metacarpal bone",
+  "zh": "第五掌骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Capitate",
+  "zh": "頭狀骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Distal phalanx of 1st finger",
+  "zh": "拇指遠節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Distal phalanx of 2d finger",
+  "zh": "食指遠節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Distal phalanx of 3d finger",
+  "zh": "中指遠節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Distal phalanx of 4th finger",
+  "zh": "無名指遠節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Distal phalanx of 5th finger",
+  "zh": "小指遠節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Hamate",
+  "zh": "鉤狀骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lunate bone",
+  "zh": "月狀骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Middle phalanx of 2d finger",
+  "zh": "食指中節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Middle phalanx of 3rd finger",
+  "zh": "中指中節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Middle phalanx of 4th finger",
+  "zh": "無名指中節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Middle phalanx of 5th finger",
+  "zh": "小指中節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Pisiform",
+  "zh": "豌豆骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Proximal phalanx of 1st finger",
+  "zh": "拇指近節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Proximal phalanx of 2d finger",
+  "zh": "食指近節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Proximal phalanx of 3rd finger",
+  "zh": "中指近節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Proximal phalanx of 4th finger",
+  "zh": "無名指近節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Proximal phalanx of 5th finger",
+  "zh": "小指近節指骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Scaphoid",
+  "zh": "舟狀骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Sesamoid bones of hand",
+  "zh": "手部種子骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Trapezium",
+  "zh": "大多角骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Trapezoid",
+  "zh": "小多角骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Triquetrum",
+  "zh": "三角骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Articular capsule of radiocarpal joint",
+  "zh": "橈腕關節囊",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Articular capsules of distal interphalangeal joints",
+  "zh": "遠端指間關節囊",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Articular capsules of metacarpophalangeal joints",
+  "zh": "掌指關節囊",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Articular capsules of proximal interphalangeal joints",
+  "zh": "近端指間關節囊",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Capitohamate interosseus ligament",
+  "zh": "頭鉤骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Deep transverse metacarpal ligament",
+  "zh": "掌骨深橫韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Dorsal carpometacarpal ligaments",
+  "zh": "背側腕掌韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Dorsal metacarpal ligaments",
+  "zh": "背側掌骨韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Dorsal scaphotriquetral ligament",
+  "zh": "背側舟三角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Dorsal ulnocarpal ligament",
+  "zh": "背側尺腕韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor retinaculum of wrist",
+  "zh": "伸肌支持帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Fibrous sheath of digits of hand",
+  "zh": "手指纖維鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Fibrous sheath of digits of hand thumb",
+  "zh": "拇指纖維鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Flexor retinaculum",
+  "zh": "屈肌支持帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Intercarpal articulations",
+  "zh": "腕骨間關節",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Interosseous metacarpal ligaments",
+  "zh": "掌骨骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Intertendinous connections of extensor digitorum",
+  "zh": "伸指肌腱間連結",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lateral band of 2nd finger",
+  "zh": "食指外側束",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lateral band of 3rd finger",
+  "zh": "中指外側束",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lateral band of 4th finger",
+  "zh": "無名指外側束",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lateral band of 5th finger",
+  "zh": "小指外側束",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Lunotriquetral interosseous ligament",
+  "zh": "月三角骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar capitohamate ligament",
+  "zh": "掌側頭鉤韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar carpometacarpal ligaments",
+  "zh": "掌側腕掌韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar lunotriquetral ligament",
+  "zh": "掌側月三角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar metacarpal ligaments",
+  "zh": "掌側掌骨韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar radio-ulnar ligament",
+  "zh": "掌側橈尺韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar scaphotriquetral ligament",
+  "zh": "掌側舟三角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmar trapezoideocapitate ligament",
+  "zh": "掌側小多角頭狀韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Pisohamate ligament",
+  "zh": "豆鉤韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Pisotriquetral ligament",
+  "zh": "豆三角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Radiate carpal ligament",
+  "zh": "腕輻狀韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Radioscaphocapitate ligament",
+  "zh": "橈舟頭韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Scaphocapitate ligament",
+  "zh": "舟頭韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Scapholunate interosseus ligament",
+  "zh": "舟月骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Scaphotrapeziotrapezoidal ligament",
+  "zh": "舟大小多角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Thickened part of antebrachial fascia",
+  "zh": "腕掌側韌帶（前臂筋膜增厚部）",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Trapeziotrapezoidal interosseous ligament",
+  "zh": "大小多角骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Trapezoideocapitate interosseous ligament",
+  "zh": "小多角頭狀骨間韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Triangular fibro cartilage disc",
+  "zh": "三角纖維軟骨盤",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Triquetrocapitate ligament",
+  "zh": "三角頭狀韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Triquetrohamate ligament",
+  "zh": "三角鉤韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Ulnopisiform ligament",
+  "zh": "尺豆韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Ulnotriquetral ligament",
+  "zh": "尺三角韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of capitate bone",
+  "zh": "頭狀骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of hamate bone",
+  "zh": "鉤狀骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of lunate bone",
+  "zh": "月狀骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of pisiform bone",
+  "zh": "豌豆骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of scaphoid bone",
+  "zh": "舟狀骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of trapezium bone",
+  "zh": "大多角骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of trapezoid bone",
+  "zh": "小多角骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art cart of triquetrum bone",
+  "zh": "三角骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art carts of distal phalanges",
+  "zh": "遠節指骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art carts of metacarpal bones",
+  "zh": "掌骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art carts of middle phalanges",
+  "zh": "中節指骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Art carts of proximal phalanges",
+  "zh": "近節指骨關節軟骨",
+  "layer": "bone",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "1st dorsal interosseus of hand",
+  "zh": "第一背側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "1st lumbrical of hand",
+  "zh": "第一蚓狀肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "1st palmar interosseus of hand",
+  "zh": "第一掌側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "2nd dorsal interosseus of hand",
+  "zh": "第二背側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "2nd lumbrical of hand",
+  "zh": "第二蚓狀肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "2nd palmar interosseus of hand",
+  "zh": "第二掌側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "3rd dorsal interosseus of hand",
+  "zh": "第三背側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "3rd lumbrical of hand",
+  "zh": "第三蚓狀肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "3rd palmar interosseus of hand",
+  "zh": "第三掌側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "4th dorsal interosseus of hand",
+  "zh": "第四背側骨間肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "4th lumbrical of hand",
+  "zh": "第四蚓狀肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Abductor digiti minimi",
+  "zh": "外展小指肌",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Abductor pollicis brevis",
+  "zh": "外展拇短肌",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Adductor pollicis",
+  "zh": "內收拇肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Aponeurosis palmaris",
+  "zh": "掌腱膜",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Deep head of flexor pollicis brevis",
+  "zh": "屈拇短肌深頭",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor hood of 2nd finger",
+  "zh": "食指伸肌腱帽",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor hood of 3rd finger",
+  "zh": "中指伸肌腱帽",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor hood of 4th finger",
+  "zh": "無名指伸肌腱帽",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor hood of 5th finger",
+  "zh": "小指伸肌腱帽",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Flexor digiti minimi brevis of hand",
+  "zh": "屈小指短肌",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Opponens digiti minimi muscle of hand",
+  "zh": "小指對掌肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Opponens pollicis muscle",
+  "zh": "拇對掌肌",
+  "layer": "deep",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Palmaris brevis muscle",
+  "zh": "掌短肌",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Superficial head of flexor pollicis brevis",
+  "zh": "屈拇短肌淺頭",
+  "layer": "sup",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Superficial transverse metacarpal lig",
+  "zh": "掌骨淺橫韌帶",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Abductor pollicis longus tendon sheath",
+  "zh": "外展拇長肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Common flexor tendon sheath",
+  "zh": "屈肌總腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor carpi radialis brevis tendon sheath",
+  "zh": "橈側伸腕短肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor carpi radialis longus tendon sheath",
+  "zh": "橈側伸腕長肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor carpi ulnaris tendon sheath",
+  "zh": "尺側伸腕肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor digiti minimi tendon sheath",
+  "zh": "伸小指肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor digitorum - Extensor indicis tendon sheath",
+  "zh": "伸指肌與伸食指肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor pollicis brevis tendon sheath",
+  "zh": "伸拇短肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Extensor pollicis longus tendon sheath",
+  "zh": "伸拇長肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Flexor carpi radialis tendon sheath",
+  "zh": "橈側屈腕肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Flexor pollicis longus tendon sheath",
+  "zh": "屈拇長肌腱鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Synovial sheaths of fingers",
+  "zh": "手指滑液鞘",
+  "layer": "lig",
+  "region": "Hand and wrist"
+ },
+ {
+  "en": "Clavicle",
+  "zh": "鎖骨",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Scapula",
+  "zh": "肩胛骨",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Acromioclavicular capsule",
+  "zh": "肩鎖關節囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Acromioclavicular disc",
+  "zh": "肩鎖關節盤",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Coraco-acromial ligament",
+  "zh": "喙肩韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Coracoclavicular ligament",
+  "zh": "喙鎖韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Costoclavicular ligament",
+  "zh": "肋鎖韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Inferior transverse scapular ligament",
+  "zh": "肩胛下橫韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Interclavicular ligament",
+  "zh": "鎖骨間韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Sternoclavicular capsule",
+  "zh": "胸鎖關節囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Superior transverse scapular ligament",
+  "zh": "肩胛上橫韌帶",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Articular cartilage of acromioclavicular joint on clavicle",
+  "zh": "肩鎖關節軟骨（鎖骨側）",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Articular cartilage of acromioclavicular joint on scapula",
+  "zh": "肩鎖關節軟骨（肩胛側）",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Articular cartilage of glenohumeral joint on scapula",
+  "zh": "關節盂關節軟骨",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Articular cartilage of sternoclavicular joint on clavicle",
+  "zh": "胸鎖關節軟骨（鎖骨側）",
+  "layer": "bone",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Articular disc of steroclavicular joint",
+  "zh": "胸鎖關節盤",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Deltoid muscle",
+  "zh": "三角肌",
+  "layer": "sup",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Infraspinatus muscle",
+  "zh": "棘下肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Latissimus dorsi",
+  "zh": "背闊肌",
+  "layer": "sup",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Levator scapulae",
+  "zh": "提肩胛肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Pectoralis major",
+  "zh": "胸大肌",
+  "layer": "sup",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Pectoralis minor muscle",
+  "zh": "胸小肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Rhomboid major muscle",
+  "zh": "大菱形肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Rhomboid minor muscle",
+  "zh": "小菱形肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Serratus anterior muscle",
+  "zh": "前鋸肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Subclavius muscle",
+  "zh": "鎖骨下肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Subscapularis muscle",
+  "zh": "肩胛下肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Supraspinatus muscle",
+  "zh": "棘上肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Teres major muscle",
+  "zh": "大圓肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Teres minor muscle",
+  "zh": "小圓肌",
+  "layer": "deep",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Trapezius muscle",
+  "zh": "斜方肌",
+  "layer": "sup",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Infraserratus bursa",
+  "zh": "前鋸肌下滑液囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Subacromial-subdeltoid bursa",
+  "zh": "肩峰下－三角肌下滑液囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Subcutaneous acromial bursa",
+  "zh": "肩峰皮下滑液囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Subtendinous bursa of trapezius",
+  "zh": "斜方肌腱下滑液囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Supraserratus bursa",
+  "zh": "前鋸肌上滑液囊",
+  "layer": "lig",
+  "region": "Pectoral girdle"
+ },
+ {
+  "en": "Body of sternum",
+  "zh": "胸骨體",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Manubrium of sternum",
+  "zh": "胸骨柄",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (1st)",
+  "zh": "第一肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (2nd)",
+  "zh": "第二肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (3rd)",
+  "zh": "第三肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (4th)",
+  "zh": "第四肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (5th)",
+  "zh": "第五肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (6th)",
+  "zh": "第六肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (7th)",
+  "zh": "第七肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (8th)",
+  "zh": "第八肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (9th)",
+  "zh": "第九肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (10th)",
+  "zh": "第十肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (11th)",
+  "zh": "第十一肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Rib (12th)",
+  "zh": "第十二肋骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 1st.rib",
+  "zh": "第一肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 2nd.rib",
+  "zh": "第二肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 3rd.rib",
+  "zh": "第三肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 4th.rib",
+  "zh": "第四肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 5th.rib",
+  "zh": "第五肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 6th.rib",
+  "zh": "第六肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 7th.rib",
+  "zh": "第七肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 8th.rib",
+  "zh": "第八肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 9th.rib",
+  "zh": "第九肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 10th.rib",
+  "zh": "第十肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 11th.rib",
+  "zh": "第十一肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Costal cart of 12th.rib",
+  "zh": "第十二肋軟骨",
+  "layer": "trunk",
+  "region": "Thorax"
+ },
+ {
+  "en": "Xiphoid process",
+  "zh": "劍突",
+  "layer": "trunk",
+  "region": "Thorax"
+ }
+]

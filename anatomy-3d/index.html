@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>空中解剖台｜右上肢 3D 解剖</title>
+<meta name="description" content="用手勢操控的右上肢 3D 解剖模型：旋轉、縮放、分層拆解骨骼、韌帶、深層肌與淺層肌。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="空中解剖台｜手勢操控的 3D 上肢解剖">
+<meta property="og:description" content="打開鏡頭，用雙手把手臂一層一層拆開：淺層肌、深層肌、韌帶、骨骼。">
+<!-- 部署後可把 og:image 改成完整網址（例如 https://你的網域/anatomy-3d/media/og.jpg），Facebook／LINE 才抓得到 -->
+<meta property="og:image" content="./media/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cpath d='M12 6c-2 0-3 2-2 4l2 6-1 10h3l1-8 2 8h3l-2-10 2-6c1-2 0-4-2-4z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fafafa; --panel: #ffffff; --ink: #18181b; --sub: #71717a; --line: #e4e4e7;
+    --blue: #2563eb; --r: 8px;
+    --font: "Noto Sans TC", "Inter", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  body { overflow: hidden; -webkit-font-smoothing: antialiased; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; touch-action: none; }
+
+  .label { font-size: 13px; letter-spacing: .05em; color: var(--sub); font-family: "Inter", var(--font); }
+  header.title { position: fixed; top: 20px; left: 24px; pointer-events: none; }
+  header.title h1 { margin: 4px 0 2px; font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+  header.title p { margin: 0; font-size: 14px; color: var(--sub); }
+
+  aside.panel {
+    position: fixed; top: 20px; right: 20px; width: 292px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+    padding: 16px; max-height: calc(100% - 40px); overflow: auto;
+  }
+  .panel h2 { margin: 2px 0 12px; font-size: 15px; font-weight: 600; }
+  .layer { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px;
+           padding: 8px 0; border-top: 1px solid var(--line); }
+  .layer:first-of-type { border-top: 0; }
+  .layer input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .layer .name { font-size: 14px; line-height: 1.4; cursor: pointer; }
+  .layer .name small { display: block; color: var(--sub); font-size: 12px; font-family: "Inter", var(--font); }
+  .layer .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .btn { font: inherit; font-size: 13px; border-radius: 6px; padding: 4px 10px; cursor: pointer;
+         background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn:hover { border-color: #a1a1aa; }
+  .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  .row .btn { flex: 1; padding: 8px 10px; }
+  .views { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .views .btn { padding: 6px 0; }
+  .hr { height: 1px; background: var(--line); margin: 14px 0; }
+  .note { border-left: 2px solid var(--blue); padding: 2px 0 2px 10px; font-size: 13px; color: var(--sub); line-height: 1.7; }
+
+  #hint { position: fixed; left: 24px; bottom: 20px; font-size: 13px; color: var(--sub); }
+  .credit { margin: 0; font-size: 12px; color: var(--sub); line-height: 1.6; }
+  .credit a { color: var(--sub); }
+
+  .explode { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+             display: flex; align-items: center; gap: 10px; background: var(--panel);
+             border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; }
+  .explode[hidden] { display: none; }
+  .ex-title { display: flex; flex-direction: column; line-height: 1.2; margin-right: 4px; }
+  .ex-title .label { font-size: 11px; }
+  .ex-title b { font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .explode .btn { padding: 6px 12px; white-space: nowrap; }
+  .seg { display: flex; }
+  .seg .btn { border-radius: 0; }
+  .seg .btn:first-child { border-radius: 6px 0 0 6px; }
+  .seg .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .explode output { width: 40px; text-align: right; font-family: "Inter", var(--font); font-size: 13px;
+                    font-variant-numeric: tabular-nums; color: var(--sub); }
+  #exRange { -webkit-appearance: none; appearance: none; width: 220px; height: 24px; background: transparent; cursor: pointer; }
+  #exRange::-webkit-slider-runnable-track { height: 2px; border-radius: 2px;
+    background: linear-gradient(to right, var(--ink) var(--p, 0%), var(--line) var(--p, 0%)); }
+  #exRange::-moz-range-track { height: 2px; background: var(--line); }
+  #exRange::-moz-range-progress { height: 2px; background: var(--ink); }
+  #exRange::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -8px;
+    border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); }
+  #exRange::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); }
+  @media (max-width: 1180px) { #hint { display: none; } }
+
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; border-radius: 6px;
+         padding: 6px 10px; font-size: 14px; line-height: 1.4; transform: translate(14px, 14px); display: none; z-index: 5; }
+  #tip small { display: block; font-size: 12px; color: #d4d4d8; font-family: "Inter", var(--font); }
+
+  #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 10; transition: opacity .4s; }
+  #loader .box { width: 260px; text-align: center; }
+  #loader .bar { height: 2px; background: var(--line); margin-top: 14px; overflow: hidden; border-radius: 2px; }
+  #loader .bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s; }
+  #loader p { margin: 10px 0 0; font-size: 13px; color: var(--sub); font-family: "Inter", var(--font); }
+
+  #sheetToggle { display: none; }
+  body.clean header.title, body.clean aside.panel, body.clean .explode, body.clean #hint { display: none !important; }
+
+  header.title #gestureBtn { pointer-events: auto; margin-top: 12px; padding: 8px 14px; }
+  #gestureBtn[data-state="denied"], #gestureBtn[data-state="error"] { background: #fff; color: #dc2626; border-color: #fecaca; }
+
+  #pip { position: fixed; left: 24px; bottom: 52px; width: 240px; aspect-ratio: 4 / 3; border-radius: var(--r);
+         overflow: hidden; background: #18181b; border: 1px solid var(--line); }
+  #pip[hidden] { display: none; }
+  #pip video, #pip canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #pip video { transform: scaleX(-1); opacity: .85; }
+  #pip span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 8px; font-size: 11px; color: #fff;
+              background: linear-gradient(transparent, rgba(0,0,0,.55)); }
+  body.gestures-on #hint { display: none; }
+
+  #gstatus { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
+             border-radius: 999px; padding: 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 14px;
+             pointer-events: none; z-index: 6; }
+  #gstatus[hidden] { display: none; }
+  #gstatus b { font-weight: 600; }
+  #gstatus span { color: #d4d4d8; font-size: 13px; }
+  #gstatus .gbar { width: 64px; height: 3px; background: rgba(255,255,255,.25); border-radius: 2px; overflow: hidden; }
+  #gstatus .gbar[hidden] { display: none; }
+  #gstatus .gbar i { display: block; height: 100%; width: 0; background: #fff; }
+
+  ul.gestures { list-style: none; margin: 8px 0 0; padding: 0; }
+  ul.gestures li { padding: 6px 0; font-size: 13px; line-height: 1.5; border-top: 1px solid var(--line); }
+  ul.gestures li:first-child { border-top: 0; }
+  ul.gestures b { display: block; font-weight: 500; }
+  ul.gestures span { color: var(--sub); }
+
+  @media (max-width: 820px) {
+    header.title { top: 14px; left: 16px; }
+    header.title h1 { font-size: 18px; }
+    aside.panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; border-radius: 12px 12px 0 0;
+                  max-height: 58%; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); transition: transform .25s; }
+    aside.panel.closed { transform: translateY(calc(100% - 52px)); }
+    #sheetToggle { display: block; width: 100%; background: none; border: 0; padding: 0 0 8px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+    #sheetToggle::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
+    .panel h2 { display: none; }
+    #hint { display: none; }
+    header.title #gestureBtn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
+    #pip { left: auto; right: 12px; top: 14px; bottom: auto; width: 128px; }
+    #pip span { display: none; }
+    #gstatus { top: auto; bottom: calc(132px + env(safe-area-inset-bottom)); font-size: 13px; padding: 6px 12px; }
+    .explode { bottom: calc(64px + env(safe-area-inset-bottom)); left: 12px; right: 12px; transform: none; gap: 8px; padding: 8px 10px; }
+    .ex-title { display: none; }
+    #exRange { flex: 1; width: auto; min-width: 0; }
+    .explode [data-ex] { display: none; }
+    .explode output { display: none; }
+    .explode .btn { padding: 6px 10px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<header class="title">
+  <div class="label">ANATOMY · 3D</div>
+  <h1>空中解剖台</h1>
+  <p>右上肢｜分層檢視</p>
+  <button class="btn primary" id="gestureBtn" type="button" hidden>開啟手勢操控</button>
+</header>
+
+<div id="pip" hidden>
+  <video id="pipVideo" playsinline muted></video>
+  <canvas id="pipCanvas"></canvas>
+  <span>影像只在你的瀏覽器裡處理，不會上傳</span>
+</div>
+
+<div id="gstatus" hidden>
+  <b></b><span></span>
+  <div class="gbar" hidden><i></i></div>
+</div>
+
+<aside class="panel" id="panel">
+  <button id="sheetToggle" type="button"><span class="label">圖層與視角</span></button>
+  <div class="label">LAYERS</div>
+  <h2>圖層</h2>
+  <div id="layers"></div>
+  <div class="row">
+    <button class="btn" id="showAll" type="button">全部顯示</button>
+    <button class="btn primary" id="resetView" type="button">重設視角</button>
+  </div>
+  <div class="hr"></div>
+  <div class="label">VIEW</div>
+  <div class="views">
+    <button class="btn" data-view="front" type="button">前面</button>
+    <button class="btn" data-view="lateral" type="button">外側</button>
+    <button class="btn" data-view="back" type="button">後面</button>
+    <button class="btn" data-view="medial" type="button">內側</button>
+  </div>
+  <div class="hr"></div>
+  <div class="label">GESTURES</div>
+  <ul class="gestures">
+    <li><b>單手捏住拖曳</b><span>旋轉</span></li>
+    <li><b>雙手捏住，拉開／靠近</b><span>放大／縮小</span></li>
+    <li><b>雙手張開，左右拉開</b><span>分層拆解</span></li>
+    <li><b>比 1–4 根手指，維持 0.8 秒</b><span>只看淺層肌／深層肌／韌帶／骨骼，再比一次恢復</span></li>
+    <li><b>握拳 1 秒</b><span>視角回正並收合</span></li>
+  </ul>
+  <div class="hr"></div>
+  <p class="note" id="modeNote">滑鼠移到結構上可看中文名稱；用下方拉桿拆開各層：「並排」讓各層左右排開，「爆炸」讓各層在原位往外推開。按左上角「開啟手勢操控」即可用手操作。</p>
+  <div class="hr"></div>
+  <p class="credit">模型：<a href="https://anatomytool.org/open3dmodel" target="_blank" rel="noopener">Open3DModel</a>（Open3D project, RadboudUMC, LUMC 等），衍生自 BodyParts3D 與 Z-Anatomy，授權 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>。本頁已裁切、分層並產生皮膚外輪廓。<a href="./ATTRIBUTION.md" target="_blank">完整出處</a></p>
+</aside>
+
+<div id="hint">拖曳旋轉　·　滾輪縮放　·　右鍵拖曳平移</div>
+
+<div id="explode" class="explode" hidden>
+  <div class="ex-title"><span class="label">EXPLODE</span><b>分層拆解</b></div>
+  <div class="seg" role="group" aria-label="拆解方式">
+    <button class="btn on" type="button" data-mode="lineup">並排</button>
+    <button class="btn" type="button" data-mode="burst">爆炸</button>
+  </div>
+  <button class="btn" type="button" data-ex="0">收合</button>
+  <input type="range" id="exRange" min="0" max="100" value="0" aria-label="拆解程度">
+  <button class="btn" type="button" data-ex="1">拆開</button>
+  <output id="exVal">0%</output>
+</div>
+
+<div id="tip"></div>
+<div id="loader"><div class="box">
+  <div class="label">LOADING MODEL</div>
+  <div class="bar"><i id="bar"></i></div>
+  <p id="loadText">0%</p>
+</div></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

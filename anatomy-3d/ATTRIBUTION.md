@@ -1,0 +1,34 @@
+# 出處與授權
+
+## 3D 模型
+
+本頁的 `models/upper-limb.glb` 與 `models/upper-limb-lite.glb` 衍生自：
+
+- **Open3DModel — Upper limb**（Version: July 2025）
+  Open3D project, Jan Kooloos (RadboudUMC), Eungyeol Lee (LUMC) et al.
+  授權：Creative Commons Attribution-ShareAlike（CC BY-SA）
+  來源：https://anatomytool.org/open3dmodel ／ 線上檢視器 https://caskanatomy.info/open3dviewer/
+
+Open3DModel 本身以下列作品為基礎：
+
+- **Z-Anatomy — The libre 3D atlas of anatomy**，CC BY-SA 4.0，https://github.com/Z-Anatomy
+- **BodyParts3D**，© The Database Center for Life Science（DBCLS），https://dbarchive.biosciencedbc.jp/en/bodyparts3d/
+
+## 本頁所做的修改
+
+1. 只保留右上肢（肩帶、上臂、前臂、手與腕）的骨骼、關節軟骨、韌帶、關節囊、滑液囊、腱鞘與肌肉，以及作為參考的胸廓與脊柱骨骼；移除動脈、靜脈、神經、筋膜與標示用的覆蓋層。
+2. 依「骨骼與關節軟骨／韌帶、關節囊與滑液囊／深層肌／淺層肌／軀幹骨」重新分組，並為每個結構加上教育部解剖學名詞的中文名稱。
+3. 依上肢結構外形自動產生「皮膚外輪廓」網格（示意用，並非真實皮膚掃描）。
+4. 以 meshopt 壓縮；手機版另外簡化面數並將貼圖縮為 512 px。
+
+## 授權
+
+依 CC BY-SA「相同方式分享」條款，上述經修改的模型檔以 **CC BY-SA 4.0** 釋出：
+https://creativecommons.org/licenses/by-sa/4.0/
+
+網頁程式碼（`index.html`、`app.js`、`layers.js` 等）不屬於模型衍生物，另依本專案的授權。
+
+## 手勢辨識
+
+- **MediaPipe Tasks Vision — Hand Landmarker**（@mediapipe/tasks-vision 0.10.35 與 hand_landmarker 模型），© Google，Apache License 2.0。
+  於瀏覽器內執行，鏡頭影像不會上傳到任何伺服器。
