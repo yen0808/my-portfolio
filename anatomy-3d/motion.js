@@ -8,6 +8,8 @@ const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/po
 
 const ARM = { R: [12, 14, 16], L: [11, 13, 15] };   // 肩、肘、腕（MediaPipe 以本人的左右命名）
 const HIP = { R: 24, L: 23 };
+const OTHER_SHOULDER = { R: 11, L: 12 };
+const CLAVICLE_LEN = 0.15;   // 公尺，用來把肩膀位移換成角度
 const HAND_BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
@@ -22,6 +24,9 @@ export function createMotion({ rig, el, lite, onStart, onStop }) {
   let pose = null, hands = null, stream = null, running = false, raf = 0, lastTime = -1;
   let side = null;           // 目前追蹤的手臂 'R' | 'L'
   let simUntil = 0;
+  // 肩膀高度與前後位置的基準（手臂放鬆下垂時慢慢校正）
+  const shoulderBase = { h: null, d: null, ref: null };
+  const shoulderSm = { elev: 0, prot: 0 };
 
   async function load() {
     const { FilesetResolver, HandLandmarker, PoseLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
@@ -57,6 +62,8 @@ export function createMotion({ rig, el, lite, onStart, onStop }) {
   function stopStream() { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
   function stop() {
     running = false;
+    shoulderBase.h = shoulderBase.d = shoulderBase.ref = null;
+    rig.setShoulder(0, 0);
     cancelAnimationFrame(raf);
     stopStream();
     pip.hidden = true;
@@ -95,6 +102,7 @@ export function createMotion({ rig, el, lite, onStart, onStop }) {
       if (vis > 0.5) {
         side = best;
         const [S, E, W] = ARM[side].map((i) => toModel(pw[i], side));
+        measureShoulder(pl, pw, S, E);
         rig.setArm(S, E, W);
         armOK = true;
       }
@@ -124,6 +132,27 @@ export function createMotion({ rig, el, lite, onStart, onStop }) {
     else if (armOK) showStatus(`同步中：${who}`, '看不到手指，把手掌朝向鏡頭');
     else if (handIdx >= 0) showStatus('只偵測到手', '退後一點，讓手肘和肩膀入鏡');
     else showStatus('找不到手臂', '讓肩膀到指尖都入鏡');
+  }
+
+  // 聳肩／沉肩、前伸／後縮：肩膀相對髖部中點（看不到髖部就相對另一側肩膀）的高度與前後位置
+  function measureShoulder(pl, pw, S, E) {
+    const hipsVisible = Math.min(pl[23].visibility ?? 0, pl[24].visibility ?? 0) > 0.5;
+    const refKind = hipsVisible ? 'hip' : 'shoulder';
+    const ref = hipsVisible
+      ? toModel({ x: (pw[23].x + pw[24].x) / 2, y: (pw[23].y + pw[24].y) / 2, z: (pw[23].z + pw[24].z) / 2 }, side)
+      : toModel(pw[OTHER_SHOULDER[side]], side);
+    const h = S.y - ref.y, d = S.z - ref.z;
+    if (shoulderBase.ref !== refKind || shoulderBase.h === null) { shoulderBase.h = h; shoulderBase.d = d; shoulderBase.ref = refKind; }
+    // 手臂下垂（與垂直夾角 < 35°）時，基準慢慢跟上，避免長時間漂移
+    const armDown = new THREE.Vector3().subVectors(E, S).normalize().y < -0.82;
+    if (armDown) { shoulderBase.h += (h - shoulderBase.h) * 0.004; shoulderBase.d += (d - shoulderBase.d) * 0.004; }
+    const dead = (x, z) => (Math.abs(x) < z ? 0 : x - Math.sign(x) * z);
+    const elev = Math.asin(THREE.MathUtils.clamp(dead(h - shoulderBase.h, 0.008) / CLAVICLE_LEN, -0.5, 0.8));
+    // 深度估計比較不準：死區大一點、只取一半
+    const prot = 0.5 * Math.asin(THREE.MathUtils.clamp(dead(d - shoulderBase.d, 0.015) / CLAVICLE_LEN, -0.6, 0.6));
+    shoulderSm.elev += (elev - shoulderSm.elev) * 0.3;
+    shoulderSm.prot += (prot - shoulderSm.prot) * 0.3;
+    rig.setShoulder(shoulderSm.elev, shoulderSm.prot);
   }
 
   function draw(pl, hl, handIdx) {

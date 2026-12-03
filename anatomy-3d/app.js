@@ -7,6 +7,7 @@ import { LAYERS, buildLayerPanel } from './layers.js';
 import { createExploder } from './explode.js';
 import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
+import { createMuscles } from './muscles.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -54,6 +55,7 @@ let home = { target: new THREE.Vector3(), dist: 1 };
 let exploder = null;
 let rig = null;
 let motion = null;
+let muscles = null;
 
 // ── 載入 ──
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -87,6 +89,7 @@ function onLoaded(gltf) {
     o.frustumCulled = false;
   });
   rig = createRig(root);
+  muscles = createMuscles(layerObjects, rig);
   girdleBox = new THREE.Box3();
   for (const m of layerObjects.bone) if (/^(Scapula|Clavicle)$/.test(m.userData.en)) girdleBox.expandByObject(m);
 
@@ -276,6 +279,7 @@ renderer.setAnimationLoop(() => {
     if (tween.t >= 1) tween = null;
   }
   if (rig) rig.update();
+  if (muscles) muscles.update();
   autoFrame();
   if (exploder) {
     exploder.update();
@@ -340,4 +344,5 @@ window.__frame = (deg, t) => {
 window.__setView = (n) => setView(n, true);
 window.__layers = layerObjects;
 window.__rig = () => rig;
+window.__muscles = () => muscles;
 window.__explode = (t, m) => { if (!exploder) return; if (m) exploder.setMode(m); exploder.jump(t); };

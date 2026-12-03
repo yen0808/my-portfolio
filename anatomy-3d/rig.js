@@ -7,7 +7,7 @@ const deg = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
 const Z = new THREE.Vector3(0, 0, 1);
 
-export const BONE_NAMES = ['girdle', 'humerus', 'forearm', 'radius', 'hand',
+export const BONE_NAMES = ['clavicle', 'scapula', 'humerus', 'forearm', 'radius', 'hand',
   'thumb_mc', 'thumb_pp', 'thumb_dp',
   ...[2, 3, 4, 5].flatMap((k) => [`f${k}_pp`, `f${k}_mp`, `f${k}_dp`])];
 
@@ -42,17 +42,27 @@ export function createRig(sceneRoot) {
   const flexAxis = elbowAxis.clone();
   if (new THREE.Vector3().crossVectors(F0, flexDir0).dot(flexAxis) < 0) flexAxis.negate();
   const pronAxis = V(info.pronationAxis).normalize();
-  // 肩帶（以胸鎖關節為支點）：上提＝肩峰往上，前伸＝肩峰往前
-  const scToShoulder = P.shoulder.clone().sub(P.sc);
-  const elevAxis = new THREE.Vector3(0, 0, scToShoulder.clone().applyAxisAngle(Z, 0.1).y > scToShoulder.y ? 1 : -1);
+  // 鎖骨（以胸鎖關節為支點）：上提＝肩峰往上，前伸＝肩峰往前
+  const scToAc = P.ac.clone().sub(P.sc);
+  const elevAxis = new THREE.Vector3(0, 0, scToAc.clone().applyAxisAngle(Z, 0.1).y > scToAc.y ? 1 : -1);
   const Y = new THREE.Vector3(0, 1, 0);
-  const protAxis = new THREE.Vector3(0, scToShoulder.clone().applyAxisAngle(Y, 0.1).z > scToShoulder.z ? 1 : -1, 0);
+  const protAxis = new THREE.Vector3(0, scToAc.clone().applyAxisAngle(Y, 0.1).z > scToAc.z ? 1 : -1, 0);
   const DOWN = new THREE.Vector3(0, -1, 0);
+  // 肩胛骨（以肩鎖關節為支點）：上旋＝繞垂直肩胛平面的軸、下角往外；後傾＝繞肩胛平面內的水平軸、下角往前
+  const acToInf = P.scapInferior.clone().sub(P.ac);
+  const upAxis = V(info.scapNormal).normalize();
+  if (acToInf.clone().applyAxisAngle(upAxis, 0.1).x > acToInf.x) upAxis.negate();
+  const tiltAxis = new THREE.Vector3().crossVectors(Y, upAxis).normalize();
+  if (acToInf.clone().applyAxisAngle(tiltAxis, 0.1).z < acToInf.z) tiltAxis.negate();
+  // 實際量到的肩膀動作（聳肩／沉肩、前伸／後縮，弧度），由 motion.js 提供
+  const measured = { elev: 0, prot: 0 };
+  const girdle = { elevation: 0, upRot: 0, tilt: 0, clavElev: 0, prot: 0 };
   // 旋前的正負號：右手旋前時掌心（+z）轉向內側（+x）
   const pronSign = Z.clone().applyAxisAngle(pronAxis, 0.1).x > 0 ? 1 : -1;
 
   const handFrame0 = frame(P.mcp3.clone().sub(P.wrist), P.mcp2.clone().sub(P.mcp5));
-  const palmN0 = new THREE.Vector3().setFromMatrixColumn(handFrame0, 2);
+  // 掌心方向（解剖姿勢朝前）：右手的 fwd × side 會指向手背，所以要反過來
+  const palmN0 = new THREE.Vector3().setFromMatrixColumn(handFrame0, 2).negate();
 
   // 目標旋轉（區域）＋平滑
   const target = Object.fromEntries(BONE_NAMES.map((n) => [n, new THREE.Quaternion()]));
@@ -91,12 +101,24 @@ export function createRig(sceneRoot) {
     }
     lastTwist = twist;
     const qhWorld = new THREE.Quaternion().setFromAxisAngle(u, twist).multiply(qs);
-    // 肩肱節律：手臂抬超過 25° 後，肩帶跟著上提（最多 30°）；往前或往內收時肩帶前伸，往後時後縮
-    const elev = clamp((u.angleTo(DOWN) - deg(25)) * 0.28, 0, deg(30));
-    const prot = clamp((Math.max(0, u.z) * 0.8 + Math.max(0, u.x) * 0.8 - Math.max(0, -u.z) * 0.5) * deg(18), deg(-10), deg(20));
-    const qg = new THREE.Quaternion().setFromAxisAngle(protAxis, prot).multiply(new THREE.Quaternion().setFromAxisAngle(elevAxis, elev));
-    target.girdle.copy(qg);
-    target.humerus.copy(qg.clone().invert().multiply(qhWorld));
+    // 肩肱節律（Ludewig、McClure 等的 3D 量測）：
+    //  盂肱每抬 1° 肩胛約上旋 0.43° → 以手臂總抬高 E 計，肩胛上旋 ≈ 0.3 × E（起始 15° 內很少）
+    //  肩胛後傾隨抬高增加（最多約 25°）；鎖骨上提最多約 12°、抬高後段後縮
+    const elevE = u.angleTo(DOWN);
+    const up = clamp(0.3 * (elevE - deg(15)), 0, deg(50));
+    const tilt = clamp(0.17 * (elevE - deg(30)), 0, deg(25));
+    const cElevR = clamp(0.1 * (elevE - deg(30)), 0, deg(12));
+    const cRet = clamp(0.1 * (elevE - deg(40)), 0, deg(15));
+    const protR = (Math.max(0, u.z) * 0.8 + Math.max(0, u.x) * 0.8) * deg(15) - Math.max(0, -u.z) * deg(8);
+    // 加上實際聳肩、沉肩、前伸、後縮（量到的抬高若已包含節律就取較大者，避免重複計算）
+    const cElev = clamp(measured.elev >= 0 ? Math.max(cElevR, measured.elev) : cElevR + measured.elev, deg(-10), deg(35));
+    const prot = clamp(protR - cRet + measured.prot, deg(-20), deg(25));
+    const qc = new THREE.Quaternion().setFromAxisAngle(protAxis, prot).multiply(new THREE.Quaternion().setFromAxisAngle(elevAxis, cElev));
+    const qsc = new THREE.Quaternion().setFromAxisAngle(upAxis, up).multiply(new THREE.Quaternion().setFromAxisAngle(tiltAxis, tilt));
+    target.clavicle.copy(qc);
+    target.scapula.copy(qsc);
+    target.humerus.copy(qc.clone().multiply(qsc).invert().multiply(qhWorld));
+    Object.assign(girdle, { elevation: elevE, upRot: up, tilt, clavElev: cElev, prot, shrug: measured.elev, protMeasured: measured.prot });
     target.forearm.setFromAxisAngle(flexAxis, th);
     armSeen = performance.now();
   }
@@ -110,7 +132,7 @@ export function createRig(sceneRoot) {
     const qHandWorld = new THREE.Quaternion().setFromRotationMatrix(R);
 
     // 前臂目前的世界旋轉（用目標值）
-    const qForearm = target.girdle.clone().multiply(target.humerus).multiply(target.forearm);
+    const qForearm = target.clavicle.clone().multiply(target.scapula).multiply(target.humerus).multiply(target.forearm);
     const qRel = qForearm.clone().invert().multiply(qHandWorld);
     // 分解成：繞旋前軸的轉動（橈骨）＋其餘（手腕屈伸、偏移）
     const a = pronAxis;
@@ -159,9 +181,9 @@ export function createRig(sceneRoot) {
   // 每一格：骨頭平滑趨近目標；太久沒看到就慢慢回到靜止姿勢
   const REST = new THREE.Quaternion();
   function update(now = performance.now(), k = 0.35) {
-    const armLost = now - armSeen > 700, handLost = now - handSeen > 700;
+    const armLost = !api.freeze && now - armSeen > 700, handLost = !api.freeze && now - handSeen > 700;
     for (const n of BONE_NAMES) {
-      const arm = n === 'girdle' || n === 'humerus' || n === 'forearm';
+      const arm = n === 'clavicle' || n === 'scapula' || n === 'humerus' || n === 'forearm';
       const lost = arm ? armLost : handLost;
       const goal = lost ? REST : target[n];
       if (lost) target[n].slerp(REST, 0.05);
@@ -170,15 +192,19 @@ export function createRig(sceneRoot) {
   }
   function reset() {
     for (const n of BONE_NAMES) { target[n].identity(); bones[n].quaternion.identity(); }
-    lastTwist = 0; armSeen = handSeen = 0;
+    lastTwist = 0; armSeen = handSeen = 0; measured.elev = measured.prot = 0;
   }
   // 目前骨架上幾個點的世界座標（給並排拆解量寬度用）
   const probes = ['humerus', 'forearm', 'hand', 'f3_dp', 'thumb_dp', 'f5_dp'].map((n) => bones[n]);
   function jointPoints() { return probes.map((b) => b.getWorldPosition(new THREE.Vector3())); }
 
+  // 實際肩膀動作（弧度）：elev 正＝聳肩、負＝沉肩；prot 正＝前伸、負＝後縮
+  function setShoulder(elev, prot) { measured.elev = elev; measured.prot = prot; }
   const hingeAxis = (n) => new THREE.Vector3().crossVectors(seg[n], palmN0).normalize();
-  return { bones, setArm, setHand, update, reset, jointPoints, rest: P, segDirs: seg, armLength: P.shoulder.distanceTo(P.wrist),
-    axes: { flex: flexAxis, pron: pronAxis, pronSign, hinge: hingeAxis } };
+  const api = { freeze: false, bones, setArm, setHand, setShoulder, girdle, update, reset, jointPoints, rest: P, segDirs: seg, armLength: P.shoulder.distanceTo(P.wrist),
+    palmN0, handFrame0,
+    axes: { flex: flexAxis, pron: pronAxis, pronSign, hinge: hingeAxis, up: upAxis, tilt: tiltAxis, elev: elevAxis, prot: protAxis } };
+  return api;
 }
 
 // 以 fwd（手指方向）與 side（往拇指側）建正交框架：欄向量＝[fwd, side⊥, normal]
