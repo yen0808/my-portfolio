@@ -7,7 +7,7 @@ const deg = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
 const Z = new THREE.Vector3(0, 0, 1);
 
-export const BONE_NAMES = ['humerus', 'forearm', 'radius', 'hand',
+export const BONE_NAMES = ['girdle', 'humerus', 'forearm', 'radius', 'hand',
   'thumb_mc', 'thumb_pp', 'thumb_dp',
   ...[2, 3, 4, 5].flatMap((k) => [`f${k}_pp`, `f${k}_mp`, `f${k}_dp`])];
 
@@ -42,6 +42,12 @@ export function createRig(sceneRoot) {
   const flexAxis = elbowAxis.clone();
   if (new THREE.Vector3().crossVectors(F0, flexDir0).dot(flexAxis) < 0) flexAxis.negate();
   const pronAxis = V(info.pronationAxis).normalize();
+  // 肩帶（以胸鎖關節為支點）：上提＝肩峰往上，前伸＝肩峰往前
+  const scToShoulder = P.shoulder.clone().sub(P.sc);
+  const elevAxis = new THREE.Vector3(0, 0, scToShoulder.clone().applyAxisAngle(Z, 0.1).y > scToShoulder.y ? 1 : -1);
+  const Y = new THREE.Vector3(0, 1, 0);
+  const protAxis = new THREE.Vector3(0, scToShoulder.clone().applyAxisAngle(Y, 0.1).z > scToShoulder.z ? 1 : -1, 0);
+  const DOWN = new THREE.Vector3(0, -1, 0);
   // 旋前的正負號：右手旋前時掌心（+z）轉向內側（+x）
   const pronSign = Z.clone().applyAxisAngle(pronAxis, 0.1).x > 0 ? 1 : -1;
 
@@ -84,7 +90,13 @@ export function createRig(sceneRoot) {
       twist = lastTwist * 0.97;
     }
     lastTwist = twist;
-    target.humerus.copy(new THREE.Quaternion().setFromAxisAngle(u, twist).multiply(qs));
+    const qhWorld = new THREE.Quaternion().setFromAxisAngle(u, twist).multiply(qs);
+    // 肩肱節律：手臂抬超過 25° 後，肩帶跟著上提（最多 30°）；往前或往內收時肩帶前伸，往後時後縮
+    const elev = clamp((u.angleTo(DOWN) - deg(25)) * 0.28, 0, deg(30));
+    const prot = clamp((Math.max(0, u.z) * 0.8 + Math.max(0, u.x) * 0.8 - Math.max(0, -u.z) * 0.5) * deg(18), deg(-10), deg(20));
+    const qg = new THREE.Quaternion().setFromAxisAngle(protAxis, prot).multiply(new THREE.Quaternion().setFromAxisAngle(elevAxis, elev));
+    target.girdle.copy(qg);
+    target.humerus.copy(qg.clone().invert().multiply(qhWorld));
     target.forearm.setFromAxisAngle(flexAxis, th);
     armSeen = performance.now();
   }
@@ -98,7 +110,7 @@ export function createRig(sceneRoot) {
     const qHandWorld = new THREE.Quaternion().setFromRotationMatrix(R);
 
     // 前臂目前的世界旋轉（用目標值）
-    const qForearm = target.humerus.clone().multiply(target.forearm);
+    const qForearm = target.girdle.clone().multiply(target.humerus).multiply(target.forearm);
     const qRel = qForearm.clone().invert().multiply(qHandWorld);
     // 分解成：繞旋前軸的轉動（橈骨）＋其餘（手腕屈伸、偏移）
     const a = pronAxis;
@@ -149,7 +161,7 @@ export function createRig(sceneRoot) {
   function update(now = performance.now(), k = 0.35) {
     const armLost = now - armSeen > 700, handLost = now - handSeen > 700;
     for (const n of BONE_NAMES) {
-      const arm = n === 'humerus' || n === 'forearm';
+      const arm = n === 'girdle' || n === 'humerus' || n === 'forearm';
       const lost = arm ? armLost : handLost;
       const goal = lost ? REST : target[n];
       if (lost) target[n].slerp(REST, 0.05);
