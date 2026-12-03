@@ -1,11 +1,12 @@
-// 空中解剖台 — M1：載入模型、滑鼠／觸控操作、圖層開關、滑過顯示名稱
+// 空中解剖台：載入模型、滑鼠／觸控操作、圖層開關、分層拆解、鏡頭動作同步
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { LAYERS, buildLayerPanel } from './layers.js';
 import { createExploder } from './explode.js';
-import { createGestures } from './gestures.js';
+import { createRig } from './rig.js';
+import { createMotion } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -51,6 +52,8 @@ const layerObjects = Object.fromEntries(LAYERS.map((l) => [l.id, []]));
 let limbBox = new THREE.Box3();
 let home = { target: new THREE.Vector3(), dist: 1 };
 let exploder = null;
+let rig = null;
+let motion = null;
 
 // ── 載入 ──
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -75,6 +78,17 @@ function onLoaded(gltf) {
     styleMesh(o, layer);
   });
   scene.add(root);
+  root.updateMatrixWorld(true);
+  // 有骨架的網格：改成「分離綁定」，讓拆解時移動網格位置仍然有效
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    o.bindMode = THREE.DetachedBindMode;
+    o.bind(o.skeleton, o.matrixWorld);
+    o.frustumCulled = false;
+  });
+  rig = createRig(root);
+  girdleBox = new THREE.Box3();
+  for (const m of layerObjects.bone) if (/^(Scapula|Clavicle)$/.test(m.userData.en)) girdleBox.expandByObject(m);
 
   // 以上肢（不含軀幹與皮膚）決定鏡頭中心
   for (const id of ['bone', 'lig', 'deep', 'sup']) for (const m of layerObjects[id]) limbBox.expandByObject(m);
@@ -85,9 +99,9 @@ function onLoaded(gltf) {
   setView('front', true);
 
   const panel = buildLayerPanel($('layers'), layerObjects, onLayerChange);
-  exploder = createExploder(layerObjects, camera, controls, fitZoom);
+  exploder = createExploder(layerObjects, camera, controls, fitZoom, rig);
   setupExplodeUI();
-  setupGestures(panel);
+  setupMotion();
   $('loader').style.opacity = 0;
   setTimeout(() => $('loader').remove(), 450);
   window.__ready = true;
@@ -115,14 +129,36 @@ function fitZoom(halfWidth) {
   return Math.max(1, (halfWidth / Math.tan(halfHFov())) * 1.12 / home.dist);
 }
 // 同時考慮高度與寬度，直式手機也能完整放進畫面
-function fitDistance() {
-  if (!home.size) return;
+function fitFor(size) {
   // 可用高度＝畫面扣掉底部保留區
   const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const v = Math.atan(tv * (innerHeight - bottomInset()) / (innerHeight + bottomInset()));
   const h = halfHFov();
-  const w = Math.max(home.size.x, home.size.z) * 0.9;
-  home.dist = Math.max((home.size.y / 2) / Math.tan(v), (w / 2) / Math.tan(h)) * 1.15;
+  const w = Math.max(size.x, size.z) * 0.9;
+  return Math.max((size.y / 2) / Math.tan(v), (w / 2) / Math.tan(h)) * 1.15;
+}
+function fitDistance() {
+  if (!home.size) return;
+  home.dist = fitFor(home.size);
+}
+
+// 動作同步時：鏡頭跟著手臂伸到哪裡自動取景（你自己拖曳視角後暫停 4 秒）
+let userOrbitAt = -1e9;
+controls.addEventListener('start', () => { userOrbitAt = performance.now(); });
+let girdleBox = null;
+const _box = new THREE.Box3(), _c = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
+function autoFrame() {
+  if (!motion?.running || !rig || !girdleBox || tween) return;
+  if (exploder && exploder.current > 0.01) return;
+  if (performance.now() - userOrbitAt < 4000) return;
+  // 靜止時的整隻手臂＋目前伸到的位置：只往外擴，不會一下拉近一下拉遠
+  _box.setFromPoints(rig.jointPoints()).expandByScalar(0.07).union(girdleBox).union(limbBox);
+  _box.getCenter(_c); _box.getSize(_s);
+  const dist = Math.max(home.dist, fitFor(_s));
+  controls.target.lerp(_c, 0.06);
+  _d.copy(camera.position).sub(controls.target);
+  const cur = _d.length();
+  camera.position.copy(controls.target).add(_d.setLength(cur + (dist - cur) * 0.06));
 }
 
 function styleMesh(mesh, layer) {
@@ -188,6 +224,8 @@ const pickables = () => ['sup', 'deep', 'lig', 'bone', 'trunk']
   .flatMap((id) => layerObjects[id]).filter((m) => m.visible);
 function updateHover() {
   if (!pointer || !window.__ready) return;
+  // 動作同步時網格一直在變形，不做滑過偵測（成本高也不準）
+  if (motion?.running) { if (hovered) { setHighlight(hovered, false); hovered = null; } tip.style.display = 'none'; return; }
   ndc.set((pointer.x / innerWidth) * 2 - 1, -(pointer.y / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(pickables(), false)[0];
@@ -218,7 +256,7 @@ function setHighlight(mesh, on) {
 $('sheetToggle').addEventListener('click', () => $('panel').classList.toggle('closed'));
 if (coarse) {
   $('panel').classList.add('closed');
-  $('modeNote').textContent = '單指旋轉、雙指縮放與平移；用下方拉桿拆開各層，可切換並排或爆炸。也可以開啟鏡頭用手勢操作。';
+  $('modeNote').textContent = '單指旋轉、雙指縮放與平移；用下方拉桿拆開各層，可切換並排或爆炸。也可以開啟動作同步，讓模型跟著你的手臂動。';
 }
 
 // ── 主迴圈 ──
@@ -237,8 +275,12 @@ renderer.setAnimationLoop(() => {
     controls.target.lerpVectors(tween.fromT, tween.toT, k);
     if (tween.t >= 1) tween = null;
   }
+  if (rig) rig.update();
+  autoFrame();
   if (exploder) {
     exploder.update();
+    // 手臂在動時，並排的間距要跟著重算
+    if (motion?.running && exploder.current > 0) exploder.refresh(true);
     syncExplodeUI();
   }
   controls.update();
@@ -268,37 +310,16 @@ function syncExplodeUI() {
   $('exRange').style.setProperty('--p', Math.round(exploder.value * 100) + '%');
 }
 
-// ── 手勢操控 ──
-const sph = new THREE.Spherical();
-const off3 = new THREE.Vector3();
-function rotateCamera(dTheta, dPhi) {
-  off3.copy(camera.position).sub(controls.target);
-  sph.setFromVector3(off3);
-  sph.theta -= dTheta;
-  sph.phi = THREE.MathUtils.clamp(sph.phi - dPhi, 0.15, Math.PI - 0.15);
-  off3.setFromSpherical(sph);
-  camera.position.copy(controls.target).add(off3);
-}
-function zoomCamera(factor) {
-  off3.copy(camera.position).sub(controls.target);
-  const d = THREE.MathUtils.clamp(off3.length() * factor, controls.minDistance, controls.maxDistance);
-  camera.position.copy(controls.target).add(off3.setLength(d));
-}
-const SOLO_ORDER = ['sup', 'deep', 'lig', 'bone'];
-function setupGestures(panel) {
-  if (!navigator.mediaDevices?.getUserMedia) { $('gestureBtn').hidden = true; return; }
-  window.__gestures = createGestures({
-    soloNames: SOLO_ORDER.map((id) => LAYERS.find((l) => l.id === id).zh),
-    el: { button: $('gestureBtn'), pip: $('pip'), video: $('pipVideo'), canvas: $('pipCanvas'), status: $('gstatus') },
-    handlers: {
-      rotate: (dx, dy) => { tween = null; rotateCamera(dx * 4, dy * 3); },
-      zoom: (f) => { tween = null; zoomCamera(f); },
-      explode: (k) => exploder.set(k),
-      reset: () => { exploder.set(0); setView('front'); },
-      solo: (n) => panel.toggleSolo(SOLO_ORDER[n - 1]),
-    },
+// ── 動作同步 ──
+function setupMotion() {
+  if (!rig || !navigator.mediaDevices?.getUserMedia) { $('motionBtn').hidden = true; return; }
+  motion = createMotion({
+    rig, lite: coarse,
+    el: { button: $('motionBtn'), pip: $('pip'), video: $('pipVideo'), canvas: $('pipCanvas'), status: $('gstatus') },
+    onStart: () => setView('front'),
   });
-  $('gestureBtn').hidden = false;
+  window.__motion = motion;
+  $('motionBtn').hidden = false;
 }
 
 // 錄影用：指定水平角度（相對正面，度）與拆解程度，畫出一格
@@ -318,4 +339,5 @@ window.__frame = (deg, t) => {
 // 開發用：在網址加 ?capture 可從主控台呼叫
 window.__setView = (n) => setView(n, true);
 window.__layers = layerObjects;
+window.__rig = () => rig;
 window.__explode = (t, m) => { if (!exploder) return; if (m) exploder.setMode(m); exploder.jump(t); };

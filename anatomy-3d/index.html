@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>空中解剖台｜右上肢 3D 解剖</title>
-<meta name="description" content="用手勢操控的右上肢 3D 解剖模型：旋轉、縮放、分層拆解骨骼、韌帶、深層肌與淺層肌。">
+<meta name="description" content="會跟著你的手臂動的右上肢 3D 解剖模型：肩、肘、前臂、手腕、手指同步，還能分層拆解骨骼、韌帶、深層肌與淺層肌。">
 <meta property="og:type" content="website">
-<meta property="og:title" content="空中解剖台｜手勢操控的 3D 上肢解剖">
-<meta property="og:description" content="打開鏡頭，用雙手把手臂一層一層拆開：淺層肌、深層肌、韌帶、骨骼。">
+<meta property="og:title" content="空中解剖台｜跟著你動的 3D 上肢解剖">
+<meta property="og:description" content="打開鏡頭動動你的手，解剖手臂跟著一起動，還能一層層拆開看肌肉怎麼動。">
 <!-- 部署後可把 og:image 改成完整網址（例如 https://你的網域/anatomy-3d/media/og.jpg），Facebook／LINE 才抓得到 -->
 <meta property="og:image" content="./media/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -98,8 +98,8 @@
   #sheetToggle { display: none; }
   body.clean header.title, body.clean aside.panel, body.clean .explode, body.clean #hint { display: none !important; }
 
-  header.title #gestureBtn { pointer-events: auto; margin-top: 12px; padding: 8px 14px; }
-  #gestureBtn[data-state="denied"], #gestureBtn[data-state="error"] { background: #fff; color: #dc2626; border-color: #fecaca; }
+  header.title #motionBtn { pointer-events: auto; margin-top: 12px; padding: 8px 14px; }
+  #motionBtn[data-state="denied"], #motionBtn[data-state="error"] { background: #fff; color: #dc2626; border-color: #fecaca; }
 
   #pip { position: fixed; left: 24px; bottom: 52px; width: 240px; aspect-ratio: 4 / 3; border-radius: var(--r);
          overflow: hidden; background: #18181b; border: 1px solid var(--line); }
@@ -108,7 +108,7 @@
   #pip video { transform: scaleX(-1); opacity: .85; }
   #pip span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 8px; font-size: 11px; color: #fff;
               background: linear-gradient(transparent, rgba(0,0,0,.55)); }
-  body.gestures-on #hint { display: none; }
+  body.motion-on #hint { display: none; }
 
   #gstatus { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
              border-radius: 999px; padding: 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 14px;
@@ -136,7 +136,7 @@
     #sheetToggle::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
     .panel h2 { display: none; }
     #hint { display: none; }
-    header.title #gestureBtn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
+    header.title #motionBtn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
     #pip { left: auto; right: 12px; top: 14px; bottom: auto; width: 128px; }
     #pip span { display: none; }
     #gstatus { top: auto; bottom: calc(132px + env(safe-area-inset-bottom)); font-size: 13px; padding: 6px 12px; }
@@ -162,7 +162,7 @@
   <div class="label">ANATOMY · 3D</div>
   <h1>空中解剖台</h1>
   <p>右上肢｜分層檢視</p>
-  <button class="btn primary" id="gestureBtn" type="button" hidden>開啟手勢操控</button>
+  <button class="btn primary" id="motionBtn" type="button" hidden>開啟動作同步</button>
 </header>
 
 <div id="pip" hidden>
@@ -194,16 +194,16 @@
     <button class="btn" data-view="medial" type="button">內側</button>
   </div>
   <div class="hr"></div>
-  <div class="label">GESTURES</div>
+  <div class="label">MOTION SYNC</div>
   <ul class="gestures">
-    <li><b>單手捏住拖曳</b><span>旋轉</span></li>
-    <li><b>雙手捏住，拉開／靠近</b><span>放大／縮小</span></li>
-    <li><b>雙手張開，左右拉開</b><span>分層拆解</span></li>
-    <li><b>比 1–4 根手指，維持 0.8 秒</b><span>只看淺層肌／深層肌／韌帶／骨骼，再比一次恢復</span></li>
-    <li><b>握拳 1 秒</b><span>視角回正並收合</span></li>
+    <li><b>開啟動作同步</b><span>按左上角按鈕，允許使用鏡頭</span></li>
+    <li><b>站或坐在鏡頭前 1–1.5 公尺</b><span>讓肩膀到指尖都入鏡，手掌朝向鏡頭時手指最準</span></li>
+    <li><b>動你的手臂</b><span>抬手、彎手肘、轉前臂、彎手腕、握拳張開，模型會跟著做</span></li>
+    <li><b>左右手都可以</b><span>用左手時會左右翻過來，套到右手模型上</span></li>
+    <li><b>可以一邊同步一邊拆解</b><span>拉下方拉桿，四層會一起跟著你動</span></li>
   </ul>
   <div class="hr"></div>
-  <p class="note" id="modeNote">滑鼠移到結構上可看中文名稱；用下方拉桿拆開各層：「並排」讓各層左右排開，「爆炸」讓各層在原位往外推開。按左上角「開啟手勢操控」即可用手操作。</p>
+  <p class="note" id="modeNote">滑鼠移到結構上可看中文名稱；用下方拉桿拆開各層：「並排」讓各層左右排開，「爆炸」讓各層在原位往外推開。開啟動作同步後，模型會跟著你的手臂動。</p>
   <div class="hr"></div>
   <p class="credit">模型：<a href="https://anatomytool.org/open3dmodel" target="_blank" rel="noopener">Open3DModel</a>（Open3D project, RadboudUMC, LUMC 等），衍生自 BodyParts3D 與 Z-Anatomy，授權 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>。本頁已裁切、分層並產生皮膚外輪廓。<a href="./ATTRIBUTION.md" target="_blank">完整出處</a></p>
 </aside>

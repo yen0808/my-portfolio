@@ -17,7 +17,7 @@ const AXIS_LANDMARKS = [
 const m3 = new THREE.Matrix3();
 const tmp = new THREE.Vector3();
 
-export function createExploder(layerObjects, camera, controls, fitZoom) {
+export function createExploder(layerObjects, camera, controls, fitZoom, rig = null) {
   const all = Object.values(layerObjects).flat();
   const byName = new Map(all.map((m) => [m.userData.en, m]));
   const center = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
@@ -70,11 +70,17 @@ export function createExploder(layerObjects, camera, controls, fitZoom) {
   let current = 0, target = 0;
   let lastRight = new THREE.Vector3();
   let zoomFactor = 1;
+  const spanMemo = {};
+  let smoothing = false;
 
   function lineupOffsets(right) {
     // 只排有顯示的圖層：依目前視角量每層寬度，一層接一層排開，整排置中在旋轉中心
     const vis = LINEUP_ORDER.filter((id) => (layerObjects[id] || []).some((m) => m.visible));
     const o = controls.target;
+    // 手臂在動時：也把骨架目前的位置算進寬度（肌肉厚度另外加 5 公分）
+    const live = rig ? rig.jointPoints().map((p) => tmp.copy(p).sub(o).dot(right)) : [];
+    const liveLo = live.length ? Math.min(...live) - 0.05 : Infinity;
+    const liveHi = live.length ? Math.max(...live) + 0.05 : -Infinity;
     const span = (id) => {
       let lo = Infinity, hi = -Infinity;
       for (const c of layerCorners[id]) {
@@ -83,7 +89,13 @@ export function createExploder(layerObjects, camera, controls, fitZoom) {
       }
       // 外框角點會高估寬度，收一點
       const pad = (hi - lo) * 0.12;
-      return [lo + pad, hi - pad];
+      lo += pad; hi -= pad;
+      if (id !== 'trunk') { lo = Math.min(lo, liveLo); hi = Math.max(hi, liveHi); }
+      // 平滑，避免鏡頭追蹤的抖動讓整排跳動
+      const prev = spanMemo[id];
+      if (prev && smoothing) { lo = prev[0] + (lo - prev[0]) * 0.15; hi = prev[1] + (hi - prev[1]) * 0.15; }
+      spanMemo[id] = [lo, hi];
+      return [lo, hi];
     };
     const off = {};
     let cursor = 0;
@@ -144,7 +156,7 @@ export function createExploder(layerObjects, camera, controls, fitZoom) {
     get zoom() { return zoomFactor; },
     get value() { return target; },
     get current() { return current; },
-    refresh() { apply(current); },
+    refresh(smooth = false) { smoothing = smooth; apply(current); smoothing = false; },
     update() {
       const moving = Math.abs(target - current) >= 0.0005;
       if (moving) current += (target - current) * 0.14;

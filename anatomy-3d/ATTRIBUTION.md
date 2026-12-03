@@ -19,7 +19,8 @@ Open3DModel 本身以下列作品為基礎：
 1. 只保留右上肢（肩帶、上臂、前臂、手與腕）的骨骼、關節軟骨、韌帶、關節囊、滑液囊、腱鞘與肌肉，以及作為參考的胸廓與脊柱骨骼；移除動脈、靜脈、神經、筋膜與標示用的覆蓋層。
 2. 依「骨骼與關節軟骨／韌帶、關節囊與滑液囊／深層肌／淺層肌／軀幹骨」重新分組，並為每個結構加上教育部解剖學名詞的中文名稱。
 3. 依上肢結構外形自動產生「皮膚外輪廓」網格（示意用，並非真實皮膚掃描）。
-4. 以 meshopt 壓縮；手機版另外簡化面數並將貼圖縮為 512 px。
+4. 加上 20 根骨頭的骨架（肩、肘、前臂旋轉、腕、五指），並為每個頂點計算權重，讓肌肉在關節處平滑彎曲。
+5. 以 meshopt 壓縮；手機版另外簡化面數並將貼圖縮為 512 px。
 
 ## 授權
 
@@ -28,7 +29,7 @@ https://creativecommons.org/licenses/by-sa/4.0/
 
 網頁程式碼（`index.html`、`app.js`、`layers.js` 等）不屬於模型衍生物，另依本專案的授權。
 
-## 手勢辨識
+## 動作追蹤
 
-- **MediaPipe Tasks Vision — Hand Landmarker**（@mediapipe/tasks-vision 0.10.35 與 hand_landmarker 模型），© Google，Apache License 2.0。
+- **MediaPipe Tasks Vision — Pose Landmarker 與 Hand Landmarker**（@mediapipe/tasks-vision 0.10.35 與對應模型），© Google，Apache License 2.0。
   於瀏覽器內執行，鏡頭影像不會上傳到任何伺服器。
