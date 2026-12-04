@@ -171,7 +171,7 @@ tr.cur td{color:var(--acc)}
   </div>
 
   <div class="grid2">
-    <div class="row"><label>距離（相對於校正範圍）</label>
+    <div class="row" style="display:none"><label>距離（相對於校正範圍）</label>
       <div class="seg" data-key="reach">
         <button data-v="in">範圍內<small>輕鬆</small></button>
         <button data-v="edge">邊緣<small>伸到底</small></button>
@@ -744,6 +744,8 @@ function drawCalib(){
   if (cal.all_h) drawPoly(cal.all_h, 'rgba(255,209,102,.9)', 'rgba(255,209,102,.12)', true);
 }
 function finishCalib(){
+  const inScreen = q => ({x: clamp(q.x, 0, W), y: clamp(q.y, 0, H)});
+  cal.left = cal.left.map(inScreen); cal.right = cal.right.map(inScreen);
   const all = cal.left.concat(cal.right);
   const h = all.length >= 3 ? hull(all) : [];
   if (all.length < 25 || area(h) < W * H * 0.015){ cal.remain = CAL_SEC; hint('範圍太小，請再畫大一點的圈', 2.2); soft(); return; }
@@ -818,39 +820,31 @@ function requiredHand(){
   return null;
 }
 // 依校正範圍找一個目標位置。opts: avoid[], band, up, free(不套區域/忽略側), negWide
+// 目標位置：在整個畫面（扣掉上方資訊列與邊緣）平均隨機
 function sampleTarget(handReq, r, opts = {}){
-  const allPx = toPx(calib ? calib.all : defaultHull());
   const negOn = S.neglect !== 'off' && !opts.free;
-  const useHand = handReq && calib && calib[handReq] && S.zone !== 'cross' && !negOn;
-  const poly = useHand ? toPx(calib[handReq]) : allPx;
-  const c = centroid(poly), midX = game.midX * W;
-  let xmin = Infinity, xmax = -Infinity;
-  for (const p of allPx){ xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); }
-  let band = opts.band || REACH_BAND[S.reach] || REACH_BAND.in;
-  if (negOn) band = [.25, Math.max(1.05, band[1])];
+  const midX = game.midX * W;
   const top = 80 * DPR + r + (M[S.mode].banner ? 56 * DPR : 0) + (opts.topExtra || 0), m = r + 8 * DPR;
+  const x0 = m, x1 = W - m, y0 = top, y1 = Math.max(top + 1, H - m);
   const avoid = (opts.avoid || []).concat(game.targets.filter(t => !t.dead).map(t => ({x: t.x * W, y: t.y * H})));
+  const gap = r * 2.3;
   let best = null, bestPen = Infinity;
-  for (let i = 0; i < 140; i++){
-    const a = Math.random() * Math.PI * 2, d = {x: Math.cos(a), y: Math.sin(a)};
-    const R = rayDist(c, d, poly) || Math.min(W, H) * .3;
-    const f = (band[0] + Math.random() * (band[1] - band[0])) * (opts.band ? 1 : game.reachAdj);
-    const raw = {x: c.x + d.x * R * f, y: c.y + d.y * R * f};
-    const p = {x: clamp(raw.x, m, W - m), y: clamp(raw.y, top, H - m)};
-    let pen = (Math.abs(raw.x - p.x) + Math.abs(raw.y - p.y)) / r;
+  for (let i = 0; i < 200; i++){
+    const p = {x: x0 + Math.random() * (x1 - x0), y: y0 + Math.random() * (y1 - y0)};
+    let pen = 0;
     if (negOn){
-      const ratio = S.neglect === 'left' ? (midX - p.x) / Math.max(1, midX - xmin) : (p.x - midX) / Math.max(1, xmax - midX);
+      const ratio = S.neglect === 'left' ? (midX - p.x) / Math.max(1, midX - x0) : (p.x - midX) / Math.max(1, x1 - midX);
       const lo = game.neg - (opts.negWide ? .45 : .22), hi = game.neg + .12;
       pen += Math.max(0, lo - ratio, ratio - hi) * 6;
     } else if (!opts.free){
       if (S.zone === 'left') pen += Math.max(0, p.x - (midX - W * .04)) / r;
       else if (S.zone === 'right') pen += Math.max(0, (midX + W * .04) - p.x) / r;
-      else if (S.zone === 'high') pen += Math.max(0, d.y + .35) * 3;
+      else if (S.zone === 'high') pen += Math.max(0, p.y - (y0 + (y1 - y0) * .4)) / r;
       else if (S.zone === 'cross' && handReq) pen += (handReq === 'right' ? Math.max(0, p.x - (midX - W * .04)) : Math.max(0, (midX + W * .04) - p.x)) / r;
     }
-    if (opts.up) pen += Math.max(0, d.y + .2) * 3;
+    if (opts.up) pen += Math.max(0, p.y - (y0 + (y1 - y0) * .5)) / r;
     if (opts.side && !negOn && S.zone === 'all') pen += (opts.side === 'L' ? Math.max(0, p.x - midX) : Math.max(0, midX - p.x)) / r;
-    for (const q of avoid){ const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < r * 2.3) pen += (r * 2.3 - dd) / r * 2; }
+    for (const q of avoid){ const dd = Math.hypot(q.x - p.x, q.y - p.y); if (dd < gap) pen += (gap - dd) / r * 2; }
     if (pen < bestPen){ best = p; bestPen = pen; }
     if (pen === 0) break;
   }
@@ -995,6 +989,7 @@ function spawnSingle(kind){
   const p = sampleTarget(hand, r, {avoid: game.lastPos ? [game.lastPos] : []});
   game.lastPos = p;
   game.targets.push(mkTarget(p, {hand, kind, life: kind === 'bubble' ? game.life : 15, emoji: pick(FRUITS), hue: Math.floor(Math.random() * 360)}));
+  if (kind === 'fruit'){ tone(1046, .12, 'sine', .22); tone(1568, .18, 'sine', .16, .07); }
 }
 M.fruit = {
   update(dt){
@@ -1572,7 +1567,8 @@ function drawPoly(poly, stroke, fill, dashed){
 }
 function roundRect(x, y, w, h, r){ ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function easeBack(x){ const c = 1.7; x = Math.min(1, x); return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
-function popIn(t){ const age = game.t - t.born; return {x: t.x * W, y: t.y * H, rr: radius() * (t.rs || 1) * Math.max(.01, easeBack(Math.max(0, age) * 3))}; }
+function easeElastic(x){ if (x >= 1) return 1; return 1 - Math.pow(2, -9 * x) * Math.cos(x * Math.PI * 3.2); }
+function popIn(t){ const age = Math.max(0, game.t - t.born); const e = t.kind === 'fruit' ? easeElastic(age * 1.6) : easeBack(age * 3); return {x: t.x * W, y: t.y * H, rr: radius() * (t.rs || 1) * Math.max(.01, e)}; }
 // 外圈：指定手的顏色＋停留進度＋手別標籤
 function decor(t, x, y, rr){
   ctx.lineWidth = 6 * DPR; ctx.strokeStyle = t.hand ? HAND_COLOR[t.hand] : 'rgba(255,255,255,.9)';
@@ -1596,9 +1592,15 @@ function drawSingles(){
       g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(.35, `hsla(${t.hue},90%,75%,.35)`); g.addColorStop(1, `hsla(${t.hue},90%,60%,.55)`);
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
-      ctx.font = `${rr * 1.25}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.emoji, x, y + rr * .06);
+      rr *= 1.18;
+      const pulse = .5 + .5 * Math.sin(age * 4.5);
+      const g = ctx.createRadialGradient(x, y, rr * .9, x, y, rr * (1.55 + .2 * pulse));
+      g.addColorStop(0, `rgba(255,214,90,${.55 + .35 * pulse})`); g.addColorStop(1, 'rgba(255,214,90,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr * (1.55 + .2 * pulse), 0, 7); ctx.fill();
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18 * DPR; ctx.shadowOffsetY = 4 * DPR;
+      ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill(); ctx.restore();
+      ctx.font = `${rr * 1.35}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.fillText(t.emoji, x, y + rr * .07);
     }
     decor(t, x, y, rr);
     ctx.globalAlpha = 1;
@@ -1622,7 +1624,7 @@ function updatePlay(dt, now){
   compUpdate(dt, now);
   M[S.mode].update(dt);
   game.targets = game.targets.filter(t => !t.dead);
-  if (M[S.mode].banner) setBanner(M[S.mode].banner());
+  setBanner(M[S.mode].banner ? M[S.mode].banner() : '');
   if (now - lastSeen > 3000 && hintT <= 0) hint('請把手舉到鏡頭前 🙌', 2);
   if (game.t >= game.dur) finish();
   updHud();
@@ -1712,7 +1714,7 @@ const THEMES = {
 function renderReport(s, fresh){
   curSess = s;
   const e = elder();
-  const extra = [s.neglect && s.neglect !== 'off' ? NEG_TXT[s.neglect] : ZONE_TXT[s.zone], REACH_TXT[s.reach]].join(' · ');
+  const extra = s.neglect && s.neglect !== 'off' ? NEG_TXT[s.neglect] : ZONE_TXT[s.zone];
   $('#rSub').textContent = `${elderName()} · ${fmtDate(s.date)} · ${MODE_TXT[s.mode] || s.mode} · ${HAND_TXT[s.hand]} · ${extra} · ${s.dur} 秒`;
   $('#rScore').textContent = s.score + ' 個';
   const prev = e.sessions.filter(x => x.mode === s.mode && x.date < s.date).pop();
@@ -1733,7 +1735,6 @@ function renderReport(s, fresh){
   if (s.mode === 'rhythm') items.push(['完美節拍', (s.perfect || 0) + ' 個'], ['音樂速度', {slow:'慢', mid:'中', fast:'快'}[s.tempo] || '–']);
   if (s.mode === 'shop' || s.mode === 'market') items.push(['結束時難度', s.level ?? '–']);
   if (s.prevBest != null) items.push(['之前最佳', s.prevBest + ' 個']);
-  if (s.mode === 'fruit' && (!s.neglect || s.neglect === 'off')) items.push(['距離倍率（結束）', '×' + s.reachAdj]);
   if (s.neglect && s.neglect !== 'off' && s.mode !== 'sort') items.push([`${s.neglect === 'left' ? '左' : '右'}側推進程度`, Math.round((s.neg || 0) * 100) + '%']);
   $('#rStats').innerHTML = items.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
 
@@ -1939,6 +1940,7 @@ window.__rs = {
   comp: () => comp,
   rnow: () => rnow(), photos: () => photos.length,
   ac: () => ac, master: () => master,
+  sample: (n) => { const out = []; for (let i = 0; i < n; i++){ const p = sampleTarget(null, radius(), {avoid: game.lastPos ? [game.lastPos] : []}); game.lastPos = p; out.push({x: p.x / W, y: p.y / H}); } return out; },
   game: () => game, phase: () => phase, finish, M
 };
 </script>
