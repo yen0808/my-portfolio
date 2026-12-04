@@ -78,6 +78,83 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   .card h1{font-size:34px}.legend{grid-template-columns:1fr 1fr}.legend div{font-size:13px;padding:8px 10px}
   #pip{width:min(24vw,220px)}
 }
+/* ---------- coach mode ---------- */
+body.coach .bottom,body.coach .top{display:none!important}
+body.coach #pip{width:min(38vw,440px)}
+#coachHud{position:fixed;inset:0;z-index:4;pointer-events:none}
+#coachHud .cTop{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);padding:8px 20px;text-align:center;border-radius:18px;max-width:46vw}
+#cName{display:block;font-size:clamp(22px,3.4vw,36px);font-weight:900;line-height:1.2}
+#cSet{font-size:14px;color:#c3cad6}
+#cDet{display:block;font-size:13px;color:#ffb3c4}#cDet.ok{color:#3ddc84}
+@media (orientation:portrait){#coachHud .cTop{left:calc(env(safe-area-inset-left) + 10px);transform:none;text-align:left;max-width:calc(62vw - 30px)}#cBanner{top:30%}}
+#coachHud .cLeft{position:absolute;left:calc(env(safe-area-inset-left) + 14px);top:50%;transform:translateY(-50%);text-align:center}
+#cBig{font-size:clamp(64px,11vw,140px);font-weight:900;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+#cBig small{font-size:.35em;color:#a9b0bd;margin-left:4px}
+#cSide{font-size:clamp(26px,4vw,44px);font-weight:900;color:var(--acc)}
+#cBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);width:min(70vw,560px);height:22px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;border:1px solid var(--line)}
+#cBar i{position:absolute;left:0;top:0;bottom:0;width:0;background:#8b95a7;transition:width .1s;border-radius:99px}
+#cBar.hit i{background:#3ddc84}
+#cBar b{position:absolute;top:-2px;bottom:-2px;left:83.3%;width:3px;background:#fff;opacity:.85}
+#cBar b:after{content:"目標";position:absolute;bottom:24px;left:-12px;font-size:12px}
+#cDots{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 106px);display:flex;gap:6px}
+#cDots i{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3)}
+#cDots i.ok{background:#3ddc84}#cDots i.mid{background:#ffd23f}#cDots i.no{background:#ff3b5c}
+#cBanner{position:absolute;left:50%;top:24%;transform:translateX(-50%);padding:18px 26px;text-align:center;width:min(86vw,560px)}
+#cBanTitle{margin:0;font-size:clamp(26px,4.2vw,44px);font-weight:900;line-height:1.2}
+#cBanSub{margin:6px 0 0;font-size:clamp(15px,2vw,19px);color:#d7dde7}
+#cBanCount{font-size:clamp(50px,9vw,96px);font-weight:900;line-height:1.1;color:var(--acc)}
+#cBanCount:empty{display:none}
+#coachHud .cCtl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;gap:8px;pointer-events:auto}
+.cCtl button{white-space:nowrap;height:44px;padding:0 16px;border-radius:14px;background:rgba(14,16,22,.7);border:1px solid var(--line);font-weight:700;font-size:15px}
+.sheetL{place-items:start center}
+.sheet{width:min(720px,100%);padding:8px 0 40px}
+.sh{display:flex;justify-content:space-between;align-items:center}
+.sh h2{font-size:30px;font-weight:900;margin:0}
+.x{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.1);font-size:18px}
+.muted{color:#9aa3b2;font-size:14px}
+.field{display:flex;align-items:center;gap:12px;margin:12px 0;flex-wrap:wrap}
+.field>span{width:72px;font-weight:700;color:#c3cad6}
+.field select,.field input{height:44px;border-radius:12px;border:1px solid var(--line);background:#141a26;color:#fff;font:inherit;padding:0 12px;min-width:180px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:14px}
+.seg button.on{background:var(--acc);color:#04121c;font-weight:700;border-color:transparent}
+#exList h4{margin:18px 0 6px;font-size:15px;color:var(--acc)}
+.exrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:6px;border:1px solid transparent}
+.exrow.on{background:rgba(46,197,255,.1);border-color:rgba(46,197,255,.35)}
+.chk{display:flex;align-items:center;gap:10px;cursor:pointer;flex:1 1 200px}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.chk span{font-weight:700;font-size:17px}.chk em{font-style:normal;font-size:12px;color:#9aa3b2}
+.ctl{display:flex;gap:8px;opacity:.45}.exrow.on .ctl{opacity:1}
+.ctl label{display:flex;align-items:center;gap:4px;font-size:13px;color:#c3cad6}
+.ctl input{width:58px;height:36px;border-radius:10px;border:1px solid var(--line);background:#141a26;color:#fff;font:inherit;text-align:center}
+.ctl small{font-size:11px;color:#9aa3b2}
+#setupMsg{min-height:22px;color:#ffb3c4;margin-top:10px}
+.sacts{display:flex;gap:10px;margin-top:8px}.sacts .go{flex:2}.ghost2{flex:1;height:54px;border-radius:18px;background:rgba(255,255,255,.1);font-weight:700}
+#report{background:#eef1f5;color:#1b2230;place-items:start center}
+.rep{width:min(860px,100%);padding:6px 0 40px}
+.rep header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.rep h2{margin:0;font-size:28px;font-weight:900}.rep header p{margin:2px 0 0;color:#5b6475}
+.total{text-align:center;background:#1b2230;color:#fff;border-radius:18px;padding:8px 18px}.total b{display:block;font-size:40px;line-height:1}.total span{font-size:12px}
+.legend2{font-size:13px;color:#5b6475;margin:10px 0 14px}
+.exr{background:#fff;border-radius:18px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.06);break-inside:avoid}
+.exh{display:flex;justify-content:space-between;align-items:baseline}.exh h3{margin:0;font-size:20px}.sc{font-size:28px;font-weight:900}.sc small{font-size:13px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0}
+.kv div{background:#f4f6f9;border-radius:12px;padding:8px 10px}.kv span{display:block;font-size:12px;color:#5b6475}.kv b{font-size:20px}.kv b.sm{font-size:15px}.kv small{display:block;font-size:11px;color:#5b6475}
+.subs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 14px}
+.sub{display:flex;align-items:center;gap:8px;font-size:13px}.sub span{width:60px}.sub i{flex:1;height:8px;border-radius:9px;background:#e3e7ee;overflow:hidden}.sub i b{display:block;height:100%;background:#1f9bd1}.sub em{font-style:normal;width:26px;text-align:right;font-weight:700}
+.cp{font-size:14px;margin:10px 0 6px}
+.bars{width:100%;height:70px;display:block;background:#f7f9fb;border-radius:10px}
+.bars rect.ok{fill:#2fbf71}.bars rect.mid{fill:#f0b429}.bars rect.no{fill:#e5484d}.bars rect.na{fill:#c2c8d2}
+.bars .tl{stroke:#1b2230;stroke-dasharray:4 3;stroke-width:1}.bars .sl{stroke:#9aa3b2;stroke-width:1}
+.spark{width:140px;height:34px;display:block}.spark polyline{fill:none;stroke:#1f9bd1;stroke-width:2}.spark circle{fill:#1f9bd1}
+#report .muted{color:#5b6475}
+.racts{display:flex;gap:10px;margin:16px 0 8px}.racts button{flex:1;height:50px;border-radius:14px;background:#dfe4ec;font-weight:700;color:#1b2230}.racts .go{background:#1f9bd1;color:#fff}
+@media print{
+  body{overflow:visible;background:#fff}
+  body>*:not(#report){display:none!important}
+  #report{position:static;display:block;background:#fff;padding:0;overflow:visible}
+  .noprint{display:none!important}.exr{box-shadow:none;border:1px solid #ddd}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -87,13 +164,22 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 <div class="top">
   <div class="panel pill"><b>替身機器人</b></div>
   <div class="panel pill"><span class="dot" id="bodyDot"></span><span id="bodyTxt">等待開始</span></div>
-  <div class="panel pill"><span class="dot" id="handDot"></span><span id="handTxt">手指：關</span></div>
+  <div class="panel pill" id="handPill"><span class="dot" id="handDot"></span><span id="handTxt">手指：關</span></div>
 </div>
 
 <div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span></div>
 
 <div id="recPill" class="hide">REC <span id="recTime">0:00</span></div>
 <div id="count" class="hide"></div>
+
+<div id="coachHud" class="hide">
+  <div class="cTop panel"><b id="cName"></b><span id="cSet"></span><span id="cDet"></span></div>
+  <div class="cLeft"><div id="cBig"></div><div id="cSide"></div></div>
+  <div id="cBanner" class="panel hide"><h3 id="cBanTitle"></h3><p id="cBanSub"></p><div id="cBanCount"></div></div>
+  <div id="cDots"></div>
+  <div id="cBar"><i id="cBarFill"></i><b></b></div>
+  <div class="cCtl"><button id="cPause">暫停</button><button id="cSkip">跳過動作</button><button id="cEnd">結束看報告</button></div>
+</div>
 
 <footer class="bottom">
   <div id="hint" class="panel">往後站，讓鏡頭看到全身；坐著只拍上半身也可以</div>
@@ -117,10 +203,27 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
       <div><svg viewBox="0 0 32 32"><path d="M5 16a11 11 0 1 0 3.2-7.8L5 11"/><path d="M5 5v6h6"/></svg>拖曳畫面可以轉視角、雙指縮放</div>
     </div>
     <button class="go" id="start">開啟相機</button>
+    <button class="ghost" id="coachBtn">運動教練模式（治療師設定）</button>
     <button class="ghost" id="demo">先看示範（不用相機）</button>
     <div id="msg"></div>
   </div>
 </section>
+
+<section class="layer hide sheetL" id="setup">
+  <div class="sheet">
+    <div class="sh"><h2>運動教練</h2><button class="x" id="setupBack" aria-label="返回">✕</button></div>
+    <p class="muted">機器人先示範，長輩跟著做，系統依鏡頭關節點評分，做完產生治療師報告。</p>
+    <div class="field"><span>長輩</span><select id="elderSel"></select><input id="elderNew" class="hide" placeholder="輸入長輩名字" maxlength="20"></div>
+    <div class="field"><span>節奏</span><div class="seg" id="tempoSeg"><button data-v="slow">慢（5 秒一下）</button><button data-v="mid">中（3.5 秒一下）</button></div></div>
+    <div class="field"><span>組間休息</span><div class="seg" id="restSeg"><button data-v="10">10 秒</button><button data-v="20">20 秒</button><button data-v="30">30 秒</button><button data-v="60">60 秒</button></div></div>
+    <div class="field"><span>語音口令</span><div class="seg" id="voiceSeg"><button data-v="1" class="on">開</button><button data-v="0">關</button></div></div>
+    <div id="exList"></div>
+    <div id="setupMsg"></div>
+    <div class="sacts"><button class="ghost2" id="histBtn">上次報告</button><button class="go" id="coachGo">開始</button></div>
+  </div>
+</section>
+
+<section class="layer hide" id="report"><div class="rep" id="reportBody"></div></section>
 
 <section class="layer hide" id="result">
   <div class="card">
@@ -723,7 +826,7 @@ addEventListener('resize', sizePip);
 function drawPip(frame) {
   const W = pipCv.width, H = pipCv.height, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#2ec5ff';
   pctx.clearRect(0, 0, W, H);
-  if (demo) { pctx.fillStyle = '#141a26'; pctx.fillRect(0, 0, W, H); }
+  if (demo || C.sim) { pctx.fillStyle = '#141a26'; pctx.fillRect(0, 0, W, H); }
   if (!frame) return;
   const lw = Math.max(2, W / 90);
   if (frame.pose) {
@@ -843,11 +946,14 @@ $('colorBtn').onclick = () => { accIdx = (accIdx + 1) % ACCENTS.length; setAccen
 
 let shownBody = '', shownHands = -1;
 function updateStatus() {
-  if (status.body !== shownBody) {
-    shownBody = status.body;
-    const map = { full: ['ok', '全身同步中'], upper: ['warn', '上半身模式'], none: ['', '找不到人，請退後一點'] };
-    const [cls, txt] = map[shownBody];
+  const bodyKey = (C.active ? 'c' : '') + status.body;
+  if (bodyKey !== shownBody) {
+    shownBody = bodyKey;
+    const map = C.active ? { full: ['ok', '偵測到長輩'], upper: ['ok', '偵測到長輩'], none: ['', '看不到長輩，請調整鏡頭'] }
+      : { full: ['ok', '全身同步中'], upper: ['warn', '上半身模式'], none: ['', '找不到人，請退後一點'] };
+    const [cls, txt] = map[status.body];
     $('bodyDot').className = 'dot ' + cls; $('bodyTxt').textContent = txt;
+    $('cDet').textContent = '● ' + txt; $('cDet').className = cls;
   }
   const hc = fingerOn ? status.hands : -1;
   if (hc !== shownHands) {
@@ -863,24 +969,630 @@ function enter() {
   hint(demo ? '示範模式：拖曳畫面轉視角，也可以試錄影' : '往後站，讓鏡頭看到全身；坐著只拍上半身也可以', 6000);
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
 }
-$('start').onclick = async () => {
-  const msg = $('msg'), btn = $('start');
-  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return; }
+async function startCamera(btn, msg) {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return false; }
   btn.disabled = true; btn.textContent = '開啟相機…'; msg.textContent = '';
   try {
     const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
     const modelP = loadModels();
     video.srcObject = await camP; await video.play();
     pipAspect = (video.videoWidth || 4) / (video.videoHeight || 3);
-    btn.textContent = '載入 AI 模型（身體＋手指）…';
+    btn.textContent = '載入 AI 模型…';
     [pose, hands] = await modelP;
-    camOn = true; demo = false; $('pipTag').textContent = '你'; enter();
+    camOn = true; demo = false; video.classList.remove('hide'); $('pipTag').textContent = '你';
+    return true;
   } catch (e) {
     btn.disabled = false; btn.textContent = '再試一次';
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
+    return false;
   }
-};
+}
+$('start').onclick = async () => { if (await startCamera($('start'), $('msg'))) enter(); };
 $('demo').onclick = () => { demo = true; camOn = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '示範'; enter(); };
+
+/* ================= coach mode: robot demonstrates, elder follows, system scores ================= */
+const D = 180 / Math.PI;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const SIDE_NAME = { 1: '右', [-1]: '左' };
+const NUM_ZH = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十'];
+const COACH_KEY = 'avatarCoach.v1';
+
+// chair for seated exercises (seat top at 0.44 m, where the seated robot's pelvis rests)
+const chair = new THREE.Group(); chair.visible = false; scene.add(chair);
+mesh(new RoundedBoxGeometry(0.46, 0.05, 0.42, 2, 0.02), matJoint, chair, [0, 0.415, 0]);
+mesh(new RoundedBoxGeometry(0.46, 0.4, 0.04, 2, 0.02), matJoint, chair, [0, 0.65, -0.2]);
+for (const x of [-0.2, 0.2]) for (const z of [-0.18, 0.18]) mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 8), matJoint, chair, [x, 0.2, z]);
+
+/* ---------- puppet: builds MediaPipe-style landmarks from joint angles, fed to the same solver ---------- */
+const DOWN = V3(0, -1, 0);
+const RX = a => new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), a);
+const RY = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), a);
+const RZ = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), a);
+const SIT = () => ({ seat: 1, arm: { 1: { flex: 0.35, abd: 0.1, elbow: 1.1 }, [-1]: { flex: 0.35, abd: 0.1, elbow: 1.1 } }, leg: { 1: { hip: 1.57, knee: 1.57, abd: 0.12 }, [-1]: { hip: 1.57, knee: 1.57, abd: 0.12 } } });
+const STAND = () => ({ seat: 0, arm: { 1: { flex: 0.05, abd: 0.12, elbow: 0.15 }, [-1]: { flex: 0.05, abd: 0.12, elbow: 0.15 } }, leg: { 1: { hip: 0, knee: 0, abd: 0.05 }, [-1]: { hip: 0, knee: 0, abd: 0.05 } } });
+const bothArms = (o, a) => { o.arm[1] = { ...a }; o.arm[-1] = { ...a }; return o; };
+function puppet(o) {
+  const P = new Array(33);
+  const tq = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.flex || 0, o.rot || 0, -(o.bend || 0), 'YXZ'));
+  const T = v => v.applyQuaternion(tq);
+  const up = T(V3(0, 1, 0)), tx = T(V3(1, 0, 0)), tz = T(V3(0, 0, 1));
+  P[24] = V3(0.1, 0, 0); P[23] = V3(-0.1, 0, 0);
+  const sh = up.clone().multiplyScalar(0.5);
+  P[12] = sh.clone().addScaledVector(tx, 0.18); P[11] = sh.clone().addScaledVector(tx, -0.18);
+  const neck = up.clone().multiplyScalar(0.58);
+  P[0] = neck.clone().addScaledVector(up, 0.09).addScaledVector(tz, 0.1);
+  P[8] = neck.clone().addScaledVector(up, 0.11).addScaledVector(tx, 0.075);
+  P[7] = neck.clone().addScaledVector(up, 0.11).addScaledVector(tx, -0.075);
+  for (let i = 1; i <= 6; i++) P[i] = P[0].clone().addScaledVector(up, 0.03).addScaledVector(tx, (i <= 3 ? -1 : 1) * 0.015 * ((i - 1) % 3 + 1));
+  P[9] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, -0.02); P[10] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, 0.02);
+  for (const s of SIDES) {
+    const a = o.arm[s], L = PL[s];
+    const base = RY(s * (a.hab || 0)).multiply(RZ(s * (a.abd || 0)));
+    const d1 = T(DOWN.clone().applyQuaternion(base.clone().multiply(RX(-(a.flex || 0)))));
+    const d2 = T(DOWN.clone().applyQuaternion(base.clone().multiply(RX(-((a.flex || 0) + (a.elbow || 0))))));
+    P[L.el] = P[L.sh].clone().addScaledVector(d1, 0.28);
+    P[L.wr] = P[L.el].clone().addScaledVector(d2, 0.26);
+    let tv = V3(0, 0, 1).addScaledVector(d2, -d2.z);
+    if (tv.length() < 0.3) tv = V3(0, 1, 0).addScaledVector(d2, -d2.y);
+    tv.normalize();
+    P[L.ix] = P[L.wr].clone().addScaledVector(d2, 0.08).addScaledVector(tv, 0.03);
+    P[L.pk] = P[L.wr].clone().addScaledVector(d2, 0.07).addScaledVector(tv, -0.03);
+    P[s === 1 ? 22 : 21] = P[L.wr].clone().addScaledVector(d2, 0.03).addScaledVector(tv, 0.05);
+    const g = o.leg[s];
+    const lq = RZ(s * (g.abd || 0) + (o.tilt || 0));
+    const bend = lq.clone().multiply(RX(-(g.hip - g.knee)));
+    const th = DOWN.clone().applyQuaternion(lq.clone().multiply(RX(-g.hip)));
+    const sn = DOWN.clone().applyQuaternion(bend);
+    const fd = V3(0, -0.35, 1).applyQuaternion(bend).normalize();
+    P[L.kn] = P[L.hip].clone().addScaledVector(th, 0.42);
+    P[L.an] = P[L.kn].clone().addScaledVector(sn, 0.42);
+    P[L.ft] = P[L.an].clone().addScaledVector(fd, 0.15);
+    P[L.hl] = P[L.an].clone().addScaledVector(fd, -0.05).add(V3(0, -0.04, 0));
+  }
+  const sx = o.shift || 0, hh = 0.09 - Math.min(P[27].y, P[28].y); // hip height above the floor
+  return {
+    pose: {
+      world: P.map(v => ({ x: -v.x, y: -v.y, z: -v.z, visibility: 0.99 })),
+      norm: P.map(v => ({ x: 0.5 - (v.x + sx) * 0.32, y: 0.78 - (v.y + hh) * 0.32, z: 0, visibility: 0.99 })),
+    }, hands: null,
+  };
+}
+
+/* ---------- live geometry of the elder ---------- */
+const coachBank = makeBank(33, 1.4, 0.7);
+const coachNBank = Array.from({ length: 66 }, () => new OneEuro(1.6, 0.8));
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const wrap = a => ((a + 540) % 360) - 180;
+function geo(frame, dt) {
+  if (!frame || !frame.pose) return null;
+  const W = toThree(frame.pose.world, coachBank, dt);
+  const N = frame.pose.norm.map((p, i) => ({ x: coachNBank[i * 2].f(p.x * pipAspect, dt), y: coachNBank[i * 2 + 1].f(p.y, dt) }));
+  const v = frame.pose.norm.map(p => p.visibility ?? 1);
+  return { W, N, v };
+}
+const G_ = {
+  shW: G => dist2(G.N[11], G.N[12]),
+  torso: G => dist2(mid(G.N[11], G.N[12]), mid(G.N[23], G.N[24])),
+  lat: G => { const s = mid(G.N[11], G.N[12]), h = mid(G.N[23], G.N[24]); return Math.atan2(s.x - h.x, h.y - s.y) * D; },
+  sag: G => { const u = G.W[11].clone().add(G.W[12]).sub(G.W[23]).sub(G.W[24]); return Math.atan2(u.z, u.y) * D; },
+  yaw: (G, a, b) => { const v = G.W[a].clone().sub(G.W[b]); return Math.atan2(v.z, v.x) * D; },
+  twist: G => wrap(G_.yaw(G, 12, 11) - G_.yaw(G, 24, 23)),
+  hip: G => mid(G.N[23], G.N[24]),
+  elev: (G, s) => { const L = PL[s]; const down = G.W[23].clone().add(G.W[24]).sub(G.W[11]).sub(G.W[12]); return G.W[L.el].clone().sub(G.W[L.sh]).angleTo(down) * D; },
+  elbow: (G, s) => { const L = PL[s]; return 180 - G.W[L.sh].clone().sub(G.W[L.el]).angleTo(G.W[L.wr].clone().sub(G.W[L.el])) * D; },
+  ear: (G, s) => (G.N[PL[s].sh].y - G.N[s === 1 ? 8 : 7].y) / G_.shW(G),
+  legAng: (G, s) => { const L = PL[s]; return Math.atan2(G.N[L.an].x - G.N[L.hip].x, G.N[L.an].y - G.N[L.hip].y) * D; },
+};
+function captureBase(samples) {
+  const avg = f => { const a = samples.map(f).filter(Number.isFinite); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN; };
+  const B0 = {
+    n: samples.length, shW: avg(G_.shW), torso: avg(G_.torso), lat: avg(G_.lat), sag: avg(G_.sag),
+    hipYaw: avg(G => G_.yaw(G, 24, 23)), twist: avg(G_.twist), hipX: avg(G => G_.hip(G).x), hipY: avg(G => G_.hip(G).y),
+    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {},
+  };
+  for (const s of SIDES) {
+    const L = PL[s];
+    B0.shin[s] = avg(G => G.N[L.an].y - G.N[L.kn].y);
+    B0.kneeY[s] = avg(G => G.N[L.kn].y); B0.ankleY[s] = avg(G => G.N[L.an].y);
+    B0.ear[s] = avg(G => G_.ear(G, s)); B0.legAng[s] = avg(G => G_.legAng(G, s));
+  }
+  B0.shinAvg = (B0.shin[1] + B0.shin[-1]) / 2;
+  B0.legLen = avg(G => (G.N[27].y + G.N[28].y) / 2 - G_.hip(G).y);
+  return B0;
+}
+
+/* ---------- exercise library ---------- */
+// mode: both = two sides together (symmetry scored) · alt = sides take turns · single = one whole-body value · balance = hold time
+const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
+const EX = [
+  { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s),
+    robot: p => bothArms(SIT(), { flex: lerp(0.35, 2.55, p), abd: lerp(0.1, 0.15, p), elbow: lerp(1.1, 0.1, Math.min(1, p * 2)) }) },
+  { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s),
+    robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.18, 1.62, p), elbow: 0.12 }) },
+  { id: 'chest_open', cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
+    need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
+    robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.12, 1.35, p), elbow: 0.12 }) },
+  { id: 'curl', cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
+    need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s),
+    robot: p => bothArms(SIT(), { flex: 0.12, abd: 0.15, elbow: lerp(0.15, 2.2, p) }) },
+  { id: 'trunk_rot', cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
+    need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist),
+    robot: (p, s) => Object.assign(bothArms(SIT(), { flex: 0.75, abd: 0.25, hab: -0.35, elbow: 2.1 }), { rot: s * 0.6 * p }) },
+  { id: 'side_bend', cat: 'trunk', name: '坐姿側彎', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面', tip: '坐直，身體往一側彎，手往地板方向滑',
+    need: [11, 12, 23, 24], comps: ['sag'], val: (G, s, B0) => -s * (G_.lat(G) - B0.lat),
+    robot: (p, s) => { const o = bothArms(SIT(), { flex: 0.05, abd: 0.15, elbow: 0.1 }); o.bend = s * 0.42 * p; return o; } },
+  { id: 'forward_reach', cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
+    need: [11, 12, 23, 24], comps: ['lat'],
+    val: (G, s, B0) => Math.max(Math.acos(clamp(G_.torso(G) / B0.torso, 0, 1)) * D, Math.abs(G_.sag(G) - B0.sag)),
+    robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.35, 1.1, p), abd: 0.12, elbow: lerp(1.1, 0.15, p) }), { flex: 0.65 * p }) },
+  { id: 'knee_ext', cat: 'lower', name: '坐姿伸膝', pos: 'sit', mode: 'alt', unit: '°', def: 60, start: 0, cam: '正面，拍到腳', tip: '坐著把小腿往前踢直，停一下再放下',
+    need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.acos(clamp((G.N[PL[s].an].y - G.N[PL[s].kn].y) / B0.shin[s], 0, 1)) * D,
+    robot: (p, s) => { const o = SIT(); o.leg[s].knee = lerp(1.57, 0.12, p); return o; } },
+  { id: 'march', cat: 'lower', name: '坐姿抬膝', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面，拍到腳', tip: '坐著把膝蓋往上抬，像原地踏步',
+    need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
+    robot: (p, s) => { const o = SIT(); o.leg[s].hip = lerp(1.57, 2.05, p); return o; } },
+  { id: 'sit_stand', cat: 'stand', name: '坐到站', pos: 'sit', mode: 'single', unit: '%', def: 100, start: 0, cam: '斜前方，全身入鏡', tip: '身體前傾、雙手抱胸，站起來再慢慢坐下',
+    need: [23, 24, 25, 26], comps: ['handKnee', 'hipShift'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
+    robot: p => { const o = bothArms(SIT(), { flex: 0.75, abd: 0.25, hab: -0.35, elbow: 2.1 }); const e = smooth(p);
+      for (const s of SIDES) { o.leg[s].hip = o.leg[s].knee = lerp(1.57, 0, e); o.leg[s].abd = lerp(0.12, 0.05, e); } o.flex = 0.6 * Math.sin(Math.PI * Math.min(1, p * 1.15)); return o; } },
+  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，屁股往後坐、膝蓋微彎，再站直',
+    need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
+    robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 0.9, p), abd: 0.12, elbow: 0.15 }); for (const s of SIDES) { o.leg[s].hip = 0.75 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.35 * p; return o; } },
+  { id: 'side_leg', cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
+    need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: (G, s, B0) => -s * (G_.legAng(G, s) - B0.legAng[s]),
+    robot: (p, s) => { const o = STAND(); o.leg[s].abd = lerp(0.05, 0.55, p); o.bend = -s * 0.05 * p; return o; } },
+  { id: 'weight_shift', cat: 'stand', name: '重心左右移', pos: 'stand', mode: 'alt', unit: '%肩寬', def: 30, start: 0, cam: '正面，全身入鏡', tip: '雙腳打開與肩同寬，身體保持直立，骨盆移到一側',
+    need: [11, 12, 23, 24], comps: ['lat'], val: (G, s, B0) => -s * (G_.hip(G).x - B0.hipX) / B0.shW * 100,
+    robot: (p, s) => { const o = STAND(); for (const t of SIDES) o.leg[t].abd = 0.12; o.tilt = -s * 0.16 * p; o.shift = s * 0.1 * p; return o; } },
+  { id: 'single_leg', cat: 'stand', name: '單腳站', pos: 'stand', mode: 'balance', unit: '秒', def: 10, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，一隻腳抬離地面，盡量站穩',
+    need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: () => 0,
+    robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.12, 0.4, p), elbow: 0.2 }); o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
+];
+const EXM = Object.fromEntries(EX.map(e => [e.id, e]));
+const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃', pelvisRot: '骨盆跟著轉', handKnee: '手撐膝蓋', hipShift: '重心偏一側', valgus: '膝蓋內夾' };
+const COMP = {
+  shrug: (G, B0, s) => (s ? [s] : SIDES).some(t => G_.ear(G, t) < B0.ear[t] * 0.65),
+  lat: (G, B0) => Math.abs(G_.lat(G) - B0.lat) > 12,
+  sag: (G, B0) => Math.abs(G_.sag(G) - B0.sag) > 15,
+  pelvisRot: (G, B0) => Math.abs(wrap(G_.yaw(G, 24, 23) - B0.hipYaw)) > 15,
+  handKnee: (G, B0) => SIDES.some(t => dist2(G.N[PL[t].wr], G.N[PL[t].kn]) / B0.shW < 0.45),
+  hipShift: (G, B0) => Math.abs(G_.hip(G).x - B0.hipX) / B0.shW > 0.25,
+  valgus: G => dist2(G.N[25], G.N[26]) / Math.max(dist2(G.N[27], G.N[28]), 1e-3) < 0.75,
+};
+const W_SCORE = { rom: 0.4, q: 0.25, t: 0.2, sym: 0.15 };
+
+/* ---------- storage ---------- */
+function loadStore() { try { return JSON.parse(localStorage.getItem(COACH_KEY)) || { elders: {}, last: '' }; } catch (e) { return { elders: {}, last: '' }; } }
+function saveStore(st) { try { localStorage.setItem(COACH_KEY, JSON.stringify(st)); } catch (e) {} }
+function elderRec(st, name) { return st.elders[name] || (st.elders[name] = { targets: {}, plan: null, sessions: [] }); }
+
+/* ---------- speech (built into the browser, no API) ---------- */
+let voiceOn = true, zhVoice = null;
+function pickVoice() { const vs = speechSynthesis.getVoices(); zhVoice = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang)) || null; }
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(t, cut = true) {
+  if (!voiceOn || !('speechSynthesis' in window)) return;
+  if (cut) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-TW'; u.rate = 0.95; if (zhVoice) u.voice = zhVoice;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- session engine ---------- */
+const C = { active: false, sim: /[?&]sim/.test(location.search), speed: +((location.search.match(/speed=(\d+)/) || [])[1] || 1) }; // ?sim = simulated elder for testing
+const repCurve = (u, bal) => bal ? (u < bal.r ? smooth(u / bal.r) : u < 1 - bal.r ? 1 : smooth((1 - u) / bal.r)) : (u < 0.4 ? smooth(u / 0.4) : u < 0.6 ? 1 : smooth((1 - u) / 0.4));
+
+function startCoach(plan) {
+  Object.assign(C, { active: true, plan, items: plan.items, ei: 0, ph: null, ct: 0, paused: false, results: plan.items.map(() => ({ reps: [], base: null })), simBuf: [] });
+  document.body.classList.add('coach');
+  $('coachHud').classList.remove('hide');
+  resetHeadCal();
+  enterPhase('demo');
+}
+function itemT(it) { const e = EXM[it.id]; return e.mode === 'balance' ? it.target + 3 : (C.plan.tempo === 'slow' ? 5 : 3.5); }
+function sideOf(e, i) { return e.mode === 'alt' || e.mode === 'balance' ? (i % 2 === 0 ? 1 : -1) : 0; }
+function enterPhase(ph) {
+  const it = C.items[C.ei], e = EXM[it.id];
+  C.ph = ph; C.t0 = C.ct;
+  if (ph === 'demo') {
+    C.set = 0; C.demoReps = (e.mode === 'alt' || e.mode === 'balance') ? 2 : 1;
+    C.dur = C.demoReps * (e.mode === 'balance' ? 5 : 5) + 1.2;
+    banner(`先看機器人做一次`, `${e.tip}｜鏡頭建議：${e.cam}`);
+    say(`下一個動作，${e.name}。先看機器人做一次。`);
+  } else if (ph === 'ready') {
+    C.dur = 3.2; C.baseSamples = [];
+    banner(`預備：${e.pos === 'sit' ? '坐好' : '站好'}，不要動`, `第 ${C.set + 1} / ${it.sets} 組`);
+    say(`第${NUM_ZH[C.set + 1] || C.set + 1}組，${e.pos === 'sit' ? '坐好' : '站好'}，準備。`);
+  } else if (ph === 'set') {
+    C.T = itemT(it); C.dur = it.reps * C.T + 1.0; C.samples = []; C.lastRepSaid = -1; C.evaluated = 0;
+    banner('');
+  } else if (ph === 'rest') {
+    C.dur = C.plan.rest; banner(`休息 ${C.plan.rest} 秒`, '喝口水、深呼吸'); say('休息一下。');
+  } else if (ph === 'done') {
+    banner('');
+  }
+  renderDots();
+}
+function nextAfterSet() {
+  const it = C.items[C.ei];
+  C.set++;
+  if (C.set < it.sets) enterPhase('rest');
+  else nextExercise();
+}
+function nextExercise() {
+  C.ei++;
+  if (C.ei >= C.items.length) return finishCoach();
+  enterPhase('demo');
+}
+function finishCoach() {
+  C.active = false; C.ph = 'done';
+  document.body.classList.remove('coach'); $('coachHud').classList.add('hide'); chair.visible = false;
+  say('今天的運動完成了，做得很好！');
+  showReport(buildSession());
+}
+
+// robot target (puppet params) for the current moment
+function robotFrame() {
+  const it = C.items[C.ei], e = EXM[it.id], tt = C.ct - C.t0;
+  const rest = () => e.robot(0, 1);
+  if (C.ph === 'demo') {
+    const T = e.mode === 'balance' ? 5 : 5, i = Math.floor((tt - 0.6) / T);
+    if (tt < 0.6 || i >= C.demoReps) return rest();
+    const u = (tt - 0.6 - i * T) / T;
+    return e.robot(repCurve(u, e.mode === 'balance' ? { r: 0.3 } : null), sideOf(e, i) || 1);
+  }
+  if (C.ph === 'set') {
+    const i = Math.floor(tt / C.T);
+    if (i >= it.reps) return rest();
+    const u = (tt - i * C.T) / C.T;
+    return e.robot(repCurve(u, e.mode === 'balance' ? { r: 1.5 / C.T } : null), sideOf(e, i) || 1);
+  }
+  return rest();
+}
+// simulated elder for testing (?sim): follows the robot 0.5 s late at ~85% amplitude
+function simLive() {
+  const it = C.items[C.ei], e = EXM[it.id];
+  if (C.ph !== 'set') return puppet(e.robot(0, 1));
+  const tt = C.ct - C.t0 - 0.5, i = Math.floor(tt / C.T);
+  if (tt < 0 || i >= it.reps) return puppet(e.robot(0, 1));
+  const u = (tt - i * C.T) / C.T;
+  return puppet(e.robot(repCurve(u, e.mode === 'balance' ? { r: 1.5 / C.T } : null) * (i % 3 === 2 ? 0.5 : 0.85), sideOf(e, i) || 1));
+}
+
+function coachStep(dt, live) {
+  if (!C.paused) C.ct += dt * C.speed;
+  if (C.sim) live = C.lastSim = simLive();
+  const it = C.items[C.ei], e = EXM[it.id];
+  const G = live ? geo(live, dt) : null;
+  const tt = C.ct - C.t0;
+  if (!C.paused) {
+    if (C.ph === 'ready') {
+      if (G && tt > 0.6) C.baseSamples.push(G);
+      const n = Math.ceil(C.dur - tt); setBannerSub(`${n > 0 ? n : ''}`, true);
+      if (tt >= C.dur) {
+        C.base = C.baseSamples.length > 5 ? captureBase(C.baseSamples) : (C.base || null);
+        C.results[C.ei].base = C.results[C.ei].base || C.base;
+        if (!C.base) { banner('看不到人', '請調整鏡頭，讓需要的部位入鏡'); say('看不到人，請調整鏡頭。'); C.t0 = C.ct; C.baseSamples = []; }
+        else enterPhase('set');
+      }
+    } else if (C.ph === 'set') {
+      const i = Math.floor(tt / C.T);
+      if (i !== C.lastRepSaid && i < it.reps) {
+        C.lastRepSaid = i;
+        const s = sideOf(e, i);
+        say(e.mode === 'balance' ? `${SIDE_NAME[s]}腳抬起來` : (s ? `${SIDE_NAME[s]}，` : '') + (NUM_ZH[i + 1] || i + 1));
+      }
+      if (G && C.base) C.samples.push(sample(G, e, it, sideOf(e, Math.max(0, Math.min(it.reps - 1, Math.floor(tt / C.T)))), dt * C.speed));
+      else C.samples.push({ t: C.ct, ok: false });
+      // evaluate reps whose window has closed
+      while (C.evaluated < it.reps && C.ct > repWindow(C.evaluated)[1]) { C.results[C.ei].reps.push(evalRep(C.evaluated)); C.evaluated++; renderDots(); }
+      if (tt >= C.dur) {
+        while (C.evaluated < it.reps) { C.results[C.ei].reps.push(evalRep(C.evaluated)); C.evaluated++; }
+        nextAfterSet();
+      }
+    } else if (C.ph === 'demo' || C.ph === 'rest') {
+      if (C.ph === 'rest') setBannerSub(`${Math.max(0, Math.ceil(C.dur - tt))} 秒`, true);
+      if (tt >= C.dur) enterPhase('ready');
+    }
+  }
+  if (!C.active) return null;   // session just finished
+  updateHud(G);
+  // chair: shown for seated exercises (and during sit-to-stand)
+  chair.visible = e.pos === 'sit';
+  chair.position.set(root.position.x, 0, -0.06);
+  return puppet(robotFrame());
+}
+function repWindow(i) {
+  const tPeak = C.t0 + (i + 0.5) * C.T;
+  return [tPeak - 0.45 * C.T, tPeak + 0.55 * C.T + 0.5, tPeak];
+}
+function progOf(e, it, v) { return (v - e.start) / (it.target - e.start); }
+function sample(G, e, it, s, dt) {
+  const B0 = C.base, ok = e.need.every(i => G.v[i] > 0.5);
+  const o = { t: C.ct, ok, side: s };
+  if (e.mode === 'balance') {
+    const L = PL[s];
+    o.lift = (B0.ankleY[s] - G.N[L.an].y) / Math.abs(B0.legLen) > 0.06;
+    o.hipX = G_.hip(G).x / B0.shW; o.dt = dt;
+    o.prog = o.lift ? 1 : 0;
+  } else if (e.mode === 'both') {
+    o.vR = e.val(G, 1, B0); o.vL = e.val(G, -1, B0); o.v = (o.vR + o.vL) / 2;
+  } else if (e.mode === 'alt') {
+    o.vs = { 1: e.val(G, 1, B0), [-1]: e.val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
+  } else o.v = e.val(G, 1, B0);
+  if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
+  o.comps = e.comps.filter(c => COMP[c](G, B0, e.mode === 'alt' ? s : 0));
+  return o;
+}
+function evalRep(i) {
+  const it = C.items[C.ei], e = EXM[it.id], s = sideOf(e, i);
+  const [a, b, tPeak] = repWindow(i);
+  const W = C.samples.filter(x => x.t >= a && x.t <= b);
+  const okW = W.filter(x => x.ok);
+  const r = { set: C.set + 1, rep: i + 1, side: s };
+  if (W.length === 0 || okW.length / W.length < 0.5) return Object.assign(r, { status: '資料不足', score: null });
+  // compensation: flagged when present ≥ 6 frames while actually moving
+  const cnt = {};
+  okW.forEach(x => { if ((x.prog ?? 0) > 0.3 || c_any(e)) for (const c of x.comps) cnt[c] = (cnt[c] || 0) + 1; });
+  r.comps = Object.keys(cnt).filter(c => cnt[c] >= 6);
+  const q = Math.max(0, 1 - 0.35 * r.comps.length);
+  if (e.mode === 'balance') {
+    const lifted = okW.filter(x => x.lift);
+    const hold = lifted.reduce((t, x) => t + x.dt, 0);
+    const xs = lifted.map(x => x.hipX), m = xs.reduce((p, x) => p + x, 0) / (xs.length || 1);
+    const sway = xs.length > 5 ? Math.sqrt(xs.reduce((p, x) => p + (x - m) ** 2, 0) / xs.length) : 0;
+    const sHold = Math.min(1, hold / it.target), sSway = lifted.length > 5 ? 1 - clamp((sway - 0.03) / 0.09, 0, 1) : 0;
+    Object.assign(r, { val: +hold.toFixed(1), sway: +sway.toFixed(3), status: hold >= it.target * 0.7 ? '完成' : hold >= 1 ? '未完成' : '漏做',
+      s: { rom: sHold, q, sway: sSway }, score: Math.round(100 * (0.5 * sHold + 0.3 * sSway + 0.2 * q)) });
+    return r;
+  }
+  if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[s]; x.prog = progOf(e, it, x.v); });
+  let pk = okW[0];
+  for (const x of okW) if (x.prog > pk.prog) pk = x;
+  const peak = pk.prog;
+  r.status = peak >= 0.7 ? '完成' : peak >= 0.3 ? '未完成' : '漏做';
+  r.val = +pk.v.toFixed(e.unit === '倍肩寬' ? 2 : 0);
+  r.lag = +(pk.t - tPeak).toFixed(2);
+  const sRom = clamp(peak, 0, 1);
+  const sT = r.status === '漏做' ? 0 : 1 - clamp((Math.abs(r.lag) - 1) / 2, 0, 1);   // ≤1 s full marks, 0 at 3 s
+  r.s = { rom: sRom, q, t: sT };
+  let tot = W_SCORE.rom * sRom + W_SCORE.q * q + W_SCORE.t * sT, wsum = W_SCORE.rom + W_SCORE.q + W_SCORE.t;
+  if (e.mode === 'both') {
+    const mR = Math.max(...okW.map(x => x.vR)) - e.start, mL = Math.max(...okW.map(x => x.vL)) - e.start;
+    r.valR = +(mR + e.start).toFixed(0); r.valL = +(mL + e.start).toFixed(0);
+    const asym = Math.abs(mR - mL) / Math.max(Math.abs(mR), Math.abs(mL), 1e-3);
+    r.asym = +asym.toFixed(2);
+    r.s.sym = 1 - clamp((asym - 0.1) / 0.4, 0, 1);
+    tot += W_SCORE.sym * r.s.sym; wsum += W_SCORE.sym;
+  }
+  r.score = Math.round(100 * tot / wsum);
+  return r;
+}
+const c_any = e => e.id === 'sit_stand'; // hand-on-knee matters from the very start of the rise
+
+/* ---------- HUD ---------- */
+function banner(t, sub = '') { $('cBanner').classList.toggle('hide', !t); $('cBanTitle').textContent = t; $('cBanSub').textContent = sub; }
+function setBannerSub(t, big) { $('cBanCount').textContent = big ? t : ''; }
+function renderDots() {
+  const it = C.items[C.ei]; if (!it) return;
+  const reps = C.results[C.ei].reps.filter(r => r.set === C.set + 1);
+  let h = '';
+  for (let i = 0; i < it.reps; i++) {
+    const r = reps[i];
+    const cls = !r ? '' : r.status === '完成' ? 'ok' : r.status === '未完成' ? 'mid' : 'no';
+    h += `<i class="${cls}"></i>`;
+  }
+  $('cDots').innerHTML = h;
+}
+let hudT = 0;
+function updateHud(G) {
+  const it = C.items[C.ei]; if (!it) return;
+  const e = EXM[it.id], tt = C.ct - C.t0;
+  $('cName').textContent = e.name;
+  $('cSet').textContent = `第 ${Math.min(C.set + 1, it.sets)} / ${it.sets} 組・動作 ${C.ei + 1} / ${C.items.length}`;
+  if (C.ph === 'set') {
+    const i = Math.min(it.reps - 1, Math.floor(tt / C.T)), s = sideOf(e, i);
+    $('cBig').innerHTML = `${i + 1}<small>/${it.reps}</small>`;
+    $('cSide').textContent = s ? `${SIDE_NAME[s]}${e.cat === 'lower' || e.cat === 'stand' ? '腳' : '邊'}` : '';
+  } else { $('cBig').innerHTML = ''; $('cSide').textContent = ''; }
+  // live progress of the elder
+  let prog = 0;
+  const last = C.samples && C.samples[C.samples.length - 1];
+  if (C.ph === 'set' && last && last.ok) prog = clamp(last.prog, 0, 1.2);
+  $('cBarFill').style.width = (prog / 1.2 * 100).toFixed(1) + '%';
+  $('cBar').classList.toggle('hit', prog >= 0.7);
+  $('cPause').textContent = C.paused ? '繼續' : '暫停';
+}
+
+/* ---------- report ---------- */
+function summarize(it, res) {
+  const e = EXM[it.id];
+  const reps = res.reps, valid = reps.filter(r => r.score != null);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const moved = valid.filter(r => r.status !== '漏做');
+  const sm = {
+    done: reps.filter(r => r.status === '完成').length, total: it.sets * it.reps,
+    partial: reps.filter(r => r.status === '未完成').length, missed: reps.filter(r => r.status === '漏做').length, nodata: reps.filter(r => r.status === '資料不足').length,
+    avgVal: avg(moved.map(r => r.val)), bestVal: moved.length ? Math.max(...moved.map(r => r.val)) : null,
+    score: avg(valid.map(r => r.score)),
+    sub: {}, comps: {},
+  };
+  for (const k of ['rom', 'q', 't', 'sym', 'sway']) { const a = valid.filter(r => r.s && r.s[k] != null).map(r => r.s[k]); if (a.length) sm.sub[k] = Math.round(avg(a) * 100); }
+  valid.forEach(r => (r.comps || []).forEach(c => sm.comps[c] = (sm.comps[c] || 0) + 1));
+  if (e.mode === 'alt' || e.mode === 'balance') { sm.sideR = avg(moved.filter(r => r.side === 1).map(r => r.val)); sm.sideL = avg(moved.filter(r => r.side === -1).map(r => r.val)); }
+  if (e.mode === 'both') { sm.sideR = avg(moved.map(r => r.valR)); sm.sideL = avg(moved.map(r => r.valL)); }
+  if (it.sets >= 2) {
+    const f = avg(moved.filter(r => r.set === 1).map(r => r.val)), l = avg(moved.filter(r => r.set === Math.max(...moved.map(x => x.set))).map(r => r.val));
+    if (f != null && l != null && f - e.start > 0 && Math.max(...moved.map(x => x.set)) > 1) sm.fatigue = Math.round((f - l) / (f - e.start) * 100);
+  }
+  return sm;
+}
+function buildSession() {
+  const ex = C.items.map((it, i) => ({ id: it.id, name: EXM[it.id].name, unit: EXM[it.id].unit, target: it.target, sets: it.sets, reps: it.reps, results: C.results[i].reps, sum: summarize(it, C.results[i]) }))
+    .filter(x => x.results.length);
+  const sc = ex.map(x => x.sum.score).filter(v => v != null);
+  const ses = { date: new Date().toISOString(), elder: C.plan.elder, tempo: C.plan.tempo, ex, score: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null };
+  if (!C.sim && ex.length) {
+    const st = loadStore(), er = elderRec(st, ses.elder);
+    er.sessions.push({ date: ses.date, score: ses.score, ex: Object.fromEntries(ex.map(x => [x.id, { avgVal: x.sum.avgVal, score: x.sum.score, done: x.sum.done, total: x.sum.total }])) });
+    if (er.sessions.length > 40) er.sessions.splice(0, er.sessions.length - 40);
+    er.lastReport = ses;
+    saveStore(st);
+  }
+  return ses;
+}
+const fmt = (v, u) => v == null || !Number.isFinite(v) ? '—' : (u === '倍肩寬' ? v.toFixed(2) : Math.round(v)) + (u === '°' ? '°' : u === '%' ? '%' : u === '秒' ? ' 秒' : u === '%肩寬' ? '%' : ' ' + u);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function bars(results, ex) {
+  const e = EXM[ex.id], n = results.length; if (!n) return '';
+  const W = 300, H = 70, bw = W / n;
+  const maxV = Math.max(ex.target, ...results.map(r => r.val || 0)) * 1.1 - (e.mode === 'balance' ? 0 : e.start) || 1;
+  const y = v => H - (Math.max(0, v - (e.mode === 'balance' ? 0 : e.start)) / maxV) * H;
+  let g = `<line x1="0" x2="${W}" y1="${y(ex.target)}" y2="${y(ex.target)}" class="tl"/>`;
+  results.forEach((r, i) => {
+    const cls = r.status === '完成' ? 'ok' : r.status === '未完成' ? 'mid' : r.status === '漏做' ? 'no' : 'na';
+    const h = r.val != null ? H - y(r.val) : 3;
+    g += `<rect x="${i * bw + bw * 0.15}" y="${H - Math.max(h, 2)}" width="${bw * 0.7}" height="${Math.max(h, 2)}" class="${cls}"><title>第${r.set}組第${r.rep}下 ${r.side ? SIDE_NAME[r.side] : ''} ${r.status} ${r.val ?? ''}</title></rect>`;
+    if (i > 0 && results[i - 1].set !== r.set) g += `<line x1="${i * bw}" x2="${i * bw}" y1="0" y2="${H}" class="sl"/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" class="bars" preserveAspectRatio="none">${g}</svg>`;
+}
+function spark(vals) {
+  const v = vals.filter(x => x != null); if (v.length < 2) return '<span class="muted">累積 2 次以上才有趨勢</span>';
+  const W = 140, H = 34, mn = Math.min(...v), mx = Math.max(...v), r = mx - mn || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1)) * W},${H - 3 - ((x - mn) / r) * (H - 6)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" class="spark"><polyline points="${pts}"/><circle cx="${W}" cy="${pts.split(' ').pop().split(',')[1]}" r="3"/></svg>`;
+}
+let lastSession = null;
+function showReport(ses) {
+  lastSession = ses;
+  const st = loadStore(), hist = (st.elders[ses.elder] || { sessions: [] }).sessions;
+  const d = new Date(ses.date);
+  let h = `<header><div><h2>運動教練報告</h2><p>${esc(ses.elder)}・${d.toLocaleDateString('zh-TW')} ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}・節奏${ses.tempo === 'slow' ? '慢' : '中'}${C.sim ? '・<b>模擬資料</b>' : ''}</p></div>
+    <div class="total"><b>${ses.score ?? '—'}</b><span>總分</span></div></header>
+    <p class="legend2">分數 = 活動幅度 40%＋動作品質 25%＋跟上節奏 20%（慢 1 秒內滿分）＋左右對稱 15%（雙側動作）；單腳站 = 撐住時間 50%＋晃動 30%＋代償 20%。</p>`;
+  for (const x of ses.ex) {
+    const e = EXM[x.id], s = x.sum;
+    const subs = [['rom', e.mode === 'balance' ? '撐住時間' : '活動幅度'], ['q', '動作品質'], ['t', '跟上節奏'], ['sym', '左右對稱'], ['sway', '穩定度']].filter(([k]) => s.sub[k] != null)
+      .map(([k, n]) => `<div class="sub"><span>${n}</span><i><b style="width:${s.sub[k]}%"></b></i><em>${s.sub[k]}</em></div>`).join('');
+    const comps = Object.entries(s.comps).map(([c, n]) => `${COMP_NAME[c]} ${n} 次`).join('、') || '無';
+    const side = s.sideR != null || s.sideL != null ? `右 ${fmt(s.sideR, x.unit)}／左 ${fmt(s.sideL, x.unit)}` : '—';
+    const trend = spark(hist.map(hs => hs.ex[x.id] && hs.ex[x.id].avgVal));
+    h += `<section class="exr"><div class="exh"><h3>${esc(x.name)}</h3><span class="sc">${s.score != null ? Math.round(s.score) : '—'}<small> 分</small></span></div>
+      <div class="kv">
+        <div><span>完成</span><b>${s.done} / ${s.total}</b><small>${s.partial ? `未完成 ${s.partial}` : ''}${s.missed ? `・漏做 ${s.missed}` : ''}${s.nodata ? `・資料不足 ${s.nodata}` : ''}</small></div>
+        <div><span>${e.mode === 'balance' ? '平均撐住' : '平均幅度'}</span><b>${fmt(s.avgVal, x.unit)}</b><small>目標 ${fmt(x.target, x.unit)}</small></div>
+        <div><span>最佳</span><b>${fmt(s.bestVal, x.unit)}</b></div>
+        <div><span>左右</span><b class="sm">${side}</b></div>
+        <div><span>疲勞</span><b>${s.fatigue != null ? (s.fatigue > 0 ? `↓${s.fatigue}%` : s.fatigue < 0 ? `↑${-s.fatigue}%` : '0%') : '—'}</b><small>末組比首組</small></div>
+        <div><span>歷次趨勢</span>${trend}</div>
+      </div>
+      <div class="subs">${subs}</div>
+      <p class="cp"><b>代償：</b>${comps}</p>
+      ${bars(x.results, x)}
+    </section>`;
+  }
+  if (!ses.ex.length) h += '<p class="muted">這次沒有完成任何一組，沒有資料可以評分。</p>';
+  h += `<div class="racts noprint"><button id="rCsv">匯出 CSV</button><button id="rPrint">列印</button><button class="go" id="rClose">回到設定</button></div>
+    <p class="muted noprint">紀錄只存在這台裝置的瀏覽器裡。角度由鏡頭關節點估算，供臨床參考，非精密量測。</p>`;
+  $('reportBody').innerHTML = h;
+  $('report').classList.remove('hide');
+  $('rPrint').onclick = () => window.print();
+  $('rClose').onclick = () => { $('report').classList.add('hide'); openSetup(); };
+  $('rCsv').onclick = () => {
+    const rows = [['長輩', '日期', '動作', '組', '下', '側', '狀態', '數值', '單位', '右', '左', '延遲秒', '幅度分', '品質分', '節奏分', '對稱分', '代償', '分數']];
+    for (const x of ses.ex) for (const r of x.results) rows.push([ses.elder, ses.date.slice(0, 16), x.name, r.set, r.rep, r.side ? SIDE_NAME[r.side] : '', r.status, r.val ?? '', x.unit, r.valR ?? '', r.valL ?? '', r.lag ?? '',
+      r.s ? Math.round(r.s.rom * 100) : '', r.s ? Math.round(r.s.q * 100) : '', r.s && r.s.t != null ? Math.round(r.s.t * 100) : '', r.s && r.s.sym != null ? Math.round(r.s.sym * 100) : '', (r.comps || []).map(c => COMP_NAME[c]).join('/'), r.score ?? '']);
+    const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `運動教練_${ses.elder}_${ses.date.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+
+/* ---------- setup screen ---------- */
+let setupState = { tempo: 'slow', rest: 20, voice: true };
+function openSetup() {
+  const st = loadStore();
+  const names = Object.keys(st.elders);
+  const sel = $('elderSel');
+  sel.innerHTML = names.map(n => `<option ${n === st.last ? 'selected' : ''}>${esc(n)}</option>`).join('') + '<option value="__new">＋ 新增長輩…</option>';
+  if (!names.length) sel.value = '__new';
+  $('elderNew').classList.toggle('hide', sel.value !== '__new');
+  renderExList();
+  $('setup').classList.remove('hide');
+}
+function curElder() { const v = $('elderSel').value; return v === '__new' ? $('elderNew').value.trim() : v; }
+function renderExList() {
+  const st = loadStore(), er = st.elders[curElder()] || { targets: {}, plan: null };
+  const plan = er.plan || { items: [{ id: 'arms_up' }, { id: 'side_raise' }, { id: 'knee_ext' }] };
+  const chosen = Object.fromEntries(plan.items.map(i => [i.id, i]));
+  let h = '';
+  for (const [cat, cn] of CATS) {
+    h += `<h4>${cn}</h4>`;
+    for (const e of EX.filter(x => x.cat === cat)) {
+      const c = chosen[e.id], tg = (er.targets && er.targets[e.id]) ?? e.def;
+      h += `<div class="exrow ${c ? 'on' : ''}" data-id="${e.id}">
+        <label class="chk"><input type="checkbox" ${c ? 'checked' : ''}><span>${e.name}</span><em>${e.pos === 'sit' ? '坐' : '站'}${e.mode === 'alt' || e.mode === 'balance' ? '・左右輪流' : ''}</em></label>
+        <div class="ctl">
+          <label>組<input type="number" class="sets" min="1" max="6" value="${(c && c.sets) || 2}"></label>
+          <label>${e.mode === 'balance' ? '次' : '下'}<input type="number" class="reps" min="1" max="20" value="${(c && c.reps) || (e.mode === 'balance' ? 4 : 8)}"></label>
+          <label>目標<input type="number" class="tgt" step="${e.unit === '倍肩寬' ? 0.1 : 1}" value="${tg}"><small>${e.unit}</small></label>
+        </div></div>`;
+    }
+  }
+  $('exList').innerHTML = h;
+  $('exList').querySelectorAll('.exrow input[type=checkbox]').forEach(cb => cb.onchange = () => cb.closest('.exrow').classList.toggle('on', cb.checked));
+  if (er.plan) { setupState.tempo = er.plan.tempo || 'slow'; setupState.rest = er.plan.rest || 20; }
+  document.querySelectorAll('#tempoSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === setupState.tempo));
+  document.querySelectorAll('#restSeg button').forEach(b => b.classList.toggle('on', +b.dataset.v === setupState.rest));
+}
+function readPlan() {
+  const name = curElder();
+  if (!name) { $('setupMsg').textContent = '請先輸入長輩名字'; return null; }
+  const items = [...document.querySelectorAll('#exList .exrow')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => {
+    const e = EXM[r.dataset.id];
+    const num = (sel, lo, hi, d) => { const v = parseFloat(r.querySelector(sel).value); return Number.isFinite(v) ? clamp(v, lo, hi) : d; };
+    return { id: e.id, sets: Math.round(num('.sets', 1, 6, 2)), reps: Math.round(num('.reps', 1, 20, 8)), target: num('.tgt', e.unit === '倍肩寬' ? 1.2 : 1, e.unit === '倍肩寬' ? 4 : 180, e.def) };
+  });
+  if (!items.length) { $('setupMsg').textContent = '請至少勾選一個動作'; return null; }
+  const st = loadStore(), er = elderRec(st, name);
+  items.forEach(i => er.targets[i.id] = i.target);
+  er.plan = { items, tempo: setupState.tempo, rest: setupState.rest };
+  st.last = name; saveStore(st);
+  return { elder: name, items, tempo: setupState.tempo, rest: setupState.rest };
+}
+
+/* ---------- coach wiring ---------- */
+$('coachBtn').onclick = () => { $('intro').classList.add('hide'); openSetup(); };
+$('setupBack').onclick = () => { $('setup').classList.add('hide'); if (!camOn && !demo) $('intro').classList.remove('hide'); };
+$('elderSel').onchange = () => { $('elderNew').classList.toggle('hide', $('elderSel').value !== '__new'); renderExList(); };
+const segs = (id, fn) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
+segs('tempoSeg', v => setupState.tempo = v);
+segs('restSeg', v => setupState.rest = +v);
+segs('voiceSeg', v => setupState.voice = v === '1');
+$('histBtn').onclick = () => {
+  const er = loadStore().elders[curElder()];
+  if (er && er.lastReport) { $('setup').classList.add('hide'); showReport(er.lastReport); }
+  else $('setupMsg').textContent = '這位長輩還沒有報告';
+};
+$('coachGo').onclick = async () => {
+  $('setupMsg').textContent = '';
+  const plan = readPlan(); if (!plan) return;
+  voiceOn = setupState.voice; say('開始囉');           // first utterance inside the tap unlocks speech on phones
+  if (C.sim) { demo = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '模擬'; }
+  else if (!camOn) { const ok = await startCamera($('coachGo'), $('setupMsg')); $('coachGo').textContent = '開始'; $('coachGo').disabled = false; if (!ok) return; }
+  demo = false;
+  $('setup').classList.add('hide'); $('intro').classList.add('hide');
+  sizePip(); frameView(true);
+  startCoach(plan);
+};
+$('cPause').onclick = () => { C.paused = !C.paused; if (C.paused) { window.speechSynthesis && speechSynthesis.cancel(); banner('暫停中', '按「繼續」接著做'); } else banner(''); };
+$('cSkip').onclick = () => { C.paused = false; if (window.speechSynthesis) speechSynthesis.cancel(); nextExercise(); };
+$('cEnd').onclick = () => { C.paused = false; finishCoach(); };
 
 /* ================= loop ================= */
 let prevT = performance.now(), statusT = 0;
@@ -888,13 +1600,15 @@ function loop() {
   requestAnimationFrame(loop);
   const t = performance.now(), dt = Math.min(0.1, (t - prevT) / 1000); prevT = t;
   const now = t / 1000;
-  let frame = null;
-  if (camOn) { try { frame = detect(now); } catch (e) { console.warn(e); } }
-  else if (demo) frame = demoFrame(now);
+  let live = null, frame = null;
+  if (camOn) { try { live = detect(now); } catch (e) { console.warn(e); } }
+  if (C.active) { frame = coachStep(dt, live); if (C.sim) live = C.lastSim; }
+  else frame = demo ? demoFrame(now) : live;
   solve(frame, dt, now);
+  if (C.active) status.body = live && live.pose ? 'full' : 'none';
   controls.update();
   renderer.render(scene, camera);
-  if (!pip.classList.contains('off')) drawPip(frame);
+  if (!pip.classList.contains('off')) drawPip(C.active ? live : frame);
   if (recorder && recorder.state === 'recording') {
     composite();
     const sec = (t - recStart) / 1000;
@@ -903,7 +1617,7 @@ function loop() {
   }
   if (t - statusT > 250) { statusT = t; updateStatus(); }
 }
-window.__avatar = { B, root, status, camera, controls };
+window.__avatar = { B, root, status, camera, controls, C, EX, loadStore };
 loop();
 </script>
 </body>
