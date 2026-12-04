@@ -890,9 +890,21 @@ function touching(t, r){
   return {ok, wrong};
 }
 let wrongCD = 0;
+// 新目標的「上膛」：出現後 ARM_DELAY 秒內不能碰；這段時間手若在目標上，要先移開再碰才算
+const ARM_DELAY = .6;
+function armStep(t, dt, inside){
+  if (t.armed) return true;
+  t.armT = (t.armT ?? ARM_DELAY) - dt;
+  t.hover = inside ? (t.hover || 0) + dt : 0;
+  if (t.armT <= 0 && !inside){ t.armed = true; return true; }
+  t.dwell = 0;
+  if (t.hover > 1 && hintT <= 0) hint('手先移開，再碰一次 👋', 1.6);
+  return false;
+}
 function dwellStep(t, dt){
   if (t.cool > 0){ t.cool -= dt; t.dwell = 0; return null; }
   const tc = touching(t, radius() * (t.rs || 1));
+  if (!armStep(t, dt, !!(tc.ok || tc.wrong))) return null;
   if (tc.ok && S.comp === 'block' && compOn() && (comp.act.size || (comp.raw && comp.raw.length))){
     t.dwell = Math.max(0, t.dwell - dt * 1.5); t.blocked = .25; return null;
   }
@@ -1585,6 +1597,7 @@ M.rhythm = {
     for (const t of game.targets){
       const d = now - t.hitT;
       const tc = touching(t, radius());
+      if (!armStep(t, dt, !!(tc.ok || tc.wrong))) continue;
       if (tc.wrong && !tc.ok && wrongCD <= 0){ game.wrong++; wrongCD = 2.5; hint(t.hand === 'left' ? '用左手碰喔 👈' : '用右手碰喔 👉'); }
       if (tc.ok && d >= -.6){
         t.dead = true; t.by = tc.ok;
@@ -1646,6 +1659,12 @@ function easeElastic(x){ if (x >= 1) return 1; return 1 - Math.pow(2, -9 * x) * 
 function popIn(t){ const age = Math.max(0, game.t - t.born); const e = t.kind === 'fruit' ? easeElastic(age * 1.6) : easeBack(age * 3); return {x: t.x * W, y: t.y * H, rr: radius() * (t.rs || 1) * Math.max(.01, e)}; }
 // 外圈：指定手的顏色＋停留進度＋手別標籤
 function decor(t, x, y, rr){
+  if (!t.armed && !t.done && !t.open && !t.got){
+    ctx.save(); ctx.setLineDash([10 * DPR, 10 * DPR]); ctx.lineWidth = 6 * DPR; ctx.strokeStyle = 'rgba(140,150,170,.9)';
+    ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke(); ctx.restore();
+    if (t.hand) label(t.hand === 'left' ? '左手' : '右手', x, y + rr + 28 * DPR, HAND_COLOR[t.hand], 24);
+    return;
+  }
   ctx.lineWidth = 6 * DPR; ctx.strokeStyle = t.hand ? HAND_COLOR[t.hand] : 'rgba(255,255,255,.9)';
   if (t.blocked > 0){ t.blocked -= 1 / 60; ctx.strokeStyle = '#ff4d4d'; ctx.lineWidth = 10 * DPR; }
   ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke();
