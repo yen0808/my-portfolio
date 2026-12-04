@@ -680,9 +680,11 @@ let phase = 'idle';      // idle | calib | count | play | pause | done
 let calib = null, cal = null, game = null, countT = 0;
 let particles = [], floats = [];
 const PRAISE = ['好棒！', '讚喔！', '真厲害！', '漂亮！', '太好了！', '好身手！'];
-const FRUITS = ['🍎', '🍊', '🍇', '🍑', '🍐', '🍌', '🍓', '🥭', '🍋', '🍒'];
-const SORT_FRUIT = ['🍎', '🍌', '🍇', '🍊', '🍐', '🍓', '🍑', '🍉', '🍍', '🥭'];
+const FRUITS = ['🍎', '🍊', '🍇', '🍉', '🍐', '🍌', '🍓', '🍍', '🍋', '🍒'];   // 選長輩一眼認得的水果
+const SORT_FRUIT = ['🍎', '🍌', '🍇', '🍊', '🍐', '🍓', '🍒', '🍉', '🍍', '🍋'];
 const SORT_VEG = ['🥕', '🥦', '🌽', '🥬', '🥒', '🧅', '🧄', '🍠'];
+// 預先載入向量 emoji（MARKET／SHOP 在後面定義，開始遊戲時再載）
+[...FRUITS, ...SORT_FRUIT, ...SORT_VEG, '🧺', '⭐', '🎵'].forEach(e => setTimeout(() => emojiImg(e), 0));
 const COLORS = [{n:'紅色', c:'#ff3b3b'}, {n:'黃色', c:'#ffd60a'}, {n:'綠色', c:'#2ecc71'}, {n:'藍色', c:'#2f80ff'}, {n:'紫色', c:'#b05cf0'}];
 const HAND_COLOR = {left:'#4fc3f7', right:'#ffb74d'};
 const REACH_BAND = {in:[.4, .78], edge:[.85, 1.0], over:[1.0, 1.12]};
@@ -903,7 +905,7 @@ function armStep(t, dt, inside){
 }
 function dwellStep(t, dt){
   if (t.cool > 0){ t.cool -= dt; t.dwell = 0; return null; }
-  const tc = touching(t, radius() * (t.rs || 1));
+  const tc = touching(t, radius() * (t.rs || 1) * (t.emoji ? 1.15 : 1));   // 水果有白色底盤，碰到底盤邊緣也算
   if (!armStep(t, dt, !!(tc.ok || tc.wrong))) return null;
   if (tc.ok && S.comp === 'block' && compOn() && (comp.act.size || (comp.raw && comp.raw.length))){
     t.dwell = Math.max(0, t.dwell - dt * 1.5); t.blocked = .25; return null;
@@ -1153,20 +1155,16 @@ M.sort = {
       ctx.fillStyle = over ? 'rgba(255,209,102,.35)' : 'rgba(255,255,255,.16)';
       ctx.strokeStyle = over ? '#ffd166' : 'rgba(255,255,255,.7)'; ctx.lineWidth = 5 * DPR;
       ctx.beginPath(); ctx.arc(x, y, rB, 0, 7); ctx.fill(); ctx.stroke();
-      ctx.font = `${rB * .95}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText('🧺', x, y - rB * .12);
+      drawEmoji('🧺', x, y - rB * .12, rB * 1.05);
       label(b.cat === 'fruit' ? '水果' : '蔬菜', x, y + rB * .62, '#ffffff', 30);
     }
     if (!t) return;
     if (t.state === 'carry'){
       const x = t.x * W, y = t.y * H, rr = radius() * .9;
-      ctx.font = `${rr * 1.3}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.emoji, x, y);
+      emojiToken(t.emoji, x, y, rr * 1.15, t.cat === 'fruit' ? '#ffb74d' : '#7cd992');
     } else {
       const {x, y, rr} = popIn(t);
-      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
-      ctx.font = `${rr * 1.25}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.emoji, x, y + rr * .06);
+      emojiToken(t.emoji, x, y, rr * 1.2, t.cat === 'fruit' ? '#ffb74d' : '#7cd992');
       decor(t, x, y, rr);
     }
   }
@@ -1283,11 +1281,10 @@ M.memory = {
       ctx.fillStyle = t.open ? (t.star ? 'rgba(46,125,79,.85)' : 'rgba(90,100,115,.7)') : '#2b5d9b';
       roundRect(x - s, y - s, s * 2, s * 2, s * .3); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4 * DPR; ctx.stroke();
-      const emo = `${s * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      if (m.phase === 'show' && t.star){ ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); }
-      else if (t.open && t.star){ ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); }
+      if (m.phase === 'show' && t.star) drawEmoji('⭐', x, y, s * 1.2);
+      else if (t.open && t.star) drawEmoji('⭐', x, y, s * 1.2);
       else if (t.open){ label('✕', x, y, '#e5e9f0', s / DPR * 1.1); }
-      else if (t.reveal || (m.phase === 'reveal' && t.star)){ ctx.globalAlpha = .6; ctx.font = emo; ctx.fillText('⭐', x, y + s * .05); ctx.globalAlpha = 1; }
+      else if (t.reveal || (m.phase === 'reveal' && t.star)){ ctx.globalAlpha = .6; drawEmoji('⭐', x, y, s * 1.2); ctx.globalAlpha = 1; }
       else if (m.phase === 'recall'){ label('?', x, y + 2 * DPR, 'rgba(255,255,255,.85)', s / DPR * 1.1); }
       if (m.phase === 'recall' && !t.open) decor(t, x, y, s * 1.15);
     }
@@ -1335,8 +1332,8 @@ M.shop = {
       const {x, y, rr} = popIn(t);
       ctx.fillStyle = 'rgba(214,160,96,.85)'; roundRect(x - rr, y - rr, rr * 2, rr * 2, rr * .28); ctx.fill();
       ctx.fillStyle = 'rgba(120,72,30,.9)'; ctx.fillRect(x - rr, y + rr * .62, rr * 2, rr * .2);
-      ctx.font = `${rr * 1.15}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.item.e, x, y - rr * .05);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y - rr * .08, rr * .74, 0, 7); ctx.fill();
+      drawEmoji(t.item.e, x, y - rr * .08, rr * 1.2);
       decor(t, x, y, rr * 1.08);
     }
   }
@@ -1370,6 +1367,7 @@ function shopRoundEnd(){
 // ---- 菜市場：記住清單再買 ----
 const MARKET = [{e:'🥬',n:'高麗菜'},{e:'🥕',n:'紅蘿蔔'},{e:'🍅',n:'番茄'},{e:'🌽',n:'玉米'},{e:'🍌',n:'香蕉'},{e:'🍎',n:'蘋果'},
   {e:'🐟',n:'魚'},{e:'🍗',n:'雞腿'},{e:'🥚',n:'雞蛋'},{e:'🧄',n:'大蒜'},{e:'🍠',n:'地瓜'},{e:'🍊',n:'橘子'},{e:'🍉',n:'西瓜'},{e:'🦐',n:'蝦子'},{e:'🍄',n:'香菇'}];
+[...SHOP, ...MARKET].forEach(it => setTimeout(() => emojiImg(it.e), 0));
 M.market = {
   banner(){
     const m = game.mk; if (!m) return '🧺 去菜市場買菜囉！';
@@ -1409,8 +1407,8 @@ M.market = {
       if (t.reveal){ ctx.fillStyle = `rgba(255,209,102,${.35 + .2 * Math.sin(game.t * 6)})`; ctx.beginPath(); ctx.arc(x, y, rr * 1.3, 0, 7); ctx.fill(); }
       ctx.globalAlpha = t.got ? .45 : 1;
       ctx.fillStyle = 'rgba(244,225,176,.9)'; roundRect(x - rr, y - rr, rr * 2, rr * 2, rr * .3); ctx.fill();
-      ctx.font = `${rr * 1.15}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.item.e, x, y);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, rr * .78, 0, 7); ctx.fill();
+      drawEmoji(t.item.e, x, y, rr * 1.25);
       ctx.globalAlpha = 1;
       if (t.got) label('✓', x + rr * .6, y - rr * .6, '#2ecc71', rr / DPR * .8);
       else if (m.phase === 'buy') decor(t, x, y, rr * 1.08);
@@ -1454,8 +1452,7 @@ function drawList(m, big){
     const cx = x + 20 * DPR + step * (i + .5), cy = y + ch * (big ? .55 : .58);
     const got = game.targets.some(t => t.item === it && t.got);
     ctx.globalAlpha = got && !big ? .35 : 1;
-    ctx.font = `${(big ? 96 : 52) * DPR}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-    ctx.fillText(it.e, cx, cy);
+    drawEmoji(it.e, cx, cy, (big ? 104 : 56) * DPR);
     ctx.fillStyle = '#3d2a10'; ctx.font = `800 ${(big ? 34 : 22) * DPR}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;
     ctx.fillText(it.n, cx, cy + (big ? 80 : 44) * DPR);
     ctx.globalAlpha = 1;
@@ -1616,14 +1613,44 @@ M.rhythm = {
       const k = clamp((t.hitT - now) / appr, 0, 1), d = now - t.hitT;
       const on = d >= -.6 && d <= .7;
       ctx.fillStyle = `hsla(${t.hue},80%,${on ? 62 : 45}%,.75)`; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill();
-      ctx.font = `${rr * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText('🎵', x, y);
+      drawEmoji('🎵', x, y, rr * 1.2);
       ctx.strokeStyle = on ? '#7cfc9a' : '#ffd166'; ctx.lineWidth = (on ? 10 : 6) * DPR;
       ctx.beginPath(); ctx.arc(x, y, rr * (1 + 1.6 * k), 0, 7); ctx.stroke();
       decor(t, x, y, rr);
     }
   }
 };
+
+// ================= 清楚的 emoji =================
+// 系統 emoji 放大會糊、各家平板長得不一樣：改用 Noto Emoji 向量圖（Apache 2.0），先畫成 384px 再縮小貼上，放多大都清楚。
+// 圖還沒載好或載入失敗時，退回系統 emoji。
+const EMOJI_SVG = 'https://cdn.jsdelivr.net/gh/googlefonts/noto-emoji@v2.047/svg/emoji_u';
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const emojiCache = new Map();
+function emojiImg(e){
+  if (emojiCache.has(e)) return emojiCache.get(e);
+  emojiCache.set(e, null);
+  const code = [...e].map(c => c.codePointAt(0)).filter(c => c !== 0xfe0f).map(c => c.toString(16)).join('_');
+  const img = new Image(); img.crossOrigin = 'anonymous';   // 不污染畫布，拍照留念才能存檔
+  img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 384; c.getContext('2d').drawImage(img, 0, 0, 384, 384); emojiCache.set(e, c); };
+  img.src = EMOJI_SVG + code + '.svg';
+  return null;
+}
+function drawEmoji(e, x, y, size){
+  if (!(size > 1)) return;
+  const im = emojiImg(e);
+  if (im) ctx.drawImage(im, x - size / 2, y - size / 2, size, size);
+  else { ctx.font = `${size * .9}px ${EMOJI_FONT}`; ctx.fillText(e, x, y + size * .04); }
+}
+// 白色底盤＋粗色環＋外圈深色細線：不管鏡頭背景亮或暗都跳得出來
+function emojiToken(e, x, y, R, ring = '#ffd166'){
+  if (!(R > 3 * DPR)) return;   // 彈出動畫剛開始時太小，先不畫
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 16 * DPR; ctx.shadowOffsetY = 4 * DPR;
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.restore();
+  ctx.lineWidth = 7 * DPR; ctx.strokeStyle = ring; ctx.beginPath(); ctx.arc(x, y, R - 2 * DPR, 0, 7); ctx.stroke();
+  ctx.lineWidth = 2 * DPR; ctx.strokeStyle = 'rgba(15,27,45,.6)'; ctx.beginPath(); ctx.arc(x, y, R + 2 * DPR, 0, 7); ctx.stroke();
+  drawEmoji(e, x, y, R * 1.45);
+}
 
 // ================= 繪圖 =================
 function burst(x, y, color){
@@ -1688,13 +1715,11 @@ function drawSingles(){
     } else {
       rr *= 1.18;
       const pulse = .5 + .5 * Math.sin(age * 4.5);
-      const g = ctx.createRadialGradient(x, y, rr * .9, x, y, rr * (1.55 + .2 * pulse));
+      const g = ctx.createRadialGradient(x, y, rr * .9, x, y, rr * (1.55 + .2 * pulse));   // 外圈呼吸光
       g.addColorStop(0, `rgba(255,214,90,${.55 + .35 * pulse})`); g.addColorStop(1, 'rgba(255,214,90,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr * (1.55 + .2 * pulse), 0, 7); ctx.fill();
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18 * DPR; ctx.shadowOffsetY = 4 * DPR;
-      ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.fill(); ctx.restore();
-      ctx.font = `${rr * 1.35}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-      ctx.fillText(t.emoji, x, y + rr * .07);
+      rr *= 1.1;
+      emojiToken(t.emoji, x, y, rr);
     }
     decor(t, x, y, rr);
     ctx.globalAlpha = 1;
