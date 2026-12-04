@@ -132,13 +132,24 @@ tr.cur td{color:var(--acc)}
     </div>
   </div>
 
-  <div class="row" id="tempoRow"><label>音樂速度</label>
-    <div class="seg" data-key="tempo">
-      <button data-v="slow">慢<small>66 拍／分</small></button>
-      <button data-v="mid">中<small>80 拍／分</small></button>
-      <button data-v="fast">快<small>96 拍／分</small></button>
+  <div class="row" id="tempoRow"><label>選歌（真實錄音，皆為公有領域）</label>
+    <div class="seg g3" data-key="song">
+      <button data-v="random">🎲 每回合隨機</button>
+      <button data-v="radetzky">拉德茨基進行曲<small>新年音樂會拍手曲・留聲機版</small></button>
+      <button data-v="danube">藍色多瑙河<small>圓舞曲・1906 年留聲機版</small></button>
+      <button data-v="mozart40">莫札特第 40 號<small>交響曲第一樂章</small></button>
+      <button data-v="mountain">山魔王的大殿<small>越來越快</small></button>
+      <button data-v="fairest">美中之美進行曲<small>蘇沙・海軍陸戰隊樂隊</small></button>
+      <button data-v="artillery">砲兵進行曲<small>蘇沙・海軍陸戰隊樂隊</small></button>
+      <button data-v="synth">原創合成旋律<small>不用下載</small></button>
     </div>
-    <div class="note">旋律是程式現場產生的懷舊風曲子，每次都不太一樣。每兩拍出現一個目標，圈圈縮到剛好時碰到最準。</div>
+    <label style="margin-top:12px">目標出現的頻率（都會對準歌曲的拍子）</label>
+    <div class="seg" data-key="tempo">
+      <button data-v="slow">少<small>約 2.6 秒一個</small></button>
+      <button data-v="mid">中<small>約 2 秒一個</small></button>
+      <button data-v="fast">多<small>約 1.5 秒一個</small></button>
+    </div>
+    <div class="note">圈圈會在歌曲的拍子上剛好縮到目標大小，那一刻碰到就是「完美」。第一次播放某首歌會先下載約 2–3 MB。錄音來源與授權見 <a href="music/CREDITS.md" style="color:var(--acc)" target="_blank">音樂來源</a>。</div>
   </div>
 
   <div class="grid2">
@@ -367,7 +378,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.elders = db.elders || {};
-const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on'}, db.settings || {});
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random'}, db.settings || {});
 function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 
 // ================= 設定畫面 =================
@@ -761,15 +772,29 @@ function finishCalib(){
 async function beginRhythmCheck(){
   phase = 'audiocheck'; $('#hud').style.visibility = 'hidden'; setBanner('');
   audioInit();
-  if (await waitAudio(400)){ beginCount(); return; }
+  if (await waitAudio(400)){ prepareSong(); return; }
   panel('開啟音樂 🔊', '平板把聲音暫停了。請點下面的按鈕開啟音樂；也請確認平板音量有開、側邊靜音鍵沒打開。', [
     ['🔊 開啟音樂並開始', async () => {
       audioInit(); tone(523, .15); tone(784, .2, 'sine', .25, .12);
-      if (await waitAudio(1500)) beginCount();
+      if (await waitAudio(1500)) prepareSong();
       else $('#pD').textContent = '還是沒有聲音。請檢查音量與靜音鍵後再點一次，或選「不要音樂」。';
     }],
-    ['不要音樂，直接開始', () => beginCount(), true]
+    ['不要音樂，直接開始', () => { pickedSong = null; beginCount(); }, true]
   ]);
+}
+async function prepareSong(){
+  const keys = Object.keys(SONGS);
+  let key = S.song === 'random' ? pick(keys) : S.song;
+  if (key === 'synth' || !SONGS[key]){ pickedSong = null; beginCount(); return; }
+  panel('載入音樂中… 🎵', `「${SONGS[key]}」第一次播放要下載幾秒鐘。`, []);
+  try {
+    const t = loadSong(key), timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000));
+    const s = await Promise.race([t, timeout]);
+    pickedSong = {key, name: SONGS[key], buf: s.buf, info: s.info};
+  } catch (e) {
+    pickedSong = null; hint('歌曲下載失敗，這回合改用原創旋律', 3);
+  }
+  if (phase === 'audiocheck') beginCount();
 }
 function beginCount(){
   phase = 'count'; setTimeout(soundBtnSync, 0); countT = 3.2; panel(null);
@@ -1427,6 +1452,32 @@ function drawList(m, big){
 
 // ---- 老歌打節拍（原創懷舊風旋律，WebAudio 即時合成） ----
 const BPM = {slow: 66, mid: 80, fast: 96};
+const GAP = {slow: 2.6, mid: 2.0, fast: 1.5};
+const SONGS = {radetzky: '拉德茨基進行曲', danube: '藍色多瑙河', mozart40: '莫札特第 40 號交響曲', mountain: '山魔王的大殿', fairest: '美中之美進行曲', artillery: '砲兵進行曲'};
+const MUSIC_BASE = location.pathname.includes('/reach-star') ? '/reach-star/music/' : 'music/';
+let beatMap = null; const songBufs = {};
+async function loadSong(key){
+  if (!beatMap) beatMap = await (await fetch(MUSIC_BASE + 'beats.json')).json();
+  if (!songBufs[key]){
+    const ab = await (await fetch(MUSIC_BASE + key + '.mp3')).arrayBuffer();
+    songBufs[key] = await new Promise((res, rej) => { const p = ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  }
+  return {buf: songBufs[key], info: beatMap[key]};
+}
+// 從拍點挑出目標時間：只用強拍相位上的拍子，且間隔至少接近設定的秒數（曲子變快時自動跳過幾拍）
+function buildHits(info, gap){
+  const out = [], m = info.meter || 1, ph = info.phase || 0; let last = -1e9;
+  for (let loop = 0; loop < 6; loop++){
+    for (let i = 0; i < info.beats.length; i++){
+      if (((i - ph) % m + m) % m) continue;
+      const t = info.beats[i] + loop * info.dur;
+      if (t < 2.2) continue;
+      if (t - last >= gap * .85){ out.push(t); last = t; }
+    }
+  }
+  return out;
+}
+let pickedSong = null;
 const midiHz = n => 440 * Math.pow(2, (n - 69) / 12);
 function makeSong(){
   const prog = [0, 1, 2, 3, 0, 1, 3, 0];
@@ -1485,21 +1536,45 @@ function scheduleMusic(r, now){
 M.rhythm = {
   init(){
     const spb = 60 / (BPM[S.tempo] || 80);
-    game.rh = {spb, t0: null, nextBeat: 0, nextNote: 4, song: makeSong(), perfect: 0, side: 'L', useAC: !!(ac && ac.state === 'running')};
+    game.rh = {spb, t0: null, nextBeat: 0, nextNote: 4, song: makeSong(), perfect: 0, side: 'L', useAC: !!(ac && ac.state === 'running'),
+      real: pickedSong, hits: null, hi: 0, appr: 2 * spb, src: null, songKey: pickedSong ? pickedSong.key : 'synth'};
   },
-  banner(){ return '🎵 跟著音樂，圈圈縮到剛好時碰！'; },
+  banner(){ const r = game.rh; return r && r.real ? `🎵 ${r.real.name}　圈圈縮到剛好時碰！` : '🎵 跟著音樂，圈圈縮到剛好時碰！'; },
   update(dt){
     const r = game.rh, now = rnow();
-    if (r.t0 == null){ r.useAC = audioOK(); r.t0 = rnow() + .5; scheduleMusic(r, rnow()); return; }
+    if (r.t0 == null){
+      r.useAC = audioOK();
+      if (r.real && r.useAC){
+        // 播放真實錄音；目標時間＝歌曲拍點
+        r.t0 = ac.currentTime + .35;
+        const src = ac.createBufferSource(), g = ac.createGain();
+        src.buffer = r.real.buf; src.loop = true; g.gain.value = 1;
+        src.connect(g); g.connect(ac.destination); src.start(r.t0);
+        r.src = src; r.gain = g;
+        const gap = GAP[S.tempo] || 2;
+        r.hits = buildHits(r.real.info, gap); r.appr = clamp(gap, 1.3, 2.2);
+      } else { r.real = null; r.songKey = 'synth'; r.t0 = rnow() + .5; scheduleMusic(r, rnow()); }
+      return;
+    }
     if (r.useAC && !audioOK()){
       // 音樂被系統暫停：時間也停住，等治療師點「開啟聲音」
       if (!rhStall){ rhStall = true; soundBtnSync(); try { ac.resume().catch(() => {}); } catch (e) {} }
       return;
     }
     if (rhStall){ rhStall = false; soundBtnSync(); }
-    scheduleMusic(r, now);
+    if (r.real){
+      while (r.hi < r.hits.length && r.t0 + r.hits[r.hi] - r.appr <= now){
+        const hitT = r.t0 + r.hits[r.hi], rr = radius(), hand = requiredHand();
+        r.side = r.side === 'L' ? 'R' : 'L';
+        const p = sampleTarget(hand, rr, {avoid: game.lastPos ? [game.lastPos] : [], side: r.side});
+        game.lastPos = p;
+        game.targets.push(mkTarget(p, {hand, hitT, appear: hitT - r.appr, hue: Math.floor(Math.random() * 360)}));
+        r.hi++;
+      }
+    }
+    if (!r.real) scheduleMusic(r, now);
     const appr = 2 * r.spb;
-    while (r.t0 + r.nextNote * r.spb - appr <= now){
+    while (!r.real && r.t0 + r.nextNote * r.spb - appr <= now){
       const hitT = r.t0 + r.nextNote * r.spb, rr = radius(), hand = requiredHand();
       r.side = r.side === 'L' ? 'R' : 'L';
       const p = sampleTarget(hand, rr, {avoid: game.lastPos ? [game.lastPos] : [], side: r.side});
@@ -1521,7 +1596,7 @@ M.rhythm = {
     }
   },
   draw(){
-    const now = rnow(), appr = 2 * game.rh.spb;
+    const now = rnow(), appr = game.rh.real ? game.rh.appr : 2 * game.rh.spb;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const t of game.targets){
       const x = t.x * W, y = t.y * H, rr = radius();
@@ -1692,10 +1767,13 @@ function finish(){
     midX: +game.midX.toFixed(4), aspect: +(H / W).toFixed(4), hull: hullN, calibArea: hullN ? +(area(hullN) * 100).toFixed(1) : null,
     compOn: game.compOn, compMode: game.compOn ? S.comp : 'off', compSens: S.compSens, compEp: {...comp.ep},
     compTime: Object.fromEntries(Object.entries(comp.time).map(([k, v]) => [k, +v.toFixed(1)])),
-    durSet: game.dur, tempo: S.mode === 'rhythm' ? S.tempo : undefined, perfect: game.rh ? game.rh.perfect : undefined,
+    durSet: game.dur, tempo: S.mode === 'rhythm' ? S.tempo : undefined, perfect: game.rh ? game.rh.perfect : undefined, song: game.rh ? game.rh.songKey : undefined,
     prevBest: game.record, newRecord: game.broke,
     note: '', events: game.events};
   rhythmPause(false);
+  if (game.rh && game.rh.src){
+    try { const g = game.rh.gain, t = ac.currentTime; g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 1.2); game.rh.src.stop(t + 1.3); } catch (err) {}
+  }
   e.sessions.push(sess); if (e.sessions.length > 300) e.sessions.shift(); save();
   chord();
   heatScope = 'one';
@@ -1732,7 +1810,7 @@ function renderReport(s, fresh){
   if (s.wrong) items.push(['用錯手提醒', s.wrong + ' 次']);
   if (s.mode === 'order' || s.mode === 'memory') items.push(['結束時難度', s.level ?? '–']);
   if (s.mode === 'bubble') items.push(['泡泡停留（結束）', s.life + ' 秒']);
-  if (s.mode === 'rhythm') items.push(['完美節拍', (s.perfect || 0) + ' 個'], ['音樂速度', {slow:'慢', mid:'中', fast:'快'}[s.tempo] || '–']);
+  if (s.mode === 'rhythm') items.push(['完美節拍', (s.perfect || 0) + ' 個'], ['歌曲', SONGS[s.song] || '原創合成旋律'], ['目標頻率', {slow:'少', mid:'中', fast:'多'}[s.tempo] || '–']);
   if (s.mode === 'shop' || s.mode === 'market') items.push(['結束時難度', s.level ?? '–']);
   if (s.prevBest != null) items.push(['之前最佳', s.prevBest + ' 個']);
   if (s.neglect && s.neglect !== 'off' && s.mode !== 'sort') items.push([`${s.neglect === 'left' ? '左' : '右'}側推進程度`, Math.round((s.neg || 0) * 100) + '%']);
@@ -1940,6 +2018,7 @@ window.__rs = {
   comp: () => comp,
   rnow: () => rnow(), photos: () => photos.length,
   ac: () => ac, master: () => master,
+  loadSong: async (k) => { const x = await loadSong(k); return {dur: x.buf.duration, beats: x.info.beats.length, hits: buildHits(x.info, 2).length}; },
   sample: (n) => { const out = []; for (let i = 0; i < n; i++){ const p = sampleTarget(null, radius(), {avoid: game.lastPos ? [game.lastPos] : []}); game.lastPos = p; out.push({x: p.x / W, y: p.y / H}); } return out; },
   game: () => game, phase: () => phase, finish, M
 };
