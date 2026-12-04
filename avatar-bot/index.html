@@ -511,6 +511,28 @@ function twistAbout(q, ax) {
   t.normalize(); if (t.w < 0) t.set(-t.x, -t.y, -t.z, -t.w);
   return t;
 }
+// like aim(), but also twists the segment about its own axis so the next segment bends in one plane only
+// (elbow and knee are hinges) — this is what makes the upper arm / thigh rotate like a real humerus / femur
+function aimHinge(n, pw, d, dChild, flexLocal, k) {
+  const rest = n.userData.rest;
+  const local = d.clone().normalize().applyQuaternion(_q.copy(pw).invert());
+  const qa = new THREE.Quaternion().setFromUnitVectors(rest, local);
+  if (dChild) {
+    const bend = d.angleTo(dChild) * D;
+    const w = smooth((bend - 12) / 25);
+    if (w > 0) {
+      const c = dChild.clone().normalize().applyQuaternion(pw.clone().multiply(qa).invert());
+      const perp = c.addScaledVector(rest, -c.dot(rest));
+      if (perp.lengthSq() > 1e-6) {
+        perp.normalize();
+        const phi = Math.atan2(rest.dot(V3().crossVectors(flexLocal, perp)), flexLocal.dot(perp));
+        qa.multiply(new THREE.Quaternion().setFromAxisAngle(rest, phi * w));
+      }
+    }
+  }
+  n.quaternion.slerp(qa, k);
+  return pw.clone().multiply(n.quaternion);
+}
 function settle(n, pw, target, k) { n.quaternion.slerp(target || QI, k); return pw.clone().multiply(n.quaternion); }
 const vis = (lm, i) => (lm[i].visibility ?? 1);
 
@@ -533,6 +555,8 @@ function solve(frame, dt, now) {
   if (P && now - lastSeen > 2) resetHeadCal(); // person (re)entered: relearn neutral head position
   if (P) lastSeen = now;
   const tracking = !!P;
+  // the coach robot copies exact demo angles, so no amplification there
+  const exact = !!(frame && frame.puppet), gW = exact ? 1 : WAIST_GAIN, gH = exact ? 1 : HEAD_GAIN, gHa = exact ? 1 : HAND_GAIN;
 
   // ---- torso ----
   let Wh;
@@ -546,9 +570,9 @@ function solve(frame, dt, now) {
     let upAmp = Y.clone(), upPel = Y.clone();
     if (leanAx.lengthSq() > 1e-8) {
       leanAx.normalize();
-      const la = Math.min(lean * WAIST_GAIN, 1.6);
+      const la = Math.min(lean * gW, 1.6);
       upAmp.applyAxisAngle(leanAx, la);
-      if (hipVis > 0.5) upPel.applyAxisAngle(leanAx, la * PELVIS_SHARE);
+      if (hipVis > 0.5) upPel.applyAxisAngle(leanAx, la * (exact ? 0.35 : PELVIS_SHARE));
     }
     const chestQ = basisQ(P[12].clone().sub(P[11]), upAmp);
     const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), upPel)
@@ -557,7 +581,7 @@ function solve(frame, dt, now) {
     Wh = B.hips.quaternion.clone();
     // pelvis→chest rotation, twist amplified, then spread over the three spine segments
     const e = new THREE.Euler().setFromQuaternion(Wh.clone().invert().multiply(chestQ), 'YXZ');
-    e.y = clamp(e.y * WAIST_GAIN, -1.2, 1.2);
+    e.y = clamp(e.y * gW, -1.2, 1.2);
     B.spine.forEach((n, i) => {
       const w = SPINE_W[i];
       n.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(e.x * w.x, e.y * w.y, e.z * w.z, 'YXZ')), k);
@@ -580,7 +604,7 @@ function solve(frame, dt, now) {
       const roll = Math.atan2(-uy, -ux);
       const headQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
       const he = new THREE.Euler().setFromQuaternion(spineWorld(Wh).invert().multiply(headQ), 'YXZ');
-      he.set(clamp(he.x * HEAD_GAIN, -1.0, 1.0), clamp(he.y * HEAD_GAIN, -1.5, 1.5), clamp(he.z * HEAD_GAIN, -0.8, 0.8), 'YXZ');
+      he.set(clamp(he.x * gH, -1.0, 1.0), clamp(he.y * gH, -1.5, 1.5), clamp(he.z * gH, -0.8, 0.8), 'YXZ');
       const hf = new THREE.Quaternion().setFromEuler(he);
       B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
       B.head.quaternion.slerp(QI.clone().slerp(hf, 0.65), k);
@@ -616,7 +640,7 @@ function solve(frame, dt, now) {
     let Wua, Wfa;
     const armVis = P ? Math.min(vis(lm, L.sh), vis(lm, L.el)) : 0;
     if (P && armVis > 0.35) {
-      Wua = aim(S.ua, Wc, P[L.el].clone().sub(P[L.sh]), k);
+      Wua = aimHinge(S.ua, Wc, P[L.el].clone().sub(P[L.sh]), vis(lm, L.wr) > 0.3 ? P[L.wr].clone().sub(P[L.el]) : null, V3(0, 0, 1), k);
       if (vis(lm, L.wr) > 0.3) {
         // elbow bend, plus forearm pronation/supination: the twist of the hand around the forearm goes into the forearm
         const dl = P[L.wr].clone().sub(P[L.el]).normalize().applyQuaternion(Wua.clone().invert());
@@ -638,7 +662,7 @@ function solve(frame, dt, now) {
       const loc = Wfa.clone().invert().multiply(tq);
       const tw = twistAbout(loc, S.fa.userData.rest);
       const swing = loc.multiply(tw.invert());
-      S.hand.quaternion.slerp(amp(swing, HAND_GAIN, 1.45), k);
+      S.hand.quaternion.slerp(amp(swing, gHa, 1.45), k);
     } else S.hand.quaternion.slerp(QI, kIdle);
     const Wha = Wfa.clone().multiply(S.hand.quaternion);
     S.fingers.forEach((segs, fi) => {
@@ -655,7 +679,7 @@ function solve(frame, dt, now) {
     const legVis = P ? Math.min(vis(lm, L.hip), vis(lm, L.kn), vis(lm, L.an)) : 0;
     if (P && legVis > 0.55) {
       legCount++;
-      const Wt = aim(S.th, Wh, P[L.kn].clone().sub(P[L.hip]), k);
+      const Wt = aimHinge(S.th, Wh, P[L.kn].clone().sub(P[L.hip]), P[L.an].clone().sub(P[L.kn]), V3(0, 0, -1), k);
       const Ws = aim(S.sh, Wt, P[L.an].clone().sub(P[L.kn]), k);
       if (vis(lm, L.ft) > 0.4) aim(S.ft, Ws, P[L.ft].clone().sub(P[L.an]), k); else settle(S.ft, Ws, null, kIdle);
     } else {
@@ -682,7 +706,9 @@ function solve(frame, dt, now) {
     targetX = clamp(-((n[23].x + n[24].x) / 2 - 0.5) * 2.4, -1.3, 1.3);
   }
   root.position.x += (targetX - root.position.x) * (1 - Math.pow(0.02, dt));
-  ring.position.x = root.position.x;
+  const targetZ = frame && frame.rootZ != null ? frame.rootZ : 0;   // coach demos keep the feet planted (e.g. sit-to-stand)
+  root.position.z += (targetZ - root.position.z) * (1 - Math.pow(0.002, dt));
+  ring.position.set(root.position.x, ring.position.y, root.position.z);
 
   status.body = tracking ? (legsOn ? 'full' : 'upper') : (now - lastSeen < 1 ? 'upper' : 'none');
   status.hands = handCount;
@@ -1009,9 +1035,13 @@ const DOWN = V3(0, -1, 0);
 const RX = a => new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), a);
 const RY = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), a);
 const RZ = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), a);
-const SIT = () => ({ seat: 1, arm: { 1: { flex: 0.35, abd: 0.1, elbow: 1.1 }, [-1]: { flex: 0.35, abd: 0.1, elbow: 1.1 } }, leg: { 1: { hip: 1.57, knee: 1.57, abd: 0.12 }, [-1]: { hip: 1.57, knee: 1.57, abd: 0.12 } } });
-const STAND = () => ({ seat: 0, arm: { 1: { flex: 0.05, abd: 0.12, elbow: 0.15 }, [-1]: { flex: 0.05, abd: 0.12, elbow: 0.15 } }, leg: { 1: { hip: 0, knee: 0, abd: 0.05 }, [-1]: { hip: 0, knee: 0, abd: 0.05 } } });
+const LAP = { flex: 0.06, abd: 0.02, elbow: 1.0, pro: 1.5 };            // hands resting on the thighs, palms down
+const SIT = () => ({ seat: 1, arm: { 1: { ...LAP }, [-1]: { ...LAP } }, leg: { 1: { hip: 1.57, knee: 1.57, abd: 0.12 }, [-1]: { hip: 1.57, knee: 1.57, abd: 0.12 } } });
+const HANG = { flex: 0.05, abd: 0.1, elbow: 0.15, pro: 0 };            // arms by the sides, palms facing the body
+const STAND = () => ({ seat: 0, arm: { 1: { ...HANG }, [-1]: { ...HANG } }, leg: { 1: { hip: 0, knee: 0, abd: 0.05 }, [-1]: { hip: 0, knee: 0, abd: 0.05 } } });
 const bothArms = (o, a) => { o.arm[1] = { ...a }; o.arm[-1] = { ...a }; return o; };
+// arms folded across the chest (hands to the opposite shoulders): humerus internally rotated; left forearm sits just below the right
+const crossArms = o => { o.arm[1] = { flex: 0.95, abd: -0.1, elbow: 1.95, er: -1.55, pro: 0.3 }; o.arm[-1] = { flex: 0.82, abd: -0.1, elbow: 2.0, er: -1.5, pro: 0.3 }; return o; };
 function puppet(o) {
   const P = new Array(33);
   const tq = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.flex || 0, o.rot || 0, -(o.bend || 0), 'YXZ'));
@@ -1027,15 +1057,18 @@ function puppet(o) {
   for (let i = 1; i <= 6; i++) P[i] = P[0].clone().addScaledVector(up, 0.03).addScaledVector(tx, (i <= 3 ? -1 : 1) * 0.015 * ((i - 1) % 3 + 1));
   P[9] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, -0.02); P[10] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, 0.02);
   for (const s of SIDES) {
+    // arm chain from the anatomical position (arm hanging, thumb forward):
+    // flex = forward raise, abd = side raise, hab = horizontal abduction, er = external(+)/internal(−) rotation of the humerus,
+    // elbow = flexion, pro = forearm pronation(+)/supination(−)
     const a = o.arm[s], L = PL[s];
-    const base = RY(s * (a.hab || 0)).multiply(RZ(s * (a.abd || 0)));
-    const d1 = T(DOWN.clone().applyQuaternion(base.clone().multiply(RX(-(a.flex || 0)))));
-    const d2 = T(DOWN.clone().applyQuaternion(base.clone().multiply(RX(-((a.flex || 0) + (a.elbow || 0))))));
+    const Rup = tq.clone().multiply(RY(s * (a.hab || 0))).multiply(RZ(s * (a.abd || 0))).multiply(RX(-(a.flex || 0)));
+    const d1 = DOWN.clone().applyQuaternion(Rup);
+    const fh = DOWN.clone().applyQuaternion(RX(-(a.elbow || 0)));
+    const d2 = fh.clone().applyQuaternion(Rup);
+    const tv = V3(0, 0, 1).applyQuaternion(RX(-(a.elbow || 0))).applyAxisAngle(fh, s * (a.pro || 0)).applyQuaternion(Rup);
+    if (a.er) { const q = new THREE.Quaternion().setFromAxisAngle(d1, -s * a.er); d2.applyQuaternion(q); tv.applyQuaternion(q); }
     P[L.el] = P[L.sh].clone().addScaledVector(d1, 0.28);
     P[L.wr] = P[L.el].clone().addScaledVector(d2, 0.26);
-    let tv = V3(0, 0, 1).addScaledVector(d2, -d2.z);
-    if (tv.length() < 0.3) tv = V3(0, 1, 0).addScaledVector(d2, -d2.y);
-    tv.normalize();
     P[L.ix] = P[L.wr].clone().addScaledVector(d2, 0.08).addScaledVector(tv, 0.03);
     P[L.pk] = P[L.wr].clone().addScaledVector(d2, 0.07).addScaledVector(tv, -0.03);
     P[s === 1 ? 22 : 21] = P[L.wr].clone().addScaledVector(d2, 0.03).addScaledVector(tv, 0.05);
@@ -1052,6 +1085,8 @@ function puppet(o) {
   }
   const sx = o.shift || 0, hh = 0.09 - Math.min(P[27].y, P[28].y); // hip height above the floor
   return {
+    puppet: true,
+    rootZ: o.anchor != null ? o.anchor - (P[27].z + P[28].z) / 2 : null,
     pose: {
       world: P.map(v => ({ x: -v.x, y: -v.y, z: -v.z, visibility: 0.99 })),
       norm: P.map(v => ({ x: 0.5 - (v.x + sx) * 0.32, y: 0.78 - (v.y + hh) * 0.32, z: 0, visibility: 0.99 })),
@@ -1109,39 +1144,39 @@ const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'
 const EX = [
   { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
     need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s),
-    robot: p => bothArms(SIT(), { flex: lerp(0.35, 2.55, p), abd: lerp(0.1, 0.15, p), elbow: lerp(1.1, 0.1, Math.min(1, p * 2)) }) },
+    robot: p => bothArms(SIT(), { flex: lerp(0.06, 2.6, p), abd: lerp(0.02, 0.12, p), elbow: lerp(1.0, 0.08, Math.min(1, p * 1.6)), pro: lerp(1.5, 0, Math.min(1, p * 1.6)) }) },
   { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
     need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s),
-    robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.18, 1.62, p), elbow: 0.12 }) },
+    robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
   { id: 'chest_open', cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
     need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
-    robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.12, 1.35, p), elbow: 0.12 }) },
+    robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.08, 1.3, p), elbow: 0.1, pro: 0 }) },
   { id: 'curl', cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
     need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s),
-    robot: p => bothArms(SIT(), { flex: 0.12, abd: 0.15, elbow: lerp(0.15, 2.2, p) }) },
+    robot: p => bothArms(SIT(), { flex: 0.08, abd: 0.12, elbow: lerp(0.12, 2.25, p), pro: -1.45 }) },
   { id: 'trunk_rot', cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
     need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist),
-    robot: (p, s) => Object.assign(bothArms(SIT(), { flex: 0.75, abd: 0.25, hab: -0.35, elbow: 2.1 }), { rot: s * 0.6 * p }) },
+    robot: (p, s) => Object.assign(crossArms(SIT()), { rot: s * 0.6 * p }) },
   { id: 'side_bend', cat: 'trunk', name: '坐姿側彎', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面', tip: '坐直，身體往一側彎，手往地板方向滑',
     need: [11, 12, 23, 24], comps: ['sag'], val: (G, s, B0) => -s * (G_.lat(G) - B0.lat),
-    robot: (p, s) => { const o = bothArms(SIT(), { flex: 0.05, abd: 0.15, elbow: 0.1 }); o.bend = s * 0.42 * p; return o; } },
+    robot: (p, s) => { const o = bothArms(SIT(), { flex: 0.03, abd: 0.12, elbow: 0.1, pro: 0 }); o.bend = s * 0.42 * p; return o; } },
   { id: 'forward_reach', cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
     need: [11, 12, 23, 24], comps: ['lat'],
     val: (G, s, B0) => Math.max(Math.acos(clamp(G_.torso(G) / B0.torso, 0, 1)) * D, Math.abs(G_.sag(G) - B0.sag)),
-    robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.35, 1.1, p), abd: 0.12, elbow: lerp(1.1, 0.15, p) }), { flex: 0.65 * p }) },
+    robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.06, 1.3, p), abd: 0.02, elbow: lerp(1.0, 0.2, p), pro: 1.5 }), { flex: 0.6 * p }) },   // arm angles are relative to the trunk: hands slide along the thighs to the knees
   { id: 'knee_ext', cat: 'lower', name: '坐姿伸膝', pos: 'sit', mode: 'alt', unit: '°', def: 60, start: 0, cam: '正面，拍到腳', tip: '坐著把小腿往前踢直，停一下再放下',
     need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.acos(clamp((G.N[PL[s].an].y - G.N[PL[s].kn].y) / B0.shin[s], 0, 1)) * D,
     robot: (p, s) => { const o = SIT(); o.leg[s].knee = lerp(1.57, 0.12, p); return o; } },
   { id: 'march', cat: 'lower', name: '坐姿抬膝', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面，拍到腳', tip: '坐著把膝蓋往上抬，像原地踏步',
     need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
-    robot: (p, s) => { const o = SIT(); o.leg[s].hip = lerp(1.57, 2.05, p); return o; } },
+    robot: (p, s) => { const o = SIT(); o.leg[s].hip = o.leg[s].knee = lerp(1.57, 2.0, p); return o; } },   // shin stays vertical, foot lifts straight up
   { id: 'sit_stand', cat: 'stand', name: '坐到站', pos: 'sit', mode: 'single', unit: '%', def: 100, start: 0, cam: '斜前方，全身入鏡', tip: '身體前傾、雙手抱胸，站起來再慢慢坐下',
     need: [23, 24, 25, 26], comps: ['handKnee', 'hipShift'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
-    robot: p => { const o = bothArms(SIT(), { flex: 0.75, abd: 0.25, hab: -0.35, elbow: 2.1 }); const e = smooth(p);
+    robot: p => { const o = crossArms(SIT()); o.anchor = 0.42; const e = smooth(p);
       for (const s of SIDES) { o.leg[s].hip = o.leg[s].knee = lerp(1.57, 0, e); o.leg[s].abd = lerp(0.12, 0.05, e); } o.flex = 0.6 * Math.sin(Math.PI * Math.min(1, p * 1.15)); return o; } },
-  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，屁股往後坐、膝蓋微彎，再站直',
+  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '雙手往前平舉保持平衡（或扶椅背），屁股往後坐、膝蓋微彎，再站直',
     need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
-    robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 0.9, p), abd: 0.12, elbow: 0.15 }); for (const s of SIDES) { o.leg[s].hip = 0.75 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.35 * p; return o; } },
+    robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 1.3, p), abd: 0.08, elbow: 0.1, pro: lerp(0, 1.5, p) }); o.anchor = 0; for (const s of SIDES) { o.leg[s].hip = 0.8 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.4 * p; return o; } },
   { id: 'side_leg', cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
     need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: (G, s, B0) => -s * (G_.legAng(G, s) - B0.legAng[s]),
     robot: (p, s) => { const o = STAND(); o.leg[s].abd = lerp(0.05, 0.55, p); o.bend = -s * 0.05 * p; return o; } },
@@ -1150,7 +1185,7 @@ const EX = [
     robot: (p, s) => { const o = STAND(); for (const t of SIDES) o.leg[t].abd = 0.12; o.tilt = -s * 0.16 * p; o.shift = s * 0.1 * p; return o; } },
   { id: 'single_leg', cat: 'stand', name: '單腳站', pos: 'stand', mode: 'balance', unit: '秒', def: 10, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，一隻腳抬離地面，盡量站穩',
     need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: () => 0,
-    robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.12, 0.4, p), elbow: 0.2 }); o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
+    robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.1, 0.4, p), elbow: 0.2, pro: 0 }); o.anchor = 0; o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
 ];
 const EXM = Object.fromEntries(EX.map(e => [e.id, e]));
 const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃', pelvisRot: '骨盆跟著轉', handKnee: '手撐膝蓋', hipShift: '重心偏一側', valgus: '膝蓋內夾' };
@@ -1603,7 +1638,7 @@ function loop() {
   let live = null, frame = null;
   if (camOn) { try { live = detect(now); } catch (e) { console.warn(e); } }
   if (C.active) { frame = coachStep(dt, live); if (C.sim) live = C.lastSim; }
-  else frame = demo ? demoFrame(now) : live;
+  else frame = previewFrame || (demo ? demoFrame(now) : live);
   solve(frame, dt, now);
   if (C.active) status.body = live && live.pose ? 'full' : 'none';
   controls.update();
@@ -1617,7 +1652,10 @@ function loop() {
   }
   if (t - statusT > 250) { statusT = t; updateStatus(); }
 }
-window.__avatar = { B, root, status, camera, controls, C, EX, loadStore };
+// debug: __avatar.preview('arms_up', 1, 1) freezes the robot in an exercise pose (used for checking demos)
+let previewFrame = null;
+window.__avatar = { B, root, status, camera, controls, C, EX, loadStore, puppet, PL,
+  preview: (id, p, s = 1) => { const e = EXM[id]; previewFrame = id ? puppet(e.robot(p, s)) : null; chair.visible = !!id && e.pos === 'sit'; chair.position.set(0, 0, -0.06); } };
 loop();
 </script>
 </body>
