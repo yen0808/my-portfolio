@@ -203,6 +203,17 @@ function limb(parent, len, r, dir, mat = matBody) {
   g.translate(dir.x * len / 2, dir.y * len / 2, dir.z * len / 2);
   return mesh(g, mat, parent);
 }
+// tapered capsule (r0 at the joint, r1 at the far end); flat < 1 flattens it across the palm plane
+function limbT(parent, len, r0, r1, dir, mat = matBody, flat = 1) {
+  const pts = [];
+  for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(r0 * Math.cos(a), 1e-4), r0 * Math.sin(a))); }
+  for (let i = 1; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(r1 * Math.cos(a), 1e-4), len + r1 * Math.sin(a))); }
+  const g = new THREE.LatheGeometry(pts, 18);
+  if (flat !== 1) g.scale(flat, 1, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
+  g.computeVertexNormals();
+  return mesh(g, mat, parent);
+}
 const joint = (parent, r, mat = matJoint) => mesh(new THREE.SphereGeometry(r, 18, 12), mat, parent);
 function node(parent, pos, rest) {
   const n = new THREE.Group(); n.position.set(...pos); parent.add(n);
@@ -211,15 +222,26 @@ function node(parent, pos, rest) {
 
 const root = new THREE.Group(); scene.add(root);
 const B = {};
+const ellip = (parent, sx, sy, sz, pos, mat = matBody) => mesh(new THREE.SphereGeometry(1, 28, 18).scale(sx, sy, sz), mat, parent, pos);
+// pelvis + 3-segment spine (lumbar / lower thoracic / chest) with overlapping soft shapes, so the waist bends like a person
 B.hips = node(root, [0, HIP_H, 0]);
-mesh(new RoundedBoxGeometry(0.3, 0.14, 0.2, 3, 0.05), matBody, B.hips, [0, -0.02, 0]);
-B.abd = node(B.hips, [0, 0.07, 0]);
-mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.16, 18), matJoint, B.abd, [0, 0.07, 0]);
-B.chest = node(B.abd, [0, 0.16, 0]);
-mesh(new RoundedBoxGeometry(0.4, 0.3, 0.23, 4, 0.07), matBody, B.chest, [0, 0.13, 0]);
-mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 24).rotateX(Math.PI / 2), matGlow, B.chest, [0, 0.15, 0.117]);
-mesh(new THREE.BoxGeometry(0.22, 0.012, 0.01), matGlow, B.chest, [0, 0.06, 0.116]);
-B.neck = node(B.chest, [0, 0.28, 0]);
+ellip(B.hips, 0.165, 0.1, 0.115, [0, -0.02, 0]);
+mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.028, 32).scale(1, 1, 0.72), matJoint, B.hips, [0, 0.035, 0]);
+const lumbar = node(B.hips, [0, 0.06, 0]);
+ellip(lumbar, 0.122, 0.085, 0.09, [0, 0.05, 0]);
+mesh(new THREE.BoxGeometry(0.045, 0.008, 0.01), matGlow, lumbar, [0, 0.05, 0.088]);
+const thor = node(lumbar, [0, 0.11, 0]);
+ellip(thor, 0.142, 0.09, 0.1, [0, 0.05, 0]);
+B.chest = node(thor, [0, 0.1, 0]);
+{
+  const g = new RoundedBoxGeometry(0.38, 0.27, 0.22, 4, 0.07), pa = g.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const t = (pa.getY(i) + 0.135) / 0.27; pa.setX(i, pa.getX(i) * (0.8 + 0.2 * t)); pa.setZ(i, pa.getZ(i) * (0.9 + 0.1 * t)); }
+  g.computeVertexNormals(); mesh(g, matBody, B.chest, [0, 0.11, 0]);
+}
+mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 24).rotateX(Math.PI / 2), matGlow, B.chest, [0, 0.14, 0.112]);
+mesh(new THREE.BoxGeometry(0.2, 0.012, 0.01), matGlow, B.chest, [0, 0.05, 0.106]);
+B.spine = [lumbar, thor, B.chest];
+B.neck = node(B.chest, [0, 0.24, 0]);
 mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 14), matJoint, B.neck, [0, 0.03, 0]);
 B.head = node(B.neck, [0, 0.07, 0]);
 mesh(new RoundedBoxGeometry(0.25, 0.23, 0.24, 4, 0.07), matBody, B.head, [0, 0.11, 0]);
@@ -229,30 +251,39 @@ mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), matJoint, B.head, [0, 0.
 mesh(new THREE.SphereGeometry(0.022, 12, 8), matGlow, B.head, [0, 0.305, 0]);
 for (const x of [-0.13, 0.13]) mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 16).rotateZ(Math.PI / 2), matJoint, B.head, [x, 0.11, 0]);
 
-// finger layout in hand-local units: [along a, along s(thumb side), seg lengths]
+// finger layout in hand-local units: base = [along a, along t (thumb side), along palm normal]; tapered human proportions
 const FINGERS = [
-  { lm: [1, 2, 3, 4], base: [0.025, 0.035, -0.008], len: [0.038, 0.03, 0.026], r: 0.0095 },
-  { lm: [5, 6, 7, 8], base: [0.09, 0.03, 0], len: [0.038, 0.025, 0.021], r: 0.0085 },
-  { lm: [9, 10, 11, 12], base: [0.095, 0.009, 0], len: [0.042, 0.027, 0.022], r: 0.0088 },
-  { lm: [13, 14, 15, 16], base: [0.09, -0.012, 0], len: [0.039, 0.025, 0.021], r: 0.0085 },
-  { lm: [17, 18, 19, 20], base: [0.079, -0.032, 0], len: [0.03, 0.02, 0.018], r: 0.0078 },
+  { lm: [1, 2, 3, 4], base: [0.022, 0.03, -0.01], len: [0.042, 0.032, 0.026], r: 0.0108 },
+  { lm: [5, 6, 7, 8], base: [0.092, 0.031, 0], len: [0.04, 0.024, 0.019], r: 0.0092 },
+  { lm: [9, 10, 11, 12], base: [0.097, 0.01, 0], len: [0.045, 0.028, 0.02], r: 0.0095 },
+  { lm: [13, 14, 15, 16], base: [0.093, -0.011, 0], len: [0.042, 0.026, 0.019], r: 0.009 },
+  { lm: [17, 18, 19, 20], base: [0.083, -0.03, 0], len: [0.032, 0.019, 0.017], r: 0.008 },
 ];
+const matNail = new THREE.MeshStandardMaterial({ color: '#cfd6e2', metalness: 0.15, roughness: 0.12 });
 const SIDES = [1, -1];
 for (const s of SIDES) {
   const S = B[s] = {};
   const ax = V3(s, 0, 0);
   // shoulder pad + arm
-  S.ua = node(B.chest, [s * 0.215, 0.21, 0], ax.clone());
+  S.ua = node(B.chest, [s * 0.215, 0.17, 0], ax.clone());
   joint(S.ua, 0.065);
   mesh(new RoundedBoxGeometry(0.14, 0.1, 0.16, 3, 0.04), matBody, S.ua, [s * 0.04, 0.035, 0]);
-  limb(S.ua, UA, 0.052, ax);
+  limbT(S.ua, UA, 0.055, 0.046, ax);
   S.fa = node(S.ua, [s * UA, 0, 0], ax.clone());
-  joint(S.fa, 0.05);
-  mesh(new THREE.TorusGeometry(0.052, 0.008, 8, 24).rotateY(Math.PI / 2), matGlow, S.fa, [s * 0.15, 0, 0]);
-  limb(S.fa, FA, 0.046, ax);
+  joint(S.fa, 0.047);
+  mesh(new THREE.TorusGeometry(0.046, 0.007, 8, 24).rotateY(Math.PI / 2), matGlow, S.fa, [s * 0.09, 0, 0]);
+  limbT(S.fa, FA, 0.046, 0.032, ax, matBody, 0.78);                       // flattened forearm, so pronation/supination shows
+  mesh(new THREE.BoxGeometry(FA * 0.5, 0.004, 0.012), matGlow, S.fa, [s * FA * 0.55, 0.03, 0]); // stripe on the back of the forearm
   S.hand = node(S.fa, [s * FA, 0, 0]);
-  joint(S.hand, 0.035);
-  mesh(new RoundedBoxGeometry(0.095, 0.032, 0.088, 2, 0.012), matBody, S.hand, [s * 0.05, 0, 0.0]);
+  ellip(S.hand, 0.03, 0.022, 0.034, [s * 0.004, 0, 0]);                  // wrist
+  {
+    // palm: narrower at the wrist, wider at the knuckles
+    const g = new RoundedBoxGeometry(0.1, 0.03, 0.086, 3, 0.013), pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const t = (s * pa.getX(i) + 0.05) / 0.1; pa.setZ(i, pa.getZ(i) * (0.74 + 0.26 * t)); pa.setY(i, pa.getY(i) * (1.12 - 0.15 * t)); }
+    g.computeVertexNormals(); mesh(g, matBody, S.hand, [s * 0.052, 0, 0]);
+  }
+  ellip(S.hand, 0.032, 0.016, 0.022, [s * 0.036, -0.01, 0.026]);         // thenar (thumb) pad
+  ellip(S.hand, 0.034, 0.013, 0.016, [s * 0.045, -0.009, -0.03]);        // hypothenar pad
   // rest frame of the hand: a = along fingers, t = toward thumb (+Z, palms down), n = a x t
   S.handRest = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, V3(0, 0, 1), V3().crossVectors(ax, V3(0, 0, 1))));
   S.fingers = FINGERS.map((f, fi) => {
@@ -261,8 +292,10 @@ for (const s of SIDES) {
     f.len.forEach((L, j) => {
       const n = j === 0 ? parent : node(parent, [s * f.len[j - 1], 0, 0]);
       n.userData.rest = ax.clone();
-      joint(n, f.r * 1.15);
-      limb(n, L, f.r, ax, j === 2 ? matJoint : matBody);
+      const r0 = f.r * (1 - 0.1 * j), r1 = f.r * (0.9 - 0.1 * j);
+      mesh(new THREE.SphereGeometry(r0 * (j === 0 ? 1.12 : 1.04), 14, 10), matBody, n); // knuckle
+      limbT(n, L, r0, r1, ax);
+      if (j === 2) mesh(new RoundedBoxGeometry(L * 0.55, 0.003, r1 * 1.5, 1, 0.0012), matNail, n, [s * L * 0.62, r1 * 0.88, 0]);
       segs.push(n); parent = n;
     });
     // relaxed curl: rotate a toward palm (-Y)
@@ -352,16 +385,37 @@ function handQ(a, t, out = new THREE.Quaternion()) {
   return out.setFromRotationMatrix(_m.makeBasis(A, T, N));
 }
 // point node (with userData.rest dir) toward world dir d, given parent world quat pw; returns new world quat
-function aim(n, pw, d, k) {
+function aim(n, pw, d, k, gain = 1, maxA = Math.PI) {
   const local = d.clone().normalize().applyQuaternion(_q.copy(pw).invert());
   _q2.setFromUnitVectors(n.userData.rest, local);
+  if (gain !== 1) amp(_q2, gain, maxA);
   n.quaternion.slerp(_q2, k);
   return pw.clone().multiply(n.quaternion);
+}
+// scale a rotation's angle by g (capped at maxA)
+function amp(q, g, maxA = Math.PI) {
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  const a = 2 * Math.acos(clamp(q.w, -1, 1));
+  if (a < 1e-5) return q;
+  const na = Math.min(a * g, maxA), f = Math.sin(na / 2) / Math.sin(a / 2);
+  return q.set(q.x * f, q.y * f, q.z * f, Math.cos(na / 2));
+}
+// split q into the twist around unit axis ax and the remaining swing (q = swing * twist)
+function twistAbout(q, ax) {
+  const p = ax.x * q.x + ax.y * q.y + ax.z * q.z;
+  const t = new THREE.Quaternion(ax.x * p, ax.y * p, ax.z * p, q.w);
+  if (t.lengthSq() < 1e-10) return new THREE.Quaternion();
+  t.normalize(); if (t.w < 0) t.set(-t.x, -t.y, -t.z, -t.w);
+  return t;
 }
 function settle(n, pw, target, k) { n.quaternion.slerp(target || QI, k); return pw.clone().multiply(n.quaternion); }
 const vis = (lm, i) => (lm[i].visibility ?? 1);
 
-const HEAD_GAIN = 1.8;
+const HEAD_GAIN = 1.8, WAIST_GAIN = 1.5, HAND_GAIN = 1.5;
+// how flexion (x) / rotation (y) / side bend (z) spreads over lumbar, lower thoracic, chest — like a real spine
+const SPINE_W = [{ x: 0.45, y: 0.15, z: 0.35 }, { x: 0.3, y: 0.4, z: 0.35 }, { x: 0.25, y: 0.45, z: 0.3 }];
+const PELVIS_SHARE = 0.4; // part of the trunk lean taken by the pelvis (hip flexion); the rest bends the spine
+const spineWorld = Wh => B.spine.reduce((q, n) => q.multiply(n.quaternion), Wh.clone());
 const headBank = makeBank(3, 1.2, 0.8);
 const headCal = { sum: 0, n: 0, p0: 0 };
 const resetHeadCal = () => Object.assign(headCal, { sum: 0, n: 0, p0: 0 });
@@ -383,15 +437,28 @@ function solve(frame, dt, now) {
     const hipVis = Math.min(vis(lm, 23), vis(lm, 24));
     const hipMid = P[23].clone().add(P[24]).multiplyScalar(0.5);
     const shMid = P[11].clone().add(P[12]).multiplyScalar(0.5);
-    const up = hipVis > 0.5 ? shMid.clone().sub(hipMid) : V3(0, 1, 0);
-    const chestQ = basisQ(P[12].clone().sub(P[11]), up);
-    const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), up)
-      : basisQ(V3(P[12].x - P[11].x, 0, P[12].z - P[11].z), V3(0, 1, 0)); // seated: upright, follow shoulder yaw
+    // trunk lean (forward/back/sideways) = tilt of the hip→shoulder line, amplified
+    const Y = V3(0, 1, 0), upRaw = shMid.clone().sub(hipMid).normalize();
+    const lean = Math.acos(clamp(upRaw.dot(Y), -1, 1)), leanAx = V3().crossVectors(Y, upRaw);
+    let upAmp = Y.clone(), upPel = Y.clone();
+    if (leanAx.lengthSq() > 1e-8) {
+      leanAx.normalize();
+      const la = Math.min(lean * WAIST_GAIN, 1.6);
+      upAmp.applyAxisAngle(leanAx, la);
+      if (hipVis > 0.5) upPel.applyAxisAngle(leanAx, la * PELVIS_SHARE);
+    }
+    const chestQ = basisQ(P[12].clone().sub(P[11]), upAmp);
+    const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), upPel)
+      : basisQ(V3(P[12].x - P[11].x, 0, P[12].z - P[11].z), Y); // seated: pelvis upright, follows shoulder yaw
     B.hips.quaternion.slerp(hipsQ, k);
     Wh = B.hips.quaternion.clone();
-    const full = Wh.clone().invert().multiply(chestQ);
-    const half = QI.clone().slerp(full, 0.5);
-    B.abd.quaternion.slerp(half, k); B.chest.quaternion.slerp(half, k);
+    // pelvis→chest rotation, twist amplified, then spread over the three spine segments
+    const e = new THREE.Euler().setFromQuaternion(Wh.clone().invert().multiply(chestQ), 'YXZ');
+    e.y = clamp(e.y * WAIST_GAIN, -1.2, 1.2);
+    B.spine.forEach((n, i) => {
+      const w = SPINE_W[i];
+      n.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(e.x * w.x, e.y * w.y, e.z * w.z, 'YXZ')), k);
+    });
     // head: angles read from the camera image (nose vs. ears), which reacts far more than the 3D ear points,
     // then made relative to the chest and amplified
     const N = frame.pose.norm;
@@ -409,59 +476,74 @@ function solve(frame, dt, now) {
       pitch -= headCal.p0;
       const roll = Math.atan2(-uy, -ux);
       const headQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-      const Wc = Wh.clone().multiply(B.abd.quaternion).multiply(B.chest.quaternion);
-      const e = new THREE.Euler().setFromQuaternion(Wc.invert().multiply(headQ), 'YXZ');
-      e.set(clamp(e.x * HEAD_GAIN, -1.0, 1.0), clamp(e.y * HEAD_GAIN, -1.5, 1.5), clamp(e.z * HEAD_GAIN, -0.8, 0.8), 'YXZ');
-      const hf = new THREE.Quaternion().setFromEuler(e);
+      const he = new THREE.Euler().setFromQuaternion(spineWorld(Wh).invert().multiply(headQ), 'YXZ');
+      he.set(clamp(he.x * HEAD_GAIN, -1.0, 1.0), clamp(he.y * HEAD_GAIN, -1.5, 1.5), clamp(he.z * HEAD_GAIN, -0.8, 0.8), 'YXZ');
+      const hf = new THREE.Quaternion().setFromEuler(he);
       B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
       B.head.quaternion.slerp(QI.clone().slerp(hf, 0.65), k);
     }
   } else {
     // idle: gentle breathing
     const br = Math.sin(now * 1.6) * 0.02;
-    B.hips.quaternion.slerp(QI, kIdle); B.abd.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), br), kIdle);
-    B.chest.quaternion.slerp(QI, kIdle); B.neck.quaternion.slerp(QI, kIdle);
+    B.hips.quaternion.slerp(QI, kIdle);
+    B.spine.forEach((n, i) => n.quaternion.slerp(i === 1 ? new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), br) : QI, kIdle));
+    B.neck.quaternion.slerp(QI, kIdle);
     B.head.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.sin(now * 0.5) * 0.25), kIdle);
     Wh = B.hips.quaternion.clone();
   }
-  const Wc = Wh.clone().multiply(B.abd.quaternion).multiply(B.chest.quaternion);
+  const Wc = spineWorld(Wh);
 
   // ---- arms + hands ----
   let legCount = 0, handCount = 0;
   for (const s of SIDES) {
     const S = B[s], L = PL[s];
+    // hand orientation target: hand model if present, else pose knuckles
+    const H = frame && frame.hands ? frame.hands[s] : null;
+    let Hp = null, tq = null;
+    if (H) {
+      Hp = toThree(H.world, handBanks[s], dt);
+      tq = handQ(Hp[9].clone().sub(Hp[0]), Hp[5].clone().sub(Hp[17]));
+      handCount++;
+    } else if (P && vis(lm, L.wr) > 0.4) {
+      const knuck = P[L.ix].clone().add(P[L.pk]).multiplyScalar(0.5);
+      tq = handQ(knuck.sub(P[L.wr]), P[L.ix].clone().sub(P[L.pk]));
+    }
+    if (tq) tq.multiply(S.handRest.clone().invert());
+
     let Wua, Wfa;
     const armVis = P ? Math.min(vis(lm, L.sh), vis(lm, L.el)) : 0;
     if (P && armVis > 0.35) {
       Wua = aim(S.ua, Wc, P[L.el].clone().sub(P[L.sh]), k);
-      Wfa = vis(lm, L.wr) > 0.3 ? aim(S.fa, Wua, P[L.wr].clone().sub(P[L.el]), k) : settle(S.fa, Wua, null, kIdle);
+      if (vis(lm, L.wr) > 0.3) {
+        // elbow bend, plus forearm pronation/supination: the twist of the hand around the forearm goes into the forearm
+        const dl = P[L.wr].clone().sub(P[L.el]).normalize().applyQuaternion(Wua.clone().invert());
+        const qa = new THREE.Quaternion().setFromUnitVectors(S.fa.userData.rest, dl);
+        if (tq) {
+          const tw = twistAbout(Wua.clone().multiply(qa).invert().multiply(tq), S.fa.userData.rest);
+          amp(tw, 1, 2.0);
+          qa.multiply(tw);
+        }
+        S.fa.quaternion.slerp(qa, k);
+        Wfa = Wua.clone().multiply(S.fa.quaternion);
+      } else Wfa = settle(S.fa, Wua, null, kIdle);
     } else {
       Wua = settle(S.ua, Wc, S.ua.userData.idle, kIdle);
       Wfa = settle(S.fa, Wua, S.fa.userData.idle, kIdle);
     }
-    // hand orientation: hand model if present, else pose knuckles
-    const H = frame && frame.hands ? frame.hands[s] : null;
-    let Hp = null, handTarget = null;
-    if (H) {
-      Hp = toThree(H.world, handBanks[s], dt);
-      handTarget = handQ(Hp[9].clone().sub(Hp[0]), Hp[5].clone().sub(Hp[17]));
-      handCount++;
-    } else if (P && vis(lm, L.wr) > 0.4) {
-      const knuck = P[L.ix].clone().add(P[L.pk]).multiplyScalar(0.5);
-      handTarget = handQ(knuck.sub(P[L.wr]), P[L.ix].clone().sub(P[L.pk]));
-    }
-    let Wha;
-    if (handTarget) {
-      const tq = handTarget.multiply(S.handRest.clone().invert());
-      S.hand.quaternion.slerp(Wfa.clone().invert().multiply(tq), k);
+    // wrist: flexion/extension + side deviation (no twist — that lives in the forearm), amplified
+    if (tq) {
+      const loc = Wfa.clone().invert().multiply(tq);
+      const tw = twistAbout(loc, S.fa.userData.rest);
+      const swing = loc.multiply(tw.invert());
+      S.hand.quaternion.slerp(amp(swing, HAND_GAIN, 1.45), k);
     } else S.hand.quaternion.slerp(QI, kIdle);
-    Wha = Wfa.clone().multiply(S.hand.quaternion);
+    const Wha = Wfa.clone().multiply(S.hand.quaternion);
     S.fingers.forEach((segs, fi) => {
       let pw = Wha;
       segs.forEach((n, j) => {
         if (Hp) {
           const ids = FINGERS[fi].lm;
-          pw = aim(n, pw, Hp[ids[j + 1]].clone().sub(Hp[ids[j]]), Math.min(1, k * 1.3));
+          pw = aim(n, pw, Hp[ids[j + 1]].clone().sub(Hp[ids[j]]), Math.min(1, k * 1.3), HAND_GAIN, fi === 0 ? 1.3 : 1.75);
         } else pw = settle(n, pw, n.userData.relax, kIdle);
       });
     });
@@ -555,15 +637,16 @@ function demoFrame(t) {
   const yaw = 0.35 * Math.sin(t * 0.55);
   const sq = Math.pow(Math.max(0, Math.sin(t * 0.8)), 2);
   const lean = sq * 0.35;
-  const rotL = v => v.applyAxisAngle(V3(1, 0, 0), -lean); // lean torso toward camera
+  const torsoQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean, 0.4 * Math.sin(t * 0.9), 0.18 * Math.sin(t * 0.6 + 1), 'YXZ'));
+  const rotL = v => v.applyQuaternion(torsoQ); // waist: lean, twist and side bend
   const up = rotL(V3(0, 1, 0));
-  const tx = V3(1, 0, 0);
+  const tx = rotL(V3(1, 0, 0));
   P[24] = V3(0.1, 0, 0); P[23] = V3(-0.1, 0, 0);
   const sh = up.clone().multiplyScalar(0.5);
   P[12] = sh.clone().addScaledVector(tx, 0.18); P[11] = sh.clone().addScaledVector(tx, -0.18);
   const neck = up.clone().multiplyScalar(0.58);
   const headTurn = Math.sin(t * 1.1) * 0.4;
-  const hx = V3(Math.cos(headTurn), 0, -Math.sin(headTurn)), hz = V3(Math.sin(headTurn), 0, Math.cos(headTurn));
+  const hx = rotL(V3(Math.cos(headTurn), 0, -Math.sin(headTurn))), hz = rotL(V3(Math.sin(headTurn), 0, Math.cos(headTurn)));
   P[0] = neck.clone().addScaledVector(up, 0.09).addScaledVector(hz, 0.1);
   P[8] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, 0.075);
   P[7] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, -0.075);
