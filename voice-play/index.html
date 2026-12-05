@@ -62,6 +62,8 @@ h1 span{color:var(--acc)}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 12px}
 .stat b{display:block;font-size:28px;color:var(--acc)}
 .stat span{color:var(--sub);font-size:15px}
+.cbar{height:14px;border-radius:7px;background:#0a1424;border:1px solid var(--line);overflow:hidden;margin:14px auto 6px;max-width:280px}
+.cbar i{display:block;height:100%;background:linear-gradient(90deg,#4fc3f7,#7cfc9a)}
 .cheer{font-size:22px;margin:6px 0 0;line-height:1.5}
 </style>
 </head>
@@ -147,22 +149,37 @@ const VOICE=10;
 const settings={diff:1,reps:10};
 
 /* ---------- 麥克風 ---------- */
+const AC=window.AudioContext||window.webkitAudioContext;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const Mic={ctx:null,an:null,buf:null,stream:null,floor:null,level:0,muteUntil:0,
+  live(){return !!(this.stream&&this.stream.getAudioTracks().some(t=>t.readyState==='live'))},
+  // 把麥克風接到分析器；分析器再接一個音量 0 的節點到喇叭，iOS 才會真的處理音訊
+  connect(){
+    const src=this.ctx.createMediaStreamSource(this.stream);
+    this.an=this.ctx.createAnalyser();this.an.fftSize=2048;this.an.smoothingTimeConstant=0;
+    const z=this.ctx.createGain();z.gain.value=0;
+    src.connect(this.an);this.an.connect(z);z.connect(this.ctx.destination);
+    this.buf=new Float32Array(this.an.fftSize);
+  },
+  async rebuild(){try{this.ctx&&this.ctx.close()}catch(e){}this.ctx=new AC();this.connect();try{await this.ctx.resume()}catch(e){}},
+  // 有沒有真的收到訊號（iOS 有時會給一整片 0）
+  async alive(){for(let i=0;i<8;i++){await wait(60);if(!this.an)return false;this.an.getFloatTimeDomainData(this.buf);
+    if(this.ctx.state==='running'&&this.buf.some(v=>Math.abs(v)>1e-7))return true}return false},
+  async getStream(simple){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomedia'),{name:'NoMedia'});
+    // 關掉自動增益／降噪，音量大小才量得出差別；不行時退回預設設定
+    this.stream=await navigator.mediaDevices.getUserMedia({audio:simple?true:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  },
   async open(){
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!this.ctx)this.ctx=new AC();          // 必須在點擊當下建立（iOS）
-    const r=this.ctx.resume();
-    const live=this.stream&&this.stream.getAudioTracks().some(t=>t.readyState==='live');
-    if(!live){
-      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomedia'),{name:'NoMedia'});
-      // 關掉自動增益／降噪，音量大小才量得出差別
-      this.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-      const src=this.ctx.createMediaStreamSource(this.stream);
-      this.an=this.ctx.createAnalyser();this.an.fftSize=2048;this.an.smoothingTimeConstant=0;
-      src.connect(this.an);
-      this.buf=new Float32Array(this.an.fftSize);
-    }
-    await r;await this.ctx.resume();
+    if(!this.ctx||this.ctx.state==='closed')this.ctx=new AC();          // 先在點擊當下建立（iOS）
+    this.ctx.resume().catch(()=>{});
+    if(!this.live()){await this.getStream(false);this.connect()}
+    try{await this.ctx.resume()}catch(e){}
+    if(await this.alive())return true;
+    await this.rebuild();                                              // 拿到麥克風後重建一次
+    if(await this.alive())return true;
+    this.close();await this.getStream(true);await this.rebuild();      // 改用預設麥克風設定
+    return this.alive();
   },
   readDb(){
     if(!this.an)return -100;
@@ -179,6 +196,8 @@ const Mic={ctx:null,an:null,buf:null,stream:null,floor:null,level:0,muteUntil:0,
   },
   close(){if(this.stream)this.stream.getTracks().forEach(t=>t.stop());this.stream=null;this.an=null;this.level=0}
 };
+// iOS 來電、切換 App 後音訊可能被中斷：任何點擊都順手恢復
+['touchend','click'].forEach(ev=>document.addEventListener(ev,()=>{if(Mic.ctx&&Mic.ctx.state!=='running'&&Mic.ctx.state!=='closed')Mic.ctx.resume().catch(()=>{})},true));
 
 /* ---------- 小音效（播放時暫停收音，避免喇叭聲被當成說話） ---------- */
 function chime(){const c=Mic.ctx;if(!c)return;const t=c.currentTime;
@@ -378,8 +397,8 @@ function calibrate(){
     const vals=[],t0=performance.now();
     (function step(){
       const left=Math.ceil((2200-(performance.now()-t0))/1000);
-      overlay('請保持安靜 🤫','正在測量環境聲音…',[]);$('#overlay .od').innerHTML=`<span class="big">${Math.max(1,left)}</span>`;
-      vals.push(Mic.readDb());
+      const db=Mic.readDb();vals.push(db);
+      overlay('請保持安靜 🤫','',[]);$('#overlay .od').innerHTML=`<span class="big">${Math.max(1,left)}</span><div class="cbar"><i style="width:${clamp((db+80)/60*100,0,100)}%"></i></div><small>麥克風收音中（這條會隨聲音跳動）</small>`;
       if(performance.now()-t0<2200)requestAnimationFrame(step);
       else{vals.sort((a,b)=>a-b);let f=vals[Math.floor(vals.length*.2)];if(!isFinite(f))f=-60;Mic.floor=clamp(f,-72,-30);res()}
     })();
@@ -388,7 +407,12 @@ function calibrate(){
 
 async function startMode(mode){
   cur=mode;resize();show('#stage');overlay('準備麥克風…','第一次使用時，請按「允許」使用麥克風',[]);
-  try{await Mic.open()}
+  try{
+    let ok=await Mic.open();
+    if(!ok)ok=await new Promise(res=>overlay('🎤 點一下開始收音','iPhone 需要再點一次，才會開始聽聲音',[{label:'開始收音',fn:async()=>{
+      Mic.ctx.resume().catch(()=>{});await Mic.rebuild();res(await Mic.alive())}}]));
+    if(!ok){overlay('😥 收不到聲音','麥克風有開，但沒有收到任何聲音。\n請確認：\n・沒有其他 App 正在用麥克風（通話、錄音、視訊）\n・設定 → Safari → 麥克風 是「允許」\n然後關掉這個分頁重新打開。',[{label:'再試一次',fn:()=>{Mic.close();startMode(mode)}},{label:'回選單',ghost:true,fn:goHome}]);return}
+  }
   catch(e){
     const msg=e.name==='NotAllowedError'?'麥克風權限被拒絕了。\n請到瀏覽器設定允許此網站使用麥克風，再重新整理頁面。'
       :e.name==='NoMedia'?'這個瀏覽器不能使用麥克風。\n請用 Safari 或 Chrome 開啟（LINE 內建瀏覽器不支援）。'
