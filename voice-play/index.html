@@ -23,9 +23,10 @@ h1 span{color:var(--acc)}
 .mode{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 12px;border-radius:18px;border:2px solid var(--line);background:var(--card);text-align:center}
 .mode:active{border-color:var(--acc);transform:scale(.98)}
 .mode i{font-style:normal;font-size:52px;line-height:1}
+.mode i img{width:76px;height:76px;object-fit:contain;display:block}
 .mode b{font-size:24px}
 .mode small{font-size:16px;color:var(--sub);line-height:1.4}
-@media(max-width:640px){.mode{flex-direction:row;text-align:left;padding:14px 16px;gap:14px}.mode i{font-size:44px}.mode span{display:flex;flex-direction:column;gap:2px}}
+@media(max-width:640px){.mode{flex-direction:row;text-align:left;padding:14px 16px;gap:14px}.mode i{font-size:44px}.mode i img{width:58px;height:58px}.mode span{display:flex;flex-direction:column;gap:2px}}
 .row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
 .row>label{display:block;font-size:16px;color:var(--sub);margin-bottom:8px}
 .seg{display:flex;gap:8px}
@@ -74,9 +75,9 @@ h1 span{color:var(--acc)}
     <h1>🎤 聲音<span>遊樂場</span></h1>
     <p class="sub">用聲音來玩：大聲說話、喊出煙火、聲控小鳥</p>
     <div class="modes">
-      <button class="mode" data-mode="talk"><i>📣</i><span><b>大聲說</b><small>讓音量停在綠色目標區</small></span></button>
-      <button class="mode" data-mode="fire"><i>🎆</i><span><b>喊出煙火</b><small>喊得夠大聲，煙火就升空</small></span></button>
-      <button class="mode" data-mode="bird"><i>🐤</i><span><b>聲控小鳥</b><small>出聲往上飛，安靜往下掉</small></span></button>
+      <button class="mode" data-mode="talk"><i><img src="/voice-play/img/icon_talk.webp" alt=""></i><span><b>大聲說</b><small>讓音量停在綠色目標區</small></span></button>
+      <button class="mode" data-mode="fire"><i><img src="/voice-play/img/icon_fire.webp" alt=""></i><span><b>喊出煙火</b><small>喊得夠大聲，煙火就升空</small></span></button>
+      <button class="mode" data-mode="bird"><i><img src="/voice-play/img/bird1.webp" alt=""></i><span><b>聲控小鳥</b><small>出聲往上飛，安靜往下掉</small></span></button>
     </div>
     <div class="row">
       <label>難度</label>
@@ -220,6 +221,12 @@ function rr(x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.
 function text(s,x,y,size,col,weight='700',align='center'){g.font=`${weight} ${size}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;g.textAlign=align;g.textBaseline='middle';g.fillStyle=col;g.fillText(s,x,y)}
 function fitSize(s,maxW,start,weight='800'){let sz=start;while(sz>18){g.font=`${weight} ${sz}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;if(g.measureText(s).width<=maxW)break;sz-=2}return sz}
 
+/* ---------- 圖片素材（沒載入時自動用程式畫的圖） ---------- */
+const IMG={};['bird1','bird2','bird3','rocket','mic_talk','mic_win','star','bg_day','bg_night'].forEach(n=>{const im=new Image();im.decoding='async';im.src='/voice-play/img/'+n+'.webp';IMG[n]=im});
+const ok=im=>!!(im&&im.complete&&im.naturalWidth>0);
+function spr(im,x,y,h,rot=0){if(!ok(im))return false;const w=h*im.naturalWidth/im.naturalHeight;g.save();g.translate(x,y);if(rot)g.rotate(rot);g.drawImage(im,-w/2,-h/2,w,h);g.restore();return true}
+function cover(im){const s=Math.max(W/im.naturalWidth,H/im.naturalHeight),w=im.naturalWidth*s,h=im.naturalHeight*s;g.drawImage(im,(W-w)/2,H-h,w,h)}
+
 /* ---------- 模式一：大聲說 ---------- */
 const PHRASES=['早安！','大家好！','我很好！','謝謝你！','今天天氣真好','我要喝水','吃飽了沒？','加油！加油！','一、二、三、四、五','我回來了！','長長地說「啊——」','星期六去公園','我愛我的家','你好嗎？','今天很開心'];
 function Talk(){
@@ -242,8 +249,11 @@ function Talk(){
         const L=this.lay();burst(L.cx,L.ry,70,L.rr*4,['#ffd166','#7cfc9a','#4fc3f7','#ff8fab'],4,60)}
     },
     lay(){const top=96,bot=H-40,mx=Math.max(16,W*.06),mw=clamp(W*.18,64,120),x0=mx+mw+20,
-      cx=x0+(W-x0)/2,aw=W-x0-20,rr=clamp(Math.min(aw*.24,H*.12),40,90);
-      return{top,bot,mx,mw,cx,aw,rr,ry:H*.62}},
+      cx=x0+(W-x0)/2,aw=W-x0-20,short=H<560;
+      const mh=short?clamp(H*.13,44,60):clamp(Math.min(H*.17,aw*.55),60,150),my=80+mh/2;
+      const ly=short?0:my+mh/2+16,psz=short?44:64,py=(short?my+mh/2:ly+12)+(short?30:40);
+      const rr=clamp(Math.min(aw*.24,H*.11),short?34:40,90),ry=Math.max(py+36+rr+(short?12:20),H*.62);
+      return{top,bot,mx,mw,cx,aw,rr,ry,mh,my,ly,py,psz,short}},
     draw(lv){
       g.fillStyle='#0f1b2d';g.fillRect(0,0,W,H);
       const L=this.lay(),h=L.bot-L.top,y=l=>L.bot-l/100*h;
@@ -255,13 +265,17 @@ function Talk(){
       g.save();rr(L.mx+6,L.top+6,L.mw-12,h-12,13);g.clip();g.fillStyle=col;g.globalAlpha=.9;g.fillRect(L.mx+6,y(lv),L.mw-12,L.bot-y(lv));g.restore();
       g.fillStyle='#fff';g.fillRect(L.mx-6,y(lv)-2,L.mw+12,4);
       text('目標',L.mx+L.mw/2,y((lo+hi)/2),Math.min(22,L.mw*.3),'rgba(124,252,154,.9)');
-      text(idx<list.length||done<total?'請大聲說：':'',L.cx,H*.24,22,'#a9bbd3','500');
+      const bob=cele>0?-Math.abs(Math.sin(performance.now()/120))*L.mh*.12:(lv>VOICE?Math.sin(performance.now()/90)*L.mh*.03:0);
+      const mz=cele>0?1.08:1+clamp(lv,0,100)/100*.12;
+      if(!spr(cele>0?IMG.mic_win:IMG.mic_talk,L.cx,L.my+bob,L.mh*mz))text('🎤',L.cx,L.my,L.mh*.7,'#fff');
+      if(!L.short)text('請大聲說：',L.cx,L.ly,20,'#a9bbd3','500');
       const ph=list[idx%list.length];
-      text(ph,L.cx,H*.36,fitSize(ph,L.aw,64),'#fff','800');
+      text(ph,L.cx,L.py,fitSize(ph,L.aw,L.psz),'#fff','800');
       g.lineWidth=14;g.strokeStyle='#1d3354';g.beginPath();g.arc(L.cx,L.ry,L.rr,0,7);g.stroke();
       const p=cele>0?1:clamp(hold/NEED,0,1);
       g.strokeStyle=cele>0?'#ffd166':'#7cfc9a';g.lineCap='round';g.beginPath();g.arc(L.cx,L.ry,L.rr,-Math.PI/2,-Math.PI/2+p*Math.PI*2);g.stroke();g.lineCap='butt';
-      text(cele>0?'⭐':Math.round(p*100)+'%',L.cx,L.ry,L.rr*.55,'#fff','800');
+      if(cele>0){if(!spr(IMG.star,L.cx,L.ry,L.rr*1.35,Math.sin(performance.now()/150)*.15))text('⭐',L.cx,L.ry,L.rr*.55,'#fff')}
+      else text(Math.round(p*100)+'%',L.cx,L.ry,L.rr*.55,'#fff','800');
       if(msg)text(msg,L.cx,L.ry+L.rr+42,clamp(L.aw*.09,20,30),msgCol,'700');
       drawFx();
     },
@@ -297,14 +311,17 @@ function Fire(){
     },
     ry(){const top=Math.max(110,H*.22);return ground()-p*(ground()-top)},
     draw(lv){
-      const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#070b1f');gr.addColorStop(.7,'#22164a');gr.addColorStop(1,'#3a1d55');g.fillStyle=gr;g.fillRect(0,0,W,H);
-      for(const s of stars){g.globalAlpha=.4+.6*Math.abs(Math.sin(t*s.s+s.x));g.fillStyle='#fff';g.fillRect(s.x,s.y,s.r,s.r)}g.globalAlpha=1;
-      const gy=ground();
-      for(const b of city){g.fillStyle='#0b0f22';g.fillRect(b.x,gy-b.h,b.w,b.h);
-        g.fillStyle='rgba(255,210,120,.55)';b.win.forEach((on,i)=>{if(on)g.fillRect(b.x+6+(i%2)*(b.w/2-2),gy-b.h+10+Math.floor(i/2)*16,Math.min(10,b.w/3),7)})}
-      g.fillStyle='#090c1a';g.fillRect(0,gy,W,H-gy);
-      const x=rx*W,y=this.ry();
-      if(p>0){g.save();g.shadowColor='#ffcf7a';g.shadowBlur=20;g.fillStyle='#ffe4a8';rr(x-5,y-22,10,26,4);g.fill();
+      const gy=ground(),bg=ok(IMG.bg_night);
+      if(bg){cover(IMG.bg_night);for(const s of stars.slice(0,25)){g.globalAlpha=.3+.7*Math.abs(Math.sin(t*s.s+s.x));g.fillStyle='#fff';g.fillRect(s.x,s.y*.6,s.r+.5,s.r+.5)}g.globalAlpha=1}
+      else{const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#070b1f');gr.addColorStop(.7,'#22164a');gr.addColorStop(1,'#3a1d55');g.fillStyle=gr;g.fillRect(0,0,W,H);
+        for(const s of stars){g.globalAlpha=.4+.6*Math.abs(Math.sin(t*s.s+s.x));g.fillStyle='#fff';g.fillRect(s.x,s.y,s.r,s.r)}g.globalAlpha=1;
+        for(const b of city){g.fillStyle='#0b0f22';g.fillRect(b.x,gy-b.h,b.w,b.h);
+          g.fillStyle='rgba(255,210,120,.55)';b.win.forEach((on,i)=>{if(on)g.fillRect(b.x+6+(i%2)*(b.w/2-2),gy-b.h+10+Math.floor(i/2)*16,Math.min(10,b.w/3),7)})}
+        g.fillStyle='#090c1a';g.fillRect(0,gy,W,H-gy)}
+      const x=rx*W,y=this.ry(),rh=clamp(Math.min(W,H)*.16,56,110);
+      if(ok(IMG.rocket)){g.save();if(p>0){g.shadowColor='#ffcf7a';g.shadowBlur=24}else g.globalAlpha=.9;
+        spr(IMG.rocket,x+(p>0?Math.sin(t*40)*1.5:0),y-rh/2,rh,p>0?Math.sin(t*25)*.05:0);g.restore()}
+      else if(p>0){g.save();g.shadowColor='#ffcf7a';g.shadowBlur=20;g.fillStyle='#ffe4a8';rr(x-5,y-22,10,26,4);g.fill();
         g.beginPath();g.moveTo(x-5,y-22);g.lineTo(x,y-34);g.lineTo(x+5,y-22);g.fill();g.restore()}
       else{g.fillStyle='#5a4a7a';rr(x-10,gy-18,20,18,4);g.fill()}
       drawFx();
@@ -319,8 +336,8 @@ function Fire(){
 /* ---------- 模式三：聲控小鳥 ---------- */
 function Bird(){
   const d=settings.diff,thr=DIFF[d].thr,cfg=[{gap:.44,spd:.22,lives:3},{gap:.36,spd:.27,lives:2},{gap:.30,spd:.32,lives:1}][d];
-  let by=H*.45,vy=0,pipes=[],score=0,t=0,lives=cfg.lives,inv=0,started=false,voice=0,peak=0,flap=0,off=0,clouds=[];
-  const R=()=>clamp(Math.min(W,H)*.035,16,30),bx=()=>Math.max(70,W*.25),gy=()=>H-Math.max(50,H*.08),pw=()=>R()*3;
+  let thrust=false,by=H*.45,vy=0,pipes=[],score=0,t=0,lives=cfg.lives,inv=0,started=false,voice=0,peak=0,flap=0,off=0,clouds=[];
+  const R=()=>clamp(Math.min(W,H)*.045,18,34),bx=()=>Math.max(70,W*.25),gy=()=>H-Math.max(50,H*.08),pw=()=>R()*3;
   const build=()=>{clouds=Array.from({length:6},()=>({x:Math.random()*W,y:rnd(H*.1,H*.5),s:rnd(.6,1.4)}))};build();
   function hit(){if(inv>0)return;lives--;inv=1.6;vy=-H*.35;if(navigator.vibrate)navigator.vibrate(120);if(lives<=0)finish()}
   return{title:'聲控小鳥',resize:build,
@@ -329,6 +346,7 @@ function Bird(){
       $('#hScore').textContent=`🐤 ${score}  ${'❤️'.repeat(Math.max(0,lives))}`;$('#hTime').textContent=fmt(t);
       for(const c of clouds){c.x-=dt*20*c.s;if(c.x<-120)c.x=W+60}
       if(!started){by=H*.45+Math.sin(t*3)*10;flap+=dt*8;if(lv>thr)started=true;return}
+      thrust=lv>thr;
       if(lv>thr){voice+=dt;vy-=H*(2.4+2.2*(lv-thr)/(100-thr))*dt;flap+=dt*20}
       vy=clamp(vy+H*1.1*dt,-H*.7,H*.6);by+=vy*dt;
       const r=R();if(by<r+70){by=r+70;vy=Math.max(0,vy)}
@@ -349,26 +367,30 @@ function Bird(){
       }
     },
     draw(lv){
-      const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#5ec8f2');gr.addColorStop(1,'#bfe9ff');g.fillStyle=gr;g.fillRect(0,0,W,H);
-      g.fillStyle='rgba(255,255,255,.85)';for(const c of clouds){const s=28*c.s;g.beginPath();g.arc(c.x,c.y,s,0,7);g.arc(c.x+s,c.y-s*.4,s*1.1,0,7);g.arc(c.x+s*2,c.y,s*.9,0,7);g.fill()}
-      const P=pw(),G=gy();
-      for(const q of pipes){const t1=q.c-q.gap/2,b1=q.c+q.gap/2;
-        g.fillStyle='#5cb85c';g.strokeStyle='#2f7d32';g.lineWidth=3;
-        g.fillRect(q.x,0,P,t1);g.strokeRect(q.x,-4,P,t1+4);g.fillRect(q.x,b1,P,G-b1);g.strokeRect(q.x,b1,P,G-b1);
-        g.fillStyle='#6fd06f';g.fillRect(q.x-6,t1-22,P+12,22);g.strokeRect(q.x-6,t1-22,P+12,22);g.fillRect(q.x-6,b1,P+12,22);g.strokeRect(q.x-6,b1,P+12,22)}
-      g.fillStyle='#d8b878';g.fillRect(0,G,W,H-G);g.fillStyle='#7cc16b';g.fillRect(0,G,W,12);
-      g.fillStyle='#69ad59';for(let x=-(off%40);x<W;x+=40)g.fillRect(x,G,20,12);
-      const r=R(),x=bx();
-      g.save();g.translate(x,by);g.rotate(started?clamp(vy/(H*.9),-.5,.7):0);
-      if(inv>0&&Math.floor(inv*10)%2===0)g.globalAlpha=.35;
+      const P=pw(),G=gy(),bg=ok(IMG.bg_day);
+      if(bg){const im=IMG.bg_day,s=H/im.naturalHeight,w=im.naturalWidth*s;   // 左右鏡像接續，無縫捲動
+        for(let x=-((off*.3)%(2*w));x<W;x+=2*w){g.drawImage(im,x,0,w,H);g.save();g.translate(x+2*w,0);g.scale(-1,1);g.drawImage(im,0,0,w,H);g.restore()}}
+      else{const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#5ec8f2');gr.addColorStop(1,'#bfe9ff');g.fillStyle=gr;g.fillRect(0,0,W,H);
+        g.fillStyle='rgba(255,255,255,.85)';for(const c of clouds){const s=28*c.s;g.beginPath();g.arc(c.x,c.y,s,0,7);g.arc(c.x+s,c.y-s*.4,s*1.1,0,7);g.arc(c.x+s*2,c.y,s*.9,0,7);g.fill()}}
+      const pipe=(x,y,w,h)=>{if(h<=0)return;g.fillStyle='#7ed957';g.fillRect(x,y,w,h);g.fillStyle='#b5f28c';g.fillRect(x+w*.16,y,w*.14,h);g.fillStyle='#5cb83e';g.fillRect(x+w*.72,y,w*.18,h);
+        g.lineWidth=4;g.strokeStyle='#26401c';g.strokeRect(x,y,w,h)};
+      const cap=(x,y,w)=>{rr(x-8,y,w+16,24,8);g.fillStyle='#8fe35f';g.fill();g.lineWidth=4;g.strokeStyle='#26401c';g.stroke();g.fillStyle='rgba(255,255,255,.45)';g.fillRect(x,y+5,w*.3,5)};
+      for(const q of pipes){const t1=q.c-q.gap/2,b1=q.c+q.gap/2;pipe(q.x,-6,P,t1-18);cap(q.x,t1-24,P);pipe(q.x,b1+18,P,G-b1-18+(bg?H:0));cap(q.x,b1,P)}
+      if(!bg){g.fillStyle='#d8b878';g.fillRect(0,G,W,H-G);g.fillStyle='#7cc16b';g.fillRect(0,G,W,12);
+        g.fillStyle='#69ad59';for(let x=-(off%40);x<W;x+=40)g.fillRect(x,G,20,12)}
+      const r=R(),x=bx(),rot=started?clamp(vy/(H*.9),-.5,.7):0;
+      if(inv>0&&Math.floor(inv*10)%2===0)g.globalAlpha=.45;
+      const fr=inv>0?IMG.bird3:(!started||thrust)?(Math.sin(flap)>0?IMG.bird1:IMG.bird2):IMG.bird1;
+      if(spr(fr,x,by,r*2.9,rot)){g.globalAlpha=1}else{
+      g.save();g.translate(x,by);g.rotate(rot);
       g.fillStyle='#ffd166';g.beginPath();g.arc(0,0,r,0,7);g.fill();
       g.fillStyle='#fff1c1';g.beginPath();g.ellipse(r*.1,r*.35,r*.6,r*.4,0,0,7);g.fill();
       g.save();g.translate(-r*.25,r*.05);g.rotate(Math.sin(flap)*.6);g.fillStyle='#f4a261';g.beginPath();g.ellipse(0,0,r*.55,r*.32,0,0,7);g.fill();g.restore();
       g.fillStyle='#fff';g.beginPath();g.arc(r*.42,-r*.3,r*.32,0,7);g.fill();g.fillStyle='#222';g.beginPath();g.arc(r*.5,-r*.3,r*.15,0,7);g.fill();
       g.fillStyle='#ff8c42';g.beginPath();g.moveTo(r*.8,-r*.1);g.lineTo(r*1.35,r*.08);g.lineTo(r*.8,r*.25);g.fill();
-      g.restore();g.globalAlpha=1;
+      g.restore();g.globalAlpha=1}
       drawFx();
-      if(!started)text('出聲讓小鳥飛起來！',W/2,H*.3,clamp(W*.06,22,34),'#0f1b2d','800');
+      if(!started){const fs=clamp(W*.06,22,34);g.save();g.font=`800 ${fs}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.lineWidth=6;g.strokeStyle='#fff';g.lineJoin='round';g.strokeText('出聲讓小鳥飛起來！',W/2,H*.3);g.restore();text('出聲讓小鳥飛起來！',W/2,H*.3,fs,'#0f1b2d','800')}
     },
     result(){return{title:'🐤 聲控小鳥',cheer:score>=10?`穿過 ${score} 根柱子，好厲害！`:score>0?`穿過 ${score} 根柱子！`:'再試一次，出聲讓小鳥飛高一點！',
       stats:[['分數',`${score}`],['飛行時間',fmt(t)],['出聲時間',`${voice.toFixed(1)} 秒`],['最大音量',Math.round(peak)]]}}
