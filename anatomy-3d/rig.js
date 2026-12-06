@@ -22,12 +22,9 @@ const HAND_SEG = {
 // 關節活動範圍（度）
 const LIMIT = { elbow: [0, 145], wristSwing: 80, mcp: 95, pip: [0, 110], dip: [0, 85], cmc: 55, thumbMcp: [-10, 70], thumbIp: [-15, 85] };
 
-export function createRig(sceneRoot) {
-  const rigNode = sceneRoot.getObjectByName('rig');
-  if (!rigNode) return null;
-  const info = rigNode.userData.rig;
-  const bones = {};
-  for (const n of BONE_NAMES) bones[n] = sceneRoot.getObjectByName(n);
+// info：手臂模型裡記錄的綁定姿勢點位；bones：骨頭名稱 → 骨頭
+// mirror：左手。所有計算都用右手形式（左手資料先左右翻過來），最後寫進左手骨頭時再翻回去
+export function createRig(info, bones, { mirror = false } = {}) {
 
   // ── 綁定姿勢的參考方向 ──
   const P = Object.fromEntries(Object.entries(info.points).map(([k, v]) => [k, V(v)]));
@@ -180,18 +177,25 @@ export function createRig(sceneRoot) {
 
   // 每一格：骨頭平滑趨近目標；太久沒看到就慢慢回到靜止姿勢
   const REST = new THREE.Quaternion();
+  const _g = new THREE.Quaternion();
   function update(now = performance.now(), k = 0.35) {
     const armLost = !api.freeze && now - armSeen > 700, handLost = !api.freeze && now - handSeen > 700;
     for (const n of BONE_NAMES) {
       const arm = n === 'clavicle' || n === 'scapula' || n === 'humerus' || n === 'forearm';
       const lost = arm ? armLost : handLost;
-      const goal = lost ? REST : target[n];
       if (lost) target[n].slerp(REST, 0.05);
+      const goal = lost ? REST : mirror ? _g.set(target[n].x, -target[n].y, -target[n].z, target[n].w) : target[n];
       bones[n].quaternion.slerp(goal, lost ? 0.06 : k);
     }
   }
+  // 骨頭目前的區域旋轉（右手形式）
+  function localQ(n, out = new THREE.Quaternion()) {
+    const q = bones[n].quaternion;
+    return mirror ? out.set(q.x, -q.y, -q.z, q.w) : out.copy(q);
+  }
   function reset() {
     for (const n of BONE_NAMES) { target[n].identity(); bones[n].quaternion.identity(); }
+    lastTwist = 0;
     lastTwist = 0; armSeen = handSeen = 0; measured.elev = measured.prot = 0;
   }
   // 目前骨架上幾個點的世界座標（給並排拆解量寬度用）
@@ -201,7 +205,7 @@ export function createRig(sceneRoot) {
   // 實際肩膀動作（弧度）：elev 正＝聳肩、負＝沉肩；prot 正＝前伸、負＝後縮
   function setShoulder(elev, prot) { measured.elev = elev; measured.prot = prot; }
   const hingeAxis = (n) => new THREE.Vector3().crossVectors(seg[n], palmN0).normalize();
-  const api = { freeze: false, bones, setArm, setHand, setShoulder, girdle, update, reset, jointPoints, rest: P, segDirs: seg, armLength: P.shoulder.distanceTo(P.wrist),
+  const api = { get armSeen() { return armSeen; }, freeze: false, mirror, bones, localQ, setArm, setHand, setShoulder, girdle, update, reset, jointPoints, rest: P, segDirs: seg, armLength: P.shoulder.distanceTo(P.wrist),
     palmN0, handFrame0,
     axes: { flex: flexAxis, pron: pronAxis, pronSign, hinge: hingeAxis, up: upAxis, tilt: tiltAxis, elev: elevAxis, prot: protAxis } };
   return api;

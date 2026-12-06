@@ -8,12 +8,18 @@ import { createExploder } from './explode.js';
 import { createRig } from './rig.js';
 import { createMotion } from './motion.js';
 import { createMuscles } from './muscles.js';
+import { assembleBody } from './body.js';
+import { createTrunkRig, mirrorQ } from './trunk.js';
+import { createTrunkMuscles } from './trunkMuscles.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const coarse = matchMedia('(pointer: coarse)').matches || innerWidth < 820;
 const quality = params.get('q') || (coarse ? 'lite' : 'full');
-const MODEL_URL = quality === 'lite' ? './models/upper-limb-lite.glb' : './models/upper-limb.glb';
+const LITE = quality === 'lite';
+const ARM_URL = LITE ? './models/upper-limb-lite.glb' : './models/upper-limb.glb';
+const TRUNK_URL = LITE ? './models/trunk-lite.glb' : './models/trunk.glb';
+const GRID_URL = './models/trunk-weights.bin';
 
 // ── 場景 ──
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has('capture') });
@@ -50,26 +56,38 @@ scene.add(camera);
 
 // ── 狀態 ──
 const layerObjects = Object.fromEntries(LAYERS.map((l) => [l.id, []]));
-let limbBox = new THREE.Box3();
+let bodyBox = new THREE.Box3();
 let home = { target: new THREE.Vector3(), dist: 1 };
 let exploder = null;
-let rig = null;
+let rigs = null;      // { R, L } 雙臂
+let trunk = null;     // 軀幹與頭頸
 let motion = null;
-let muscles = null;
+let muscles = [];     // 右臂、左臂、軀幹
+let joints = null;    // 目前骨架上幾個點（取景、並排用）
 
-// ── 載入 ──
+// ── 載入：手臂、軀幹、肩帶權重網格 ──
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-loader.load(MODEL_URL, onLoaded, (e) => {
-  const pct = e.total ? Math.round((e.loaded / e.total) * 100) : null;
+const progress = { arm: [0, 0], trunk: [0, 0] };
+function showProgress() {
+  const l = progress.arm[0] + progress.trunk[0], t = progress.arm[1] + progress.trunk[1];
+  const pct = t ? Math.round((l / t) * 100) : null;
   $('bar').style.width = (pct ?? 50) + '%';
-  $('loadText').textContent = pct !== null ? `${pct}%` : `${(e.loaded / 1048576).toFixed(1)} MB`;
-}, (err) => {
-  $('loadText').textContent = '模型載入失敗，請重新整理';
-  console.error(err);
-});
+  $('loadText').textContent = pct !== null ? `${pct}%` : `${(l / 1048576).toFixed(1)} MB`;
+}
+const loadGltf = (url, key) => new Promise((res, rej) => loader.load(url, res, (e) => {
+  progress[key] = [e.loaded, e.total || 0]; showProgress();
+}, rej));
+Promise.all([loadGltf(ARM_URL, 'arm'), loadGltf(TRUNK_URL, 'trunk'), fetch(GRID_URL).then((r) => r.arrayBuffer())])
+  .then(([arm, trk, grid]) => onLoaded(arm, trk, grid))
+  .catch((err) => { $('loadText').textContent = '模型載入失敗，請重新整理'; console.error(err); });
 
-function onLoaded(gltf) {
-  const root = gltf.scene;
+function onLoaded(armGltf, trunkGltf, gridBuf) {
+  const parts = assembleBody(trunkGltf, armGltf, gridBuf);
+  const root = parts.body;
+  // 軀幹肌肉沿用手臂模型的肌肉紋理
+  let muscleMap = null;
+  armGltf.scene.traverse((o) => { if (!muscleMap && o.isMesh && o.material?.name === 'Muscle tile plain') muscleMap = o.material.map; });
+  if (muscleMap) muscleMap.wrapS = THREE.RepeatWrapping;
   root.traverse((o) => {
     if (!o.isMesh) return;
     const info = o.userData;
@@ -77,32 +95,50 @@ function onLoaded(gltf) {
     if (!layer || !layerObjects[layer]) return;
     o.userData.layer = layer;
     layerObjects[layer].push(o);
+    if (!info.limb && (layer === 'sup' || layer === 'deep') && muscleMap) {
+      o.material = o.material.clone();
+      o.material.map = muscleMap; o.material.color.set('#ffffff'); o.material.needsUpdate = true;
+    }
     styleMesh(o, layer);
   });
   scene.add(root);
   root.updateMatrixWorld(true);
-  // 有骨架的網格：改成「分離綁定」，讓拆解時移動網格位置仍然有效
-  root.traverse((o) => {
+  // 軀幹網格也改成「分離綁定」，讓拆解時移動網格位置仍然有效（手臂在 body.js 已處理）
+  parts.trunkRoot.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.bindMode = THREE.DetachedBindMode;
     o.bind(o.skeleton, o.matrixWorld);
     o.frustumCulled = false;
   });
-  rig = createRig(root);
-  muscles = createMuscles(layerObjects, rig);
-  girdleBox = new THREE.Box3();
-  for (const m of layerObjects.bone) if (/^(Scapula|Clavicle)$/.test(m.userData.en)) girdleBox.expandByObject(m);
+  rigs = { R: createRig(parts.armInfo, parts.bonesR), L: createRig(parts.armInfo, parts.bonesL, { mirror: true }) };
+  trunk = createTrunkRig(parts.tInfo, parts.tBones);
+  const thorQ = new THREE.Quaternion();
+  const thoraxQ = () => parts.tBones.thor_hi.getWorldQuaternion(thorQ);
+  const mT = createTrunkMuscles(layerObjects, trunk);
+  const sideExtra = (side) => () => mT.sideD(side);
+  muscles = [
+    createMuscles(layerObjects, rigs.R, { limb: 'R', thoraxQ, extra: sideExtra('r') }),
+    createMuscles(layerObjects, rigs.L, { limb: 'L', thoraxQ, extra: sideExtra('l') }),
+    mT,
+  ];
+  mT.setArmPoints(() => [rigs.R.bones.forearm, rigs.L.bones.forearm].map((b) => b.getWorldPosition(new THREE.Vector3())));
+  joints = { jointPoints: () => [...rigs.R.jointPoints(), ...rigs.L.jointPoints(), ...trunk.points()] };
 
-  // 以上肢（不含軀幹與皮膚）決定鏡頭中心
-  for (const id of ['bone', 'lig', 'deep', 'sup']) for (const m of layerObjects[id]) limbBox.expandByObject(m);
-  const size = limbBox.getSize(new THREE.Vector3());
-  home.target = limbBox.getCenter(new THREE.Vector3());
+  // 以全身（不含皮膚）決定鏡頭中心
+  for (const id of ['bone', 'lig', 'deep', 'sup']) for (const m of layerObjects[id]) bodyBox.expandByObject(m);
+  const size = bodyBox.getSize(new THREE.Vector3());
+  home.target = bodyBox.getCenter(new THREE.Vector3());
   home.size = size;
   fitDistance();
   setView('front', true);
 
   const panel = buildLayerPanel($('layers'), layerObjects, onLayerChange);
-  exploder = createExploder(layerObjects, camera, controls, fitZoom, rig);
+  const P = parts.tInfo.pivots;
+  const spinePts = ['pelvis', 'lumbar_lo', 'lumbar_hi', 'thor_lo', 'thor_mid', 'thor_hi', 'neck_lo', 'neck_hi', 'head']
+    .map((n) => new THREE.Vector3(...P[n]));
+  spinePts.push(new THREE.Vector3(P.head[0], P.head[1] + 0.25, P.head[2]));
+  const headCenter = new THREE.Vector3(P.head[0], P.head[1] + 0.09, P.head[2] + 0.03);
+  exploder = createExploder(layerObjects, camera, controls, fitZoom, joints, { spinePts, headCenter });
   setupExplodeUI();
   setupMotion();
   $('loader').style.opacity = 0;
@@ -148,14 +184,13 @@ function fitDistance() {
 // 動作同步時：鏡頭跟著手臂伸到哪裡自動取景（你自己拖曳視角後暫停 4 秒）
 let userOrbitAt = -1e9;
 controls.addEventListener('start', () => { userOrbitAt = performance.now(); });
-let girdleBox = null;
 const _box = new THREE.Box3(), _c = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 function autoFrame() {
-  if (!motion?.running || !rig || !girdleBox || tween) return;
+  if (!motion?.running || !joints || tween) return;
   if (exploder && exploder.current > 0.01) return;
   if (performance.now() - userOrbitAt < 4000) return;
-  // 靜止時的整隻手臂＋目前伸到的位置：只往外擴，不會一下拉近一下拉遠
-  _box.setFromPoints(rig.jointPoints()).expandByScalar(0.07).union(girdleBox).union(limbBox);
+  // 靜止時的全身＋手目前伸到的位置：只往外擴，不會一下拉近一下拉遠
+  _box.setFromPoints(joints.jointPoints()).expandByScalar(0.08).union(bodyBox);
   _box.getCenter(_c); _box.getSize(_s);
   const dist = Math.max(home.dist, fitFor(_s));
   controls.target.lerp(_c, 0.06);
@@ -191,12 +226,12 @@ function onLayerChange(state) {
 }
 
 // ── 視角 ──
-// 模型座標：+z 為前（解剖姿勢面向），右上肢位於 -x 側
+// 模型座標：+z 為前（解剖姿勢面向），身體右側位於 -x 側
 const VIEWS = {
-  front:   new THREE.Vector3(-0.35, 0.05, 1),
-  lateral: new THREE.Vector3(-1, 0.05, 0.1),
-  back:    new THREE.Vector3(-0.2, 0.05, -1),
-  medial:  new THREE.Vector3(1, 0.05, 0.15),
+  front: new THREE.Vector3(0, 0.05, 1),
+  right: new THREE.Vector3(-1, 0.05, 0.08),
+  back:  new THREE.Vector3(0, 0.05, -1),
+  left:  new THREE.Vector3(1, 0.05, 0.08),
 };
 let tween = null;
 function setView(name, instant = false) {
@@ -223,7 +258,7 @@ renderer.domElement.addEventListener('pointerleave', () => { pointer = null; tip
 renderer.domElement.addEventListener('pointerdown', () => { tip.style.display = 'none'; });
 
 let hovered = null;
-const pickables = () => ['sup', 'deep', 'lig', 'bone', 'trunk']
+const pickables = () => ['sup', 'deep', 'lig', 'bone']
   .flatMap((id) => layerObjects[id]).filter((m) => m.visible);
 function updateHover() {
   if (!pointer || !window.__ready) return;
@@ -239,7 +274,8 @@ function updateHover() {
     hovered = obj;
   }
   if (obj) {
-    tip.innerHTML = `${obj.userData.zh}<small>${obj.userData.en}</small>`;
+    const sd = { l: '（左）', r: '（右）' }[obj.userData.side] || '';
+    tip.innerHTML = `${obj.userData.zh}${sd}<small>${obj.userData.en}</small>`;
     tip.style.left = pointer.x + 'px';
     tip.style.top = pointer.y + 'px';
     tip.style.display = 'block';
@@ -259,7 +295,7 @@ function setHighlight(mesh, on) {
 $('sheetToggle').addEventListener('click', () => $('panel').classList.toggle('closed'));
 if (coarse) {
   $('panel').classList.add('closed');
-  $('modeNote').textContent = '單指旋轉、雙指縮放與平移；用下方拉桿拆開各層，可切換並排或爆炸。也可以開啟動作同步，讓模型跟著你的手臂動。';
+  $('modeNote').textContent = '單指旋轉、雙指縮放與平移；用下方拉桿拆開各層，可切換並排或爆炸。也可以開啟動作同步，讓模型跟著你的身體動。';
 }
 
 // ── 主迴圈 ──
@@ -278,12 +314,13 @@ renderer.setAnimationLoop(() => {
     controls.target.lerpVectors(tween.fromT, tween.toT, k);
     if (tween.t >= 1) tween = null;
   }
-  if (rig) rig.update();
-  if (muscles) muscles.update();
+  if (trunk) trunk.update();
+  if (rigs) { rigs.R.update(); rigs.L.update(); }
+  for (const m of muscles) m?.update();
   autoFrame();
   if (exploder) {
     exploder.update();
-    // 手臂在動時，並排的間距要跟著重算
+    // 身體在動時，並排的間距要跟著重算
     if (motion?.running && exploder.current > 0) exploder.refresh(true);
     syncExplodeUI();
   }
@@ -316,9 +353,9 @@ function syncExplodeUI() {
 
 // ── 動作同步 ──
 function setupMotion() {
-  if (!rig || !navigator.mediaDevices?.getUserMedia) { $('motionBtn').hidden = true; return; }
+  if (!rigs || !navigator.mediaDevices?.getUserMedia) { $('motionBtn').hidden = true; return; }
   motion = createMotion({
-    rig, lite: coarse,
+    trunk, rigs, lite: coarse,
     el: { button: $('motionBtn'), pip: $('pip'), video: $('pipVideo'), canvas: $('pipCanvas'), status: $('gstatus') },
     onStart: () => setView('front'),
   });
@@ -342,7 +379,8 @@ window.__frame = (deg, t) => {
 
 // 開發用：在網址加 ?capture 可從主控台呼叫
 window.__setView = (n) => setView(n, true);
+window.__look = (t, p) => { tween = null; controls.target.set(...t); camera.position.set(...p); controls.update(); };
 window.__layers = layerObjects;
-window.__rig = () => rig;
+window.__rig = () => ({ ...rigs, trunk });
 window.__muscles = () => muscles;
 window.__explode = (t, m) => { if (!exploder) return; if (m) exploder.setMode(m); exploder.jump(t); };

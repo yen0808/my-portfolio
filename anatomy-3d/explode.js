@@ -9,7 +9,7 @@ const LINEUP_GAP = 0.05;          // 相鄰兩層之間的空隙（公尺）
 // 爆炸：完全拆開時往外推的距離（公尺）
 const BURST_DIST = { lig: 0.02, deep: 0.05, sup: 0.095 };
 
-const AXIS_LANDMARKS = [
+const AXIS_LANDMARKS = [  // 手臂軸線
   'Art cart of humerus head', 'Art cart of humerus distal end',
   'Art cart of radius distal end', '3rd metacarpal bone', 'Middle phalanx of 3rd finger',
 ];
@@ -17,16 +17,23 @@ const AXIS_LANDMARKS = [
 const m3 = new THREE.Matrix3();
 const tmp = new THREE.Vector3();
 
-export function createExploder(layerObjects, camera, controls, fitZoom, rig = null) {
+// rig：提供 jointPoints()（目前骨架上幾個點的世界座標）；spinePts：脊椎軸線上的點（由下往上）；headCenter：頭的中心
+export function createExploder(layerObjects, camera, controls, fitZoom, rig = null, { spinePts = [], headCenter = null } = {}) {
   const all = Object.values(layerObjects).flat();
-  const byName = new Map(all.map((m) => [m.userData.en, m]));
   const center = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
-  const axis = AXIS_LANDMARKS.map((n) => byName.get(n)).filter(Boolean).map(center);
-
-  const spine = (layerObjects.trunk || []).filter((m) => /Thoracic vertebra/.test(m.userData.en));
-  const trunkAxis = new THREE.Vector3();
-  spine.forEach((m) => trunkAxis.add(center(m)));
-  if (spine.length) trunkAxis.divideScalar(spine.length);
+  // 每隻手臂自己的軸線
+  const axes = {};
+  for (const limb of ['R', 'L']) {
+    const byName = new Map(all.filter((m) => m.userData.limb === limb).map((m) => [m.userData.en, m]));
+    axes[limb] = AXIS_LANDMARKS.map((n) => byName.get(n)).filter(Boolean).map(center);
+  }
+  const spine = spinePts.map((p) => p.clone());
+  // 脊椎軸線上同高度的點（水平方向往外推）
+  const spineAt = (c) => {
+    if (!spine.length) return new THREE.Vector3(0, c.y, 0);
+    const q = closestOnPolyline(spine, c);
+    return new THREE.Vector3(q.x, c.y, q.z);
+  };
 
   const items = [];
   for (const [layer, list] of Object.entries(layerObjects)) {
@@ -34,16 +41,26 @@ export function createExploder(layerObjects, camera, controls, fitZoom, rig = nu
       mesh.parent.updateWorldMatrix(true, false);
       const toLocal = new THREE.Matrix3().setFromMatrix4(mesh.parent.matrixWorld).invert();
       const c = center(mesh);
+      const limb = mesh.userData.limb;
       let dir;
-      if (mesh.userData.region === 'Pectoral girdle' && spine.length) {
-        dir = new THREE.Vector3(c.x - trunkAxis.x, 0, c.z - trunkAxis.z);
+      if (!limb) {
+        if (mesh.userData.region === 'Head' && headCenter) dir = c.clone().sub(headCenter);
+        else {
+          dir = c.clone().sub(spineAt(c));
+          // 正中線上的結構（脊椎、胸骨、白線）：往前或往後推
+          if (Math.hypot(dir.x, dir.z) < 0.03) dir.set(0, 0, c.z >= (spineAt(c).z + 0.02) ? 1 : -1);
+        }
+      } else if (mesh.userData.region === 'Pectoral girdle') {
+        dir = c.clone().sub(spineAt(c)); dir.y = 0;
         if (Math.abs(dir.x) < 0.06) dir.z -= 0.08;
       } else {
-        dir = c.clone().sub(closestOnPolyline(axis, c));
+        dir = c.clone().sub(closestOnPolyline(axes[limb], c));
       }
       if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
       dir.normalize();
-      const burst = dir.applyMatrix3(toLocal).multiplyScalar(BURST_DIST[layer] || 0);
+      // 頭臉的肌肉很薄，推開的距離減半
+      const k = mesh.userData.region === 'Head' ? 0.5 : 1;
+      const burst = dir.applyMatrix3(toLocal).multiplyScalar((BURST_DIST[layer] || 0) * k);
       items.push({ mesh, layer, base: mesh.position.clone(), burst, toLocal });
     }
   }

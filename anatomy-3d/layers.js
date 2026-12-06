@@ -3,9 +3,8 @@ export const LAYERS = [
   { id: 'skin',  zh: '皮膚外輪廓',       en: 'Skin outline',            color: '#e8b9a0', on: false },
   { id: 'sup',   zh: '淺層肌',           en: 'Superficial muscles',     color: '#c2410c', on: true },
   { id: 'deep',  zh: '深層肌',           en: 'Deep muscles',            color: '#9a3412', on: true },
-  { id: 'lig',   zh: '韌帶、關節囊與滑液囊', en: 'Ligaments · capsules · bursae', color: '#a8a29e', on: true },
+  { id: 'lig',   zh: '韌帶、關節囊與椎間盤', en: 'Ligaments · capsules · discs', color: '#a8a29e', on: true },
   { id: 'bone',  zh: '骨骼與關節軟骨',    en: 'Bones · cartilage',       color: '#e7e0cf', on: true },
-  { id: 'trunk', zh: '軀幹骨（參考）',     en: 'Trunk skeleton',          color: '#d4d4d8', on: true },
 ];
 
 export function buildLayerPanel(el, layerObjects, onChange) {
