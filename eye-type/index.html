@@ -384,7 +384,9 @@ function pickVoice(){
   const s = S();
   return voices.find(v => v.voiceURI === s.voice) || voices.find(v => /zh[-_]TW/i.test(v.lang)) || voices.find(v => /zh[-_]HK/i.test(v.lang)) || voices[0] || null;
 }
+let redRepeatT = 0;                // 紅色句子 2.6 秒後的重播；有新的朗讀就取消，不蓋掉後面的話
 function speak(text, {loud=false}={}){
+  clearTimeout(redRepeatT);
   if (!('speechSynthesis' in window) || !text) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'zh-TW'; const v = pickVoice(); if (v) u.voice = v;
@@ -712,7 +714,7 @@ function setOutput(t){ $('outText').textContent = t; $('outText').classList.remo
 function say(t, {red=false, record=true, force=false}={}){
   lastSaid = t; setOutput(t);
   if (S().autoSpeak || red || force) speak(t, {loud:red});
-  if (red){ setTimeout(() => speak(t, {loud:true}), 2600); }
+  if (red){ redRepeatT = setTimeout(() => speak(t, {loud:true}), 2600); }
   if (t === AD_TEXT && S().adNote.trim()) showCg('照顧者提醒：病人說「頭很痛又冒汗」', S().adNote, [{label:'知道了', fn:hideCg}]);
   if (record){
     db.usage.counts[t] = (db.usage.counts[t] || 0) + 1;
@@ -825,7 +827,7 @@ function showCg(title, text, buttons){
   $('cgNote').style.display = 'block';
 }
 function hideCg(){ $('cgNote').style.display = 'none'; }
-$('ackBtn').addEventListener('click', () => { $('outText').classList.add('acked'); $('ackBtn').style.display = 'none'; beep(1200, 0.1, 0.15, true); });
+$('ackBtn').addEventListener('click', () => { clearTimeout(redRepeatT); $('outText').classList.add('acked'); $('ackBtn').style.display = 'none'; beep(1200, 0.1, 0.15, true); });
 
 /* ---------- 每一幀：偵測 → 特徵 → 游標 → 選取 ---------- */
 let calib = null, collector = null, lastVT = -1, lastDet = 0, lastFace = 0, feat = {ok:false};
@@ -1028,6 +1030,7 @@ async function runCalibration(kind){
   await new Promise(r => setTimeout(r, 1800));
   $('calibMsg').textContent = '';
   const samples = [];
+  let miss = 0, failed = false;      // 同一點連續抓不到 3 次就結束校正，避免病人卡在這裡（校正中不能按緊急呼叫）
   for (let i=0; i<pts.length; i++){
     const [px, py] = pts[i];
     $('calibStep').textContent = `${kind==='full'?'校正':'快速校正'} ${i+1} / ${pts.length}`;
@@ -1039,10 +1042,18 @@ async function runCalibration(kind){
       samples.push(s);
     });
     if (calibAbort) break;
+    if (!ok && ++miss >= 3){ failed = true; break; }
     if (!ok){ $('calibMsg').textContent = '這一點沒抓到，再試一次'; await new Promise(r => setTimeout(r, 900)); $('calibMsg').textContent=''; i--; }
+    else miss = 0;
   }
   $('dot').style.display = 'none'; $('calibStep').textContent = '';
   if (calibAbort){ goGuide(); return; }
+  if (failed){
+    // 快速校正（已有舊校正）：回到主畫面沿用舊校正，緊急呼叫恢復可用；完整校正：回擺位檢查讓照顧者處理
+    if (kind === 'quick'){ enterBoard(); toast('校正沒抓到臉，先沿用原本的校正'); }
+    else { goGuide(); toast('校正沒抓到臉，請確認擺位後再試'); }
+    return;
+  }
   if (kind === 'full'){
     calib = fitFull(mode, samples);
   } else {
