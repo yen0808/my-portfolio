@@ -218,11 +218,10 @@ function updBug() {
     return;
   }
   const duel = G.mode === 'duel', pit = G.role === 'pitch';
-  const track = duel || pit;
   $('bugTitle').textContent = `${duel ? (pit ? '投球對決' : '一局對決') : (pit ? '投球練習' : '打擊練習')} · ${DIFF[CFG.diff].name}`;
   if (pit) $('bugScore').textContent = duel ? `失 ${G.runs} 分` : `${G.pses.k} K / ${G.pses.pitches} 球`;
   else $('bugScore').textContent = duel ? `${G.runs} 分` : `${G.ses.hits} 安 / ${G.ses.pitches} 球`;
-  document.querySelector('.bug .cnt').classList.toggle('hide', !track);
+  document.querySelector('.bug .cnt').classList.remove('hide');
   document.querySelector('.bug .base').classList.toggle('hide', !duel);
   document.querySelectorAll('.cnt .b').forEach((e, i) => e.classList.toggle('on', i < G.count.b));
   document.querySelectorAll('.cnt .s').forEach((e, i) => e.classList.toggle('on', i < G.count.s));
@@ -325,7 +324,7 @@ function cannedSwing(barrel = G.mouseY, sim = false, at = null) {
   G.canned = { t0: t, barrel, sim };
   sfx.whoosh();
   if (G.state !== 'pitch') { if (G.state === 'windup') hint('太早了，等球投出來再揮'); return; }
-  const ev = { tPeak: t + SWING_T * SWING_CONTACT, vPeak: rnd(6.5, 8), barrelY: barrel, full: true, bat: rnd(100, 122) };
+  const ev = { tPeak: t + SWING_T * SWING_CONTACT, vPeak: rnd(6.5, 8), barrelY: barrel, full: true, bat: rnd(100, 122), mouse: true };
   G.pending = { at: ev.tPeak + 0.03, run: () => onSwing(ev) };
 }
 // 滑鼠投球：選球種 → 點格子瞄準 → 按「投球」，指針越靠中間越準
@@ -493,8 +492,10 @@ function onSwing(ev) {
   if (G.state !== 'pitch' || G.swing) return;
   if (!ev.full) { G.check = true; hint('半揮棒，不算出棒', 1500); return; }
   const { pc, tCross } = G.pitch;
-  const tHit = ev.tPeak - CFG.lat / 1000;
-  if (tHit > tCross + 0.3) return;
+  // 時機校正只補償鏡頭延遲，滑鼠不用
+  const tHit = ev.tPeak - (ev.mouse ? 0 : CFG.lat / 1000);
+  // 球進捕手手套後才揮：還是算出棒（揮空），太久以後的動作才不理
+  if (tHit > tCross + 0.6) return;
   const inside = G.side === 'R' ? -pc.P.x : pc.P.x;
   const tIdeal = tCross + 0.02 - inside * 0.15;   // +20 ms：畫面顯示延遲，人看到球的時間比實際晚一點
   applySwing(tHit - tIdeal, ev.barrelY - pc.P.y, ev.bat ?? clamp(ev.vPeak * 3.6 * 4.2, 40, 150), tHit, false);
@@ -560,7 +561,8 @@ function contactTip(c, e, dv) {
   if (Math.abs(e) > 0.06) return e < 0 ? '稍微早了一點，球被拉到邊線方向。' : '稍微晚了一點，球往反方向飛。';
   return '不錯的擊球！';
 }
-const tracking = () => G.mode === 'duel' || G.role === 'pitch';
+// 球數：打擊練習也照算（三振、保送就重新計算），只有對決才算出局和得分
+const tracking = () => G.role === 'bat' || G.role === 'pitch';
 function callStrike(swung) {
   if (G.role === 'pitch') G.pses.strikes++;
   if (tracking()) {
@@ -570,7 +572,7 @@ function callStrike(swung) {
       if (G.role === 'pitch') G.pses.k++;
       resetCount(); banner('三振出局！', swung ? '揮棒落空' : '站著被三振', col(false)); say('三振出局');
       G.role === 'pitch' ? sfx.cheer(0.8, 2) : sfx.groan(); G.board.l3 = '三振';
-    } else { banner(swung ? '揮空' : '好球', `${G.count.b} 壞 ${G.count.s} 好`, NEUTRAL, 1300); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
+    } else { banner(swung ? '揮空' : '好球', `${G.count.s} 好 ${G.count.b} 壞`, NEUTRAL, 1300); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
   } else { banner(swung ? '揮空' : '好球', '', NEUTRAL, 1200); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
   updBug();
 }
@@ -578,7 +580,7 @@ function callBall() {
   if (tracking()) {
     G.count.b++;
     if (G.count.b >= 4) { if (G.mode === 'duel') walk(); if (G.role === 'pitch') G.pses.bb++; resetCount(); banner('四壞球保送', '', col(true)); say('四壞球'); G.board.l3 = '保送'; }
-    else { banner('壞球', `${G.count.b} 壞 ${G.count.s} 好`, '#9fb0cc', 1300); say('壞球'); G.board.l3 = '壞球'; }
+    else { banner('壞球', `${G.count.s} 好 ${G.count.b} 壞`, '#9fb0cc', 1300); say('壞球'); G.board.l3 = '壞球'; }
   } else { banner('壞球', '', '#9fb0cc', 1200); say('壞球'); G.board.l3 = '壞球'; }
   updBug();
 }
@@ -632,13 +634,20 @@ function resolveHit(F) {
     banner('界外球', '', '#fff', 1200); say('界外'); G.board.l3 = '界外';
     if (tracking() && G.count.s < 2) G.count.s++;
   } else if (k === 'out') {
-    banner(res.how, G.mode === 'duel' ? `${G.outs + 1} 出局` : '', col(false)); pit ? sfx.cheer(0.5, 1.6) : sfx.groan(); G.board.l3 = res.how;
     if (G.mode === 'duel') {
-      const before = G.outs;
+      const before = G.outs, b = G.bases;
       G.outs++;
-      if (res.sac && G.bases[2] && G.outs < 3) { G.runs++; G.bases[2] = 0; hint('高飛犧牲打，跑者回本壘得分！'); }
-      if (res.ground && G.bases[0] && before < 2 && Math.random() < 0.45) { G.outs++; G.bases[0] = 0; hint('雙殺！'); }
+      if (res.ground && b[0] && before < 2 && Math.random() < 0.45) { G.outs++; b[0] = 0; hint('雙殺！'); }
+      if (G.outs < 3) {
+        if (res.ground) {
+          // 滾地球出局：壘上跑者各推進一個壘（三壘跑者回本壘得分）
+          const scored = b[2];
+          G.bases = [0, b[0], b[1]]; G.runs += scored;
+          if (scored) hint('滾地球推進，三壘跑者回本壘得分！');
+        } else if (res.sac && b[2]) { G.runs++; b[2] = 0; hint('高飛犧牲打，跑者回本壘得分！'); }
+      }
     }
+    banner(res.how, G.mode === 'duel' ? `${G.outs} 出局` : '', col(false)); pit ? sfx.cheer(0.5, 1.6) : sfx.groan(); G.board.l3 = res.how;
     if (tracking()) resetCount();
   } else {
     if (pit) { PS.hits++; if (k === 'hr') PS.hr++; } else { S.hits++; if (k === 'hr') S.hr++; }
@@ -917,7 +926,9 @@ function updPitch(t) {
   const showRing = G.role === 'bat' && CFG.assist && u > 0.3 && u < 1.05 && G.state === 'pitch';
   ring.position.set(P.pc.P.x, P.pc.P.y, 0.01);
   ring.material.opacity = showRing ? clamp((u - 0.3) * 3, 0, 0.9) : Math.max(0, ring.material.opacity - 0.08);
-  if (G.state === 'pitch' && !G.swing && !G.pending && t > P.tCross + 0.32) takeResult();
+  // 相機偵測揮棒要多等一下（鏡頭延遲＋確認揮棒），才不會先判了好壞球、揮棒才進來
+  const grace = G.role === 'bat' && G.input === 'camera' ? 0.4 + Math.max(0, CFG.lat) / 1000 : 0;
+  if (G.state === 'pitch' && !G.swing && !G.pending && t > P.tCross + 0.32 + grace) takeResult();
 }
 function updFlight(t) {
   const F = G.flight, ft = t - F.tc, r = F.res;
