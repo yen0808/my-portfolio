@@ -1,6 +1,7 @@
 // 機器人：程序建模（沿用替身機器人的造型語言）、關節點 → 骨架解算、各角色的合成動作
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { solveHuman } from './human.js';
 
 export const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -37,7 +38,7 @@ export function makeRobot(opts = {}) {
   const node = (parent, pos, rest) => { const n = new THREE.Group(); n.position.set(...pos); parent.add(n); n.userData.rest = rest || null; return n; };
 
   const root = new THREE.Group();
-  const R = { root, mats, side: {} };
+  const R = { root, mats, side: {}, hipH: HIP_H };
   R.hips = node(root, [0, HIP_H, 0]);
   ellip(R.hips, 0.165, 0.1, 0.115, [0, -0.02, 0]);
   mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.03, 24).scale(1, 1, 0.72), matJoint, R.hips, [0, 0.035, 0]);
@@ -138,6 +139,7 @@ const mid = (a, b) => V3().addVectors(a, b).multiplyScalar(0.5);
 
 // P：長度 33 的 Vector3 陣列（只用到部分點）；k：平滑係數（1 = 直接套用）；legsOn：腿部可見才跟隨
 export function solve(R, P, k = 1, legsOn = true) {
+  if (R.human) return solveHuman(R, P, k, legsOn);
   const hipM = mid(P[23], P[24]), shM = mid(P[11], P[12]);
   const up = sub(shM, hipM);
   const hipsW = basisQ(sub(P[23], P[24]), up);
@@ -172,10 +174,11 @@ const _v = V3();
 export function plant(R, groundY = 0, k = 1) {
   R.root.updateMatrixWorld(true);
   let lo = Infinity;
-  for (const s of [1, -1]) { R.side[s].ft.getWorldPosition(_v); lo = Math.min(lo, _v.y - 0.09); }
+  const off = R.human ? R.footOff : 0.09;
+  for (const s of [1, -1]) { R.side[s].ft.getWorldPosition(_v); lo = Math.min(lo, _v.y - off); }
   if (isFinite(lo)) R.root.position.y += (groundY - lo) * k;
 }
-export function handPos(R, s, out = V3()) { return R.side[s].hand.localToWorld(out.set(s * 0.05, 0, 0)); }
+export function handPos(R, s, out = V3()) { return R.side[s].palm ? R.side[s].palm.getWorldPosition(out) : R.side[s].hand.localToWorld(out.set(s * 0.05, 0, 0)); }
 
 /* ================= 合成動作 ================= */
 // 身體座標 (a 前, b 上, c 左)，origin + facing 轉成場景座標

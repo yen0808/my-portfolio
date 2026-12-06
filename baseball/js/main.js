@@ -7,6 +7,12 @@ import { PitcherAI, DIFF, cellName } from './ai.js';
 import { BatterAI, LINEUP, cellOf, cellLabel } from './batter.js';
 import { Tracker, SwingDetector, ThrowDetector, stanceInfo, handNorm, barrelFromNorm, normFromBarrel, drawPip, toPitch, armSlot, slotType, SLOT_NAME, SLOT_CUT } from './tracker.js';
 import { Recorder } from './replay.js';
+import { loadHumans, makeHuman } from './human.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { unlock, sfx, say, audio } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -19,30 +25,50 @@ const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random();
 /* ================= 設定與紀錄 ================= */
 const KEY = 'baseball.v1';
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-const CFG = Object.assign({ elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
+const CFG = Object.assign({ quality: 'auto', look: 'human', elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
 const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null, streak: 0 }, stored.best || {});
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cfg: CFG, best: BEST })); } catch (e) {} };
 
 /* ================= 場景 ================= */
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(QS.has('lite') ? 1 : Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
+// 畫質：自動 → 手機或核心數少用低畫質
+const QUALITY = QS.has('lite') ? 'low' : CFG.quality !== 'auto' ? CFG.quality : (MOBILE || (navigator.hardwareConcurrency || 4) <= 4 ? 'low' : 'high');
+const HIGH = QUALITY === 'high';
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !HIGH, powerPreference: 'high-performance' });
+renderer.setPixelRatio(QS.has('lite') ? 1 : Math.min(devicePixelRatio, HIGH ? 2 : 1.5));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1500);
-const ST = buildStadium(scene);
+const ST = buildStadium(scene, HIGH);
+// 環境反射（頭盔、皮膚的光澤）
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.32; }
+// 高畫質：燈光泛光（bloom）
+let composer = null;
+if (HIGH) {
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.6, 0.86));
+  composer.addPass(new OutputPass());
+}
+const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
+// 真人球員（載入失敗就用機器人）
+let HUMAN = CFG.look !== 'robot';
+if (HUMAN) { try { await loadHumans(); } catch (e) { console.warn('球員模型載入失敗，改用機器人', e); HUMAN = false; } }
+const makeChar = o => (HUMAN ? makeHuman(o) : makeRobot(o));
+const setTeamFor = (R, mine) => (R.human ? R.setTeam(mine ? 'me' : 'ai') : R.setTeam(mine ? TEAM_ME : TEAM_AI));
 
 // 兩隊：AI 隊（深灰紅）、你的隊（白藍）
 const TEAM_AI = { body: '#2b303b', joint: '#14161c', accent: '#ff4d5e', cap: '#8b1a2b' };
 const TEAM_ME = { body: '#eef2f7', joint: '#2a303c', accent: '#2ec5ff', cap: '#13284d' };
-const meBat = makeRobot({ body: TEAM_ME.body, accent: TEAM_ME.accent, helmet: TEAM_ME.cap });
-const mePit = makeRobot({ body: TEAM_ME.body, accent: TEAM_ME.accent, cap: TEAM_ME.cap, glove: true });
-const aiPit = makeRobot({ ...TEAM_AI, glove: true });
-const aiBat = makeRobot({ ...TEAM_AI, helmet: TEAM_AI.cap });
-const catcher = makeRobot({ ...TEAM_AI, mask: true, glove: true });
-const mate = makeRobot({ body: TEAM_ME.body, accent: '#3ddc84', cap: TEAM_ME.cap, glove: true });
+const meBat = makeChar({ body: TEAM_ME.body, accent: TEAM_ME.accent, helmet: TEAM_ME.cap, team: 'me', variant: 0 });
+const mePit = makeChar({ body: TEAM_ME.body, accent: TEAM_ME.accent, cap: TEAM_ME.cap, glove: true, team: 'me', variant: 0 });
+const aiPit = makeChar({ ...TEAM_AI, glove: true, team: 'ai', variant: 1 });
+const aiBat = makeChar({ ...TEAM_AI, helmet: TEAM_AI.cap, team: 'ai', variant: 0 });
+const catcher = makeChar({ ...TEAM_AI, mask: true, glove: true, team: 'ai', variant: 2 });
+const mate = makeChar({ body: TEAM_ME.body, accent: '#3ddc84', cap: TEAM_ME.cap, glove: true, team: 'me', variant: 1 });
 scene.add(meBat.root, mePit.root, aiPit.root, aiBat.root, catcher.root, mate.root);
 mate.root.visible = false;
 // 傳接球：你站本壘前，隊友站投手丘前
@@ -62,7 +88,7 @@ for (const f of FIELDERS) {
   let R;
   if (f.id === 'P') R = aiPit;
   else if (f.id === 'C') R = catcher;
-  else { R = makeRobot({ ...TEAM_AI, glove: true, lite: true, shadow: false }); scene.add(R.root); }
+  else { R = makeChar({ ...TEAM_AI, glove: true, cap: TEAM_AI.cap, lite: true, shadow: false, team: 'ai', variant: Object.keys(ACT).length % 4 }); scene.add(R.root); }
   const home = f.id === 'P' ? V3(0, 0, MOUND_Z) : V3(f.x, 0, f.z);
   ACT[f.id] = { id: f.id, R, home, pos: home.clone(), target: null, sp: f.sp, phase: 0, mode: f.id === 'P' ? 'anim' : f.id === 'C' ? 'catch' : 'idle', startAt: 0, face: null };
 }
@@ -75,7 +101,7 @@ function setRole(role) {
   mePit.root.visible = mine; aiBat.root.visible = role === 'pitch';
   catcher.root.visible = !rally; mate.root.visible = rally; bat.visible = !rally;
   stool.visible = rally && CFG.elder;
-  for (const a of Object.values(ACT)) if (a.id !== 'P') a.R.setTeam(mine ? TEAM_ME : TEAM_AI);
+  for (const a of Object.values(ACT)) if (a.id !== 'P') setTeamFor(a.R, mine);
   ACT.P.R = pitcherR();
 }
 
@@ -371,7 +397,7 @@ function toReady() {
   if (G.role === 'pitch') {
     // 練習模式每位打者最多 6 球就換人
     if (G.mode !== 'duel' && G.perBatter >= 6) { G.newBatter = true; resetCount(); }
-    if (G.newBatter) { G.newBatter = false; G.perBatter = 0; ai2.next(); G.pses.bf++; G.side = ai2.cur.hand; drawZone(); announceBatter(); }
+    if (G.newBatter) { G.newBatter = false; G.perBatter = 0; ai2.next(); G.pses.bf++; G.side = ai2.cur.hand; drawZone(); announceBatter(); if (aiBat.setVariant) aiBat.setVariant(ai2.idx % 4); }
     $('mpGo').disabled = true;
   }
 }
@@ -962,6 +988,7 @@ function updCamera(t, dt) {
 }
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  if (composer) composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -1206,7 +1233,7 @@ function updMeCatch(t, dt) {
     k = 1 - Math.pow(0.0002, dt);
   }
   solve(mePit, P, k);
-  if (seated) { mePit.root.position.set(r.shift * 0.5, 0.5 - HIP_H, UZ); stool.position.x = mePit.root.position.x; }
+  if (seated) { mePit.root.position.set(r.shift * 0.5, 0.5 - mePit.hipH, UZ); stool.position.x = mePit.root.position.x; }
   else { mePit.root.position.x = r.shift; mePit.root.position.z = UZ; plant(mePit, 0, 1); }
 }
 function rallyCaught(t, e) {
@@ -1279,7 +1306,7 @@ function rallyThrow(ev) {
 function rallyMouseThrow() {
   if (G.state !== 'hold') return;
   const n = meterVal(), t = T();
-  const ex = n * 1.4, ey = gauss() * 0.15;
+  const ex = n * 0.95, ey = gauss() * 0.15;
   if (CFG.elder) { G.delivery = { t0: t, tau0: 0, v: 7, ex: ex * 0.6, ey }; return; }
   G.delivery = { t0: t, tau0: 0.7, slot: 0.95, mouse: true, v: 16, ex, ey };
 }
@@ -1360,16 +1387,16 @@ function loop() {
     camera.position.set(Math.sin(a) * 22, 9 + Math.sin(t * 0.13) * 2, 18 + Math.cos(a) * 8); camera.lookAt(0, 1.5, -25);
     camera.fov = 50; camera.updateProjectionMatrix();
     updBatter(t, dt); updBat(dt); updPitcher(t, dt); updCatcher(t, dt); updActors(t, dt);
-    renderer.render(scene, camera); return;
+    draw(); return;
   }
-  if (G.state === 'replay') { updReplay(t, dt); fade(dt); renderer.render(scene, camera); return; }
+  if (G.state === 'replay') { updReplay(t, dt); fade(dt); draw(); return; }
   if (G.role === 'catch') {
     rallyLoop(t, dt); updActors(t, dt); updCamera(t, dt); fade(dt);
     ST.zone.visible = false; mouseBar.visible = false; aim.visible = false;
     if (G.input === 'mouse') $('mpNeedle').style.left = (50 + meterVal() * 46) + '%';
     if (t - statusT > 0.25) { statusT = t; updStatus(); }
     if (G.input === 'camera' && CFG.pip) drawPip($('pipCv'), video, tracker.frame, thrower.state === 'throw');
-    renderer.render(scene, camera); return;
+    draw(); return;
   }
   if (G.pending && t >= G.pending.at) { const p = G.pending; G.pending = null; p.run(); }
   if (G.input === 'sim' && G.sim && t >= G.sim.at) { cannedSwing(G.sim.barrel, true, G.sim.at); G.sim = null; }
@@ -1395,7 +1422,7 @@ function loop() {
   if (t - statusT > 0.25) { statusT = t; updStatus(); }
   if (G.input === 'camera' && CFG.pip) drawPip($('pipCv'), video, tracker.frame, G.role === 'bat' ? detector.state === 'swing' : thrower.state === 'throw');
   if (G.state === 'pitch' && G.role === 'bat' && t > G.pitch.tCross + 0.6) hideAI();
-  renderer.render(scene, camera);
+  draw();
 }
 function fade(dt) {
   if (G.state !== 'pitch' && G.state !== 'pitchEnd' && G.role !== 'catch') ring.material.opacity = Math.max(0, ring.material.opacity - dt * 4);
@@ -1597,7 +1624,7 @@ function menuSync() {
 seg('segRole', 'role', menuSync);
 chk0('cElder', 'elder', menuSync); chk0('cAuto', 'autoReturn');
 seg('segMode', 'mode', menuSync);
-seg('segDiff', 'diff'); seg('segSide', 'side'); seg('segHand', 'hand'); seg('segType', 'ptype'); seg('segReplay', 'replay');
+seg('segDiff', 'diff'); seg('segQuality', 'quality'); seg('segLook', 'look'); seg('segSide', 'side'); seg('segHand', 'hand'); seg('segType', 'ptype'); seg('segReplay', 'replay');
 menuSync();
 function chk0(id, key, f) { const e = $(id); e.checked = !!CFG[key]; e.onchange = () => { CFG[key] = e.checked; save(); f && f(); }; }
 const chk = (id, key, f) => { const e = $(id); e.checked = !!CFG[key]; e.onchange = () => { CFG[key] = e.checked; save(); f && f(); }; f && f(); };
@@ -1662,5 +1689,6 @@ if (QS.has('sim')) {
   audio.voice = false;
   startGame('sim');
 }
+$('goCam').disabled = false; $('goCam').textContent = '開啟相機開始'; $('goMouse').disabled = false;
 window.__G = G; window.__D = detector; window.__TH = thrower; window.__cam = camera;
 loop();

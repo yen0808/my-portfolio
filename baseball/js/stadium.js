@@ -35,7 +35,7 @@ function flat(shape, mat, y, order) {
 }
 const layerMat = (opts, off) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -off, polygonOffsetUnits: -off * 4 }, opts));
 
-export function buildStadium(scene) {
+export function buildStadium(scene, high = false) {
   const S = {};
   /* ---------- 天空 ---------- */
   const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), new THREE.ShaderMaterial({
@@ -61,7 +61,7 @@ export function buildStadium(scene) {
   const key = new THREE.DirectionalLight('#fff6e8', 2.6);
   key.position.set(-26, 52, 40); key.target.position.set(0, 0, -16);
   key.castShadow = !LITE;
-  key.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
+  key.shadow.mapSize.set(high ? 4096 : 1024, high ? 4096 : 1024); key.shadow.radius = 3;
   Object.assign(key.shadow.camera, { left: -26, right: 26, top: 30, bottom: -22, near: 10, far: 140 });
   key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;
   scene.add(key, key.target);
@@ -70,25 +70,34 @@ export function buildStadium(scene) {
   S.key = key;
 
   /* ---------- 草皮 ---------- */
-  const grassTex = canvasTex(512, 512, (x, w, h) => {
-    for (let i = 0; i < 2; i++) { x.fillStyle = i ? '#2f7a33' : '#3b8b3c'; x.fillRect(0, i * h / 2, w, h / 2); }
-    speckle(x, w, h, 26000, ['#1f5a24', '#4c9e46', '#2a6d2d', '#58a94e'], 1.6);
-  }, [30, 30]);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92 }));
+  // 真實草皮／紅土貼圖（ambientCG，CC0）＋ 割草紋路（依世界座標，在 shader 裡疊上去）
+  const A = new URL('../assets/', import.meta.url).href, TL = new THREE.TextureLoader();
+  const rep = (name, r, srgb = true) => { const t = TL.load(A + name); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, r); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const mow = m => {
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <map_fragment>', `#include <map_fragment>
+        float band = mod(floor(-vWP.z / 4.6), 2.0);
+        float cross = mod(floor((vWP.x + 200.0) / 4.6), 2.0);
+        float st = mix(band, abs(band - cross), 0.35);
+        float far = clamp(length(vWP.xz) / 140.0, 0.0, 1.0);
+        diffuseColor.rgb *= mix(0.84, 1.12, st) * mix(1.0, 0.95, far);`);
+    };
+    return m;
+  };
+  const grassMat = mow(new THREE.MeshStandardMaterial({ map: rep('grass.jpg', 1), normalMap: rep('grass_n.jpg', 1, false), normalScale: new THREE.Vector2(0.6, 0.6), color: '#d6ecc4', roughness: 0.9 }));
+  // 大地面：320 m，貼圖每 3 m 重複一次
+  grassMat.map.repeat.set(107, 107); grassMat.normalMap.repeat.set(107, 107);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), grassMat);
   ground.rotation.x = -Math.PI / 2;
-  // 割草紋路和本壘—中外野方向垂直
   ground.position.set(0, 0, -95); ground.receiveShadow = true;
   scene.add(ground);
-
-  const dirtTex = canvasTex(512, 512, (x, w, h) => {
-    x.fillStyle = '#a86a40'; x.fillRect(0, 0, w, h);
-    speckle(x, w, h, 30000, ['#7d4a29', '#c4875a', '#93593a', '#d89a6a', '#6b3f22'], 2);
-  });
-  dirtTex.wrapS = dirtTex.wrapT = THREE.RepeatWrapping; dirtTex.repeat.set(0.12, 0.12);
-  const dirt = layerMat({ map: dirtTex, color: '#ffffff' }, 1);
-  const grass2 = layerMat({ map: grassTex.clone(), color: '#ffffff' }, 2);
-  grass2.map.repeat.set(0.1, 0.1); grass2.map.wrapS = grass2.map.wrapT = THREE.RepeatWrapping; grass2.map.needsUpdate = true;
-  const dirt3 = layerMat({ map: dirtTex, color: '#ffffff' }, 3);
+  // ShapeGeometry 的 uv 是公尺 → repeat = 1 / 每幾公尺重複
+  const clayMap = rep('clay.jpg', 0.4), clayN = rep('clay_n.jpg', 0.4, false);
+  const dirt = layerMat({ map: clayMap, normalMap: clayN, color: '#ffffff', roughness: 0.97 }, 1);
+  const grass2 = mow(layerMat({ map: rep('grass.jpg', 0.33), normalMap: rep('grass_n.jpg', 0.33, false), normalScale: new THREE.Vector2(0.6, 0.6), color: '#d6ecc4', roughness: 0.9 }, 2));
+  const dirt3 = layerMat({ map: clayMap, normalMap: clayN, color: '#f0e2d8', roughness: 0.97 }, 3);
+  const dirtTex = clayMap;
   const white = layerMat({ color: '#f4f4ee', roughness: 0.6 }, 4);
 
   // 內野紅土扇形（以投手板為圓心 29 m，夾在兩條界外線之間）
