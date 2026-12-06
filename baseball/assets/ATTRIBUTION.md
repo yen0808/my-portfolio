@@ -31,3 +31,11 @@ SOFTWARE.
 ## 草皮與紅土貼圖（grass*.jpg、clay*.jpg）
 
 ambientCG（https://ambientcg.com）Grass001、Ground054，CC0 1.0 公眾領域。紅土貼圖由 Ground054 重新上色。
+
+## 動作捕捉資料（mocap_pitch.json、mocap_swing.json）
+
+改作自 CMU Graphics Lab Motion Capture Database（http://mocap.cs.cmu.edu/）subject 124 的 124_01（Baseball Pitch）與 124_07（Baseball Swing）：轉成 MediaPipe 格式的關節點、重新取樣成 60fps，並調整抬腿時的小腿角度、加上握棒位置與球棒方向。
+
+> The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+資料庫的使用條款：可自由使用，包括用在商業產品中；不可直接轉售原始資料。

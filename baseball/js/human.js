@@ -100,6 +100,10 @@ export function makeHuman(opts = {}) {
   H.restPelvis = basisQ(V3().subVectors(P(BN.side[1].th), P(BN.side[-1].th)), upR);
   const shR = V3().addVectors(P(BN.side[1].ua), P(BN.side[-1].ua)).multiplyScalar(0.5);
   H.restChest = basisQ(V3().subVectors(P(BN.side[1].ua), P(BN.side[-1].ua)), upR);
+  // 靜止姿勢的彎曲軸：手肘往前彎、膝蓋往後彎
+  const fwdR = V3(0, 0, 1).applyQuaternion(H.restChest), leftR = V3(1, 0, 0).applyQuaternion(H.restPelvis);
+  H.hingeA = { 1: V3().crossVectors(H.restDir[BN.side[1].ua], fwdR).normalize(), [-1]: V3().crossVectors(H.restDir[BN.side[-1].ua], fwdR).normalize() };
+  H.hingeL = leftR.clone();
   const earL = P('Bip01_LMasseter'), earR = P('Bip01_RMasseter');
   const earM = V3().addVectors(earL, earR).multiplyScalar(0.5);
   H.restHead = basisQ(V3().subVectors(earL, earR), V3().subVectors(earM, shR).add(V3(0, 0.15, 0)));
@@ -166,6 +170,23 @@ const LM = {
   1: { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27, hl: 29, ft: 31 },
   [-1]: { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28, hl: 30, ft: 32 },
 };
+const _v1 = V3(), _v2 = V3(), _v3 = V3(), _mA = new THREE.Matrix4(), _mB = new THREE.Matrix4();
+// 彎曲軸：兩節骨頭的外積；快打直時改用身體給的備用軸（weight = 備用軸比重）
+function hingeN(a, b, fb, weight) {
+  const n = V3().crossVectors(a, b);
+  if (n.dot(fb) < 0 && n.length() < 0.35) n.negate();   // 幾乎打直時的雜訊不要讓骨頭翻面
+  return n.addScaledVector(fb, weight).normalize();
+}
+// 把靜止姿勢的（方向 rd、彎曲軸 rn）轉到目標的（方向 d、彎曲軸 n）
+function basis(d, n, m) {
+  const x = d.clone().normalize();
+  const y = n.clone().addScaledVector(x, -n.dot(x)).normalize();
+  return m.makeBasis(x, y, V3().crossVectors(x, y));
+}
+function limbQ(rd, rn, d, n) {
+  basis(rd, rn, _mA); basis(d, n, _mB);
+  return new THREE.Quaternion().setFromRotationMatrix(_mB.multiply(_mA.transpose()));
+}
 // 設定骨頭的世界旋轉 W（用父骨頭目前的世界旋轉換算成本地），平滑係數 k
 function setWorld(H, b, W, k, parentW) {
   const local = _q.copy(parentW).invert().multiply(W);
@@ -196,16 +217,27 @@ export function solveHuman(H, P, k = 1, legsOn = true) {
   for (const s of [1, -1]) {
     const N = BN.side[s], S = H.side[s], L = LM[s];
     const Wcl = setWorld(H, S.cl, Dc.clone().multiply(rq(N.cl)), k, Wn);
-    const da = sub(P[L.el], P[L.sh]), df = sub(P[L.wr], P[L.el]);
-    const Wua = setWorld(H, S.ua, new THREE.Quaternion().setFromUnitVectors(H.restDir[N.ua], da.normalize()).multiply(rq(N.ua)), k, Wcl);
-    const Dfa = new THREE.Quaternion().setFromUnitVectors(H.restDir[N.fa], df.normalize());
-    const Wfa = setWorld(H, S.fa, Dfa.clone().multiply(rq(N.fa)), k, Wua);
-    setWorld(H, S.hand, Dfa.clone().multiply(rq(N.hand)), k, Wfa);
+    // 手臂：用「骨頭方向＋手肘彎曲平面」定出旋轉，上臂不會亂扭
+    const da = sub(P[L.el], P[L.sh]).normalize(), df = sub(P[L.wr], P[L.el]).normalize();
+    const fwC = _v2.set(0, 0, 1).applyQuaternion(H.restChest).applyQuaternion(Dc), medC = _v3.set(-s, 0, 0).applyQuaternion(H.restChest).applyQuaternion(Dc);
+    const fb = V3().crossVectors(da, fwC).add(V3().crossVectors(da, medC).multiplyScalar(0.5));
+    if (fb.lengthSq() < 1e-4) fb.copy(H.hingeA[s]).applyQuaternion(Dc);
+    const nA = hingeN(da, df, fb.normalize(), 0.12);
+    const Wua = setWorld(H, S.ua, limbQ(H.restDir[N.ua], H.hingeA[s], da, nA).multiply(rq(N.ua)), k, Wcl);
+    const Qfa = limbQ(H.restDir[N.fa], H.hingeA[s], df, nA);
+    const Wfa = setWorld(H, S.fa, Qfa.clone().multiply(rq(N.fa)), k, Wua);
+    setWorld(H, S.hand, Qfa.multiply(rq(N.hand)), k, Wfa);
     if (legsOn && P[L.kn] && P[L.an]) {
+      // 腿：膝蓋只會往前彎，用骨盆的左右軸當備用的彎曲軸
+      const dt = sub(P[L.kn], P[L.hip]).normalize(), ds = sub(P[L.an], P[L.kn]).normalize();
+      const nL = hingeN(dt, ds, _v1.copy(H.hingeL).applyQuaternion(Dp), 0.2);
       // 大腿的父骨頭是 Spine（Biped 的特性）
-      const Wt = setWorld(H, S.th, new THREE.Quaternion().setFromUnitVectors(H.restDir[N.th], sub(P[L.kn], P[L.hip]).normalize()).multiply(rq(N.th)), k, spineW[0]);
-      const Ws = setWorld(H, S.sh, new THREE.Quaternion().setFromUnitVectors(H.restDir[N.sh], sub(P[L.an], P[L.kn]).normalize()).multiply(rq(N.sh)), k, Wt);
-      if (P[L.ft] && P[L.hl]) setWorld(H, S.ft, new THREE.Quaternion().setFromUnitVectors(H.restDir[N.ft], sub(P[L.ft], P[L.hl]).normalize()).multiply(rq(N.ft)), k, Ws);
+      const Wt = setWorld(H, S.th, limbQ(H.restDir[N.th], H.hingeL, dt, nL).multiply(rq(N.th)), k, spineW[0]);
+      const Ws = setWorld(H, S.sh, limbQ(H.restDir[N.sh], H.hingeL, ds, nL).multiply(rq(N.sh)), k, Wt);
+      if (P[L.ft] && P[L.hl]) {
+        const df2 = sub(P[L.ft], P[L.hl]).normalize();
+        setWorld(H, S.ft, limbQ(H.restDir[N.ft], H.hingeL, df2, nL).multiply(rq(N.ft)), k, Ws);
+      }
     }
   }
 }

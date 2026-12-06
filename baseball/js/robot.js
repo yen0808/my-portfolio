@@ -202,7 +202,7 @@ function elbow(sh, wr, out, down = 0.09) {
 }
 // 左右鏡像（右打 → 左打）：c 取負，左右編號互換
 function mirrorLR(P, F) {
-  const swap = [[7, 8], [11, 12], [13, 14], [15, 16], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
+  const swap = [[7, 8], [17, 18], [19, 20], [21, 22], [11, 12], [13, 14], [15, 16], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
   // 對穿過原點、法向量為 F 的平面做鏡射：面向反過來，投手方向不變
   const n = F.clone().normalize();
   const Q = P.map(p => p && p.clone().addScaledVector(n, -2 * p.dot(n)));
@@ -211,7 +211,7 @@ function mirrorLR(P, F) {
 }
 
 // 打者：side 'R'/'L'；p = 揮棒進度（<0 = 預備站姿）；handH = 擊球瞬間手的高度（相對髖到肩 0~1）
-export const SWING_T = 0.32, SWING_CONTACT = 0.6;
+const SYN_T = 0.32, SYN_C = 0.6;
 const GRIP_KEYS = [
   [0.0, [0.12, 0.55, -0.22]],
   [0.3, [0.06, 0.44, -0.27]],
@@ -234,12 +234,12 @@ function gripAt(p, hc) {
   return pts[pts.length - 1][1];
 }
 export const RECOVER = 1.0;   // 揮完棒回到預備姿勢的秒數
-export function batterPose(side, p, handNorm, t = 0) {
+function batterSyn(side, p, handNorm, t = 0) {
   const F = V3(1, 0, 0);
   const B = new Frame(V3(), F);
   const P = new Array(33).fill(null);
   // p > 1：收棒回預備姿勢（r 0→1）
-  const r = p > 1 ? smooth((p - 1) * SWING_T / RECOVER) : 0;
+  const r = p > 1 ? smooth((p - 1) * SYN_T / RECOVER) : 0;
   if (p > 1) p = 1;
   const sw = p >= 0;
   const bob = sw ? 0 : Math.sin(t * 2.2) * 0.012;
@@ -270,7 +270,7 @@ export function batterPose(side, p, handNorm, t = 0) {
 }
 
 // 投手（右投）：τ = 從準備開始的秒數；回傳 { P, releaseT }
-export const PITCH_RELEASE = 1.45;
+const SYN_REL = 1.45;
 const PK = [
   // τ, hipDown, hipFwd, ψ, lean, LW, RW, LK, LA, RK, RA
   [0.0, 0, 0, 0, 0, [0.24, 0.26, 0.03], [0.24, 0.26, -0.03], [0.03, -0.45, 0.13], [0, -0.88, 0.16], [0.03, -0.45, -0.13], [0, -0.88, -0.16]],
@@ -292,16 +292,16 @@ function pitchKey(tau) {
   const A = PK[i], Bk = PK[i + 1];
   // 揮臂加速段 ease-in、出手後 ease-out：手的速度在出手那一刻最快
   const r = clamp((tau - A[0]) / (Bk[0] - A[0]), 0, 1);
-  const u = Bk[0] === PITCH_RELEASE ? r * r : A[0] === PITCH_RELEASE ? 1 - (1 - r) * (1 - r) : smooth(r);
+  const u = Bk[0] === SYN_REL ? r * r : A[0] === SYN_REL ? 1 - (1 - r) * (1 - r) : smooth(r);
   return A.map((v, j) => Array.isArray(v) ? lerpA(v, Bk[j], u) : lerp(v, Bk[j], u));
 }
 // slot = 出手手臂角度（弧度，0 = 側投水平、π/2 = 正上方高壓、負 = 下勾）；hand = 投球手
-export function pitcherPose(tau, slot = 0.95, hand = 'R') {
+function pitcherSyn(tau, slot = 0.95, hand = 'R') {
   const k = pitchKey(Math.max(0, tau));
   let [, hd, hf, psi, lean, LW, RW, LK, LA, RK, RA] = k;
   // 依出手角度調整手腕軌跡：拉弓與出手兩個關鍵幀之間內插
   const relW = [0.45, 0.5 + 0.5 * Math.sin(slot), -0.2 - 0.5 * Math.cos(slot)];
-  const w = clamp(1 - Math.abs(tau - PITCH_RELEASE) / 0.22, 0, 1);
+  const w = clamp(1 - Math.abs(tau - SYN_REL) / 0.22, 0, 1);
   RW = lerpA(RW, relW, smooth(w));
   // 基準：面向三壘（-x），左肩朝本壘（+z）
   const base = new Frame(V3(), V3(-1, 0, 0));
@@ -430,4 +430,104 @@ export function catchPose(facing, hands, seated = false, t = 0) {
   P[13] = elbow(P[11], P[15], B.L.clone().multiplyScalar(0.5).addScaledVector(UP, -0.3));
   P[14] = elbow(P[12], P[16], B.L.clone().multiplyScalar(-0.5).addScaledVector(UP, -0.3));
   return P;
+}
+
+/* ================= 真人動作捕捉（CMU Graphics Lab Motion Capture Database）================= */
+// 動作資料在 Python 端已轉成 MediaPipe 編號的關節點（公尺、60fps、身體朝向已對齊），
+// 這裡只做取樣、內插和依情況微調（擊球高度、出手角度、左右鏡像）
+const CLIP = {};
+export async function loadClips() {
+  const base = new URL('../assets/', import.meta.url).href;
+  await Promise.all(['swing', 'pitch'].map(async n => {
+    const j = await (await fetch(base + `mocap_${n}.json`)).json();
+    j.F = j.f.map(r => {
+      const P = new Array(34).fill(null);
+      for (let i = 0; i < 34; i++) if (r[i * 3] || r[i * 3 + 1] || r[i * 3 + 2]) P[i] = V3(r[i * 3] / 1000, r[i * 3 + 1] / 1000, r[i * 3 + 2] / 1000);
+      return P;
+    });
+    delete j.f; CLIP[n] = j;
+  }));
+  const S = CLIP.swing;
+  SWING_T = S.end - S.land; SWING_CONTACT = (S.contact - S.land) / SWING_T;
+  const C = clipAt(S, S.contact), hip = (C[23].y + C[24].y) / 2;
+  S.A = (C[15].y + C[16].y) / 2 - hip; S.B = (C[11].y + C[12].y) / 2 - hip;
+  const Pc = CLIP.pitch;
+  PITCH_RELEASE = Pc.release - Pc.t0;
+  const R = clipAt(Pc, Pc.release), d = V3().subVectors(R[16], R[12]);
+  Pc.slot = Math.atan2(d.y, Math.abs(d.x));
+}
+export const hasClips = () => !!CLIP.swing;
+// 片段時間 c（秒）→ 關節點（線性內插）
+function clipAt(C, c) {
+  const f = clamp((c - C.t0) * C.fps, 0, C.F.length - 1.001), i = Math.floor(f), u = f - i;
+  const A = C.F[i], B = C.F[i + 1];
+  return A.map((p, j) => p && (B[j] ? p.clone().lerp(B[j], u) : p.clone()));
+}
+const blendP = (A, B, w) => A.map((p, i) => p && (B[i] ? p.clone().lerp(B[i], w) : p));
+const bump = (c, a, b, fade) => smooth((c - a) / fade) * (1 - smooth((c - b) / fade));
+
+// 打者：p = 揮棒進度（<0 尚未出棒；0 = 跨步落地開始轉身；SWING_CONTACT = 擊球；1 = 收尾；>1 回預備）
+// ld = 跨步準備進度 0~1（投手出手前後開始抬腳）；un = 沒揮棒時退回預備姿勢 0~1
+export let SWING_T = SYN_T, SWING_CONTACT = SYN_C;
+export function batterPose(side, p, handNorm, t = 0, ld = 0, un = 0) {
+  const S = CLIP.swing;
+  if (!S) return batterSyn(side, p, handNorm, t);
+  const loadC = c => S.stance + (S.land - S.stance) * clamp(c, 0, 1);
+  let c, P;
+  if (p < 0) {
+    c = loadC(ld);
+    P = clipAt(S, c);
+    if (un > 0) P = blendP(P, clipAt(S, S.stance), smooth(un));
+  } else if (p <= 1) {
+    c = S.land + p * SWING_T;
+    P = clipAt(S, c);
+    if (ld < 1) P = blendP(P, clipAt(S, loadC(ld)), (1 - ld) * (1 - smooth(p / 0.35)));
+  } else {
+    c = S.end;
+    P = blendP(clipAt(S, S.end), clipAt(S, S.stance), smooth((p - 1) * SWING_T / RECOVER));
+  }
+  // 預備時的小晃動：身體上下、球棒繞圈
+  const idle = (p < 0 ? 1 - smooth(ld * 3) : p > 1 ? smooth((p - 1) * SWING_T / RECOVER) : 0);
+  if (idle > 0) {
+    const b = Math.sin(t * 2.2) * 0.012 * idle;
+    for (const i of [0, 7, 8, 11, 12, 13, 14, 15, 16, 33]) P[i] && (P[i].y += b);
+    P[33] && P[33].add(V3(Math.sin(t * 1.6) * 0.05, Math.cos(t * 1.6) * 0.03, 0).multiplyScalar(idle));
+  }
+  // 擊球高度：手（和一點肩膀）跟著球的高度上下
+  // （解出 dy 讓擊球瞬間 (手-髖)/(肩-髖) 剛好等於 handNorm）
+  const n = clamp(handNorm, -0.1, 1.2);
+  const dy = (n * S.B - S.A) / (0.88 - 0.23 * n) * bump(c, S.land - 0.05, S.contact + 0.12, 0.18);
+  if (Math.abs(dy) > 1e-4) {
+    for (const i of [13, 14, 15, 16, 33]) P[i] && (P[i].y += dy);
+    for (const i of [0, 7, 8, 11, 12]) P[i] && (P[i].y += dy * 0.35);
+    for (const i of [23, 24]) P[i].y += dy * 0.12;
+  }
+  return side === 'R' ? P : mirrorLR(P, V3(1, 0, 0));
+}
+
+// 投手：τ = 從開始動作算起的秒數；slot = 出手手臂角度（null = 照原本動作）；hand = 投球手
+export let PITCH_RELEASE = SYN_REL;
+export function pitcherPose(tau, slot = null, hand = 'R') {
+  const C = CLIP.pitch;
+  if (!C) return pitcherSyn(tau, slot ?? 0.95, hand);
+  tau = Math.max(0, tau);
+  const end = (C.F.length - 1) / C.fps, BACK = 1.2;
+  let P;
+  if (tau <= end) P = clipAt(C, C.t0 + tau);
+  else P = blendP(clipAt(C, C.t0 + end), clipAt(C, C.t0), smooth((tau - end) / BACK));
+  // 出手角度：以右肩為軸、繞投球方向（+z）轉手臂
+  if (slot != null) {
+    const w = bump(tau, PITCH_RELEASE - 0.32, PITCH_RELEASE + 0.12, 0.2);
+    const ang = -(slot - C.slot) * w;
+    if (Math.abs(ang) > 1e-3) {
+      const sh = P[12], q = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), ang);
+      for (const i of [14, 16, 18, 20, 22]) P[i] && P[i].sub(sh).applyQuaternion(q).add(sh);
+    }
+  }
+  return hand === 'R' ? P : mirrorLR(P, V3(1, 0, 0));
+}
+// 片段的球棒方向（姿勢空間）：P[33] = 球棒前端參考點
+export function batDirOf(P) {
+  if (!P || !P[33]) return null;
+  return V3().subVectors(P[33], V3().addVectors(P[15], P[16]).multiplyScalar(0.5)).normalize();
 }

@@ -1,7 +1,7 @@
 // 替身打擊場 v2：打擊（AI 投手）＋ 投球（AI 打者）
 import * as THREE from 'three';
 import { buildStadium, drawBoard } from './stadium.js';
-import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, catchPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER, HIP_H } from './robot.js';
+import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, catchPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER, HIP_H, loadClips, batDirOf } from './robot.js';
 import { PITCHES, ZONE, MOUND_Z, FIELDERS, BASES, makePitch, pitchPos, inZone, flyBall, trajAt, judge, contact, clamp, R2D } from './physics.js';
 import { PitcherAI, DIFF, cellName } from './ai.js';
 import { BatterAI, LINEUP, cellOf, cellLabel } from './batter.js';
@@ -57,6 +57,8 @@ const draw = () => (composer ? composer.render() : renderer.render(scene, camera
 // 真人球員（載入失敗就用機器人）
 let HUMAN = CFG.look !== 'robot';
 if (HUMAN) { try { await loadHumans(); } catch (e) { console.warn('球員模型載入失敗，改用機器人', e); HUMAN = false; } }
+// 真人動作捕捉（投球、揮棒）；載入失敗就用手調的合成動作
+try { await loadClips(); } catch (e) { console.warn('動作捕捉資料載入失敗，改用合成動作', e); }
 const makeChar = o => (HUMAN ? makeHuman(o) : makeRobot(o));
 const setTeamFor = (R, mine) => (R.human ? R.setTeam(mine ? 'me' : 'ai') : R.setTeam(mine ? TEAM_ME : TEAM_AI));
 
@@ -322,7 +324,6 @@ function cannedSwing(barrel = G.mouseY, sim = false, at = null) {
   if (!['ready', 'windup', 'pitch'].includes(G.state)) return;
   G.canned = { t0: t, barrel, sim };
   sfx.whoosh();
-  if (sim) return;
   if (G.state !== 'pitch') { if (G.state === 'windup') hint('太早了，等球投出來再揮'); return; }
   const ev = { tPeak: t + SWING_T * SWING_CONTACT, vPeak: rnd(6.5, 8), barrelY: barrel, full: true, bat: rnd(100, 122) };
   G.pending = { at: ev.tPeak + 0.03, run: () => onSwing(ev) };
@@ -335,7 +336,7 @@ function mouseThrow() {
   const slotDeg = { cu: 75, ff: 45, sl: 10, ch: -25 }[G.mType];
   const kmh = Math.round({ ff: 143, sl: 131, cu: 116, ch: 125 }[G.mType] * (0.97 + (1 - Math.abs(n)) * 0.03) + rnd(-2, 2));
   const ex = n * 0.3, ey = gauss() * 0.04 + Math.abs(n) * 0.06 * Math.sign(gauss());
-  G.delivery = { t0: T(), tau0: 0.5, slot: slotDeg * Math.PI / 180, mouse: true, info: buildInfo(G.mType, kmh, slotDeg, ex, ey) };
+  G.delivery = { t0: T(), tau0: Math.max(0, PITCH_RELEASE - 1.45), slot: slotDeg * Math.PI / 180, mouse: true, info: buildInfo(G.mType, kmh, slotDeg, ex, ey) };
   G.state = 'delivery';
   $('mpGo').disabled = true;
 }
@@ -704,37 +705,56 @@ const gloveOf = (a, out = V3()) => (a.R.side[1].glove ? a.R.side[1].glove.getWor
 
 /* ================= 每幀更新 ================= */
 let lastBarrel = 0.8;
+// 打者跨步：投手出手前 0.3 秒開始抬腳（ld 0→1）；沒揮棒就在球過本壘後收回（un 0→1）
+const LOAD_LEAD = 0.3, LOAD_T = 0.62;
+function batLoad(t) {
+  let rel = null;
+  if (G.pitch) rel = G.pitch.tRel;
+  else if (G.state === 'windup' && G.role !== 'pitch') rel = G.t0 + PITCH_RELEASE;
+  else if (G.delivery && G.role === 'pitch') rel = G.delivery.t0 + PITCH_RELEASE - G.delivery.tau0;
+  if (rel == null) { G.loadAt = null; return { ld: 0, un: 0 }; }
+  // 事先不知道出手時間（相機投球）就從現在開始抬腳，不要一下跳到半途
+  if (G.loadAt == null) G.loadAt = Math.max(rel - LOAD_LEAD, t);
+  const ld = clamp((t - G.loadAt) / LOAD_T, 0, 1);
+  const un = G.pitch ? clamp((t - G.pitch.tCross - 0.3) / 0.6, 0, 1) : 0;
+  return { ld, un };
+}
+// 合成／動作捕捉的打者姿勢：髖部位移要搬到 root 上（跨步會往投手方向移動）
+function placeBatter(R, P, shift) {
+  const hm = shift ? V3().addVectors(P[23], P[24]).multiplyScalar(0.5) : V3();
+  R.root.position.x = boxX() + hm.x; R.root.position.z = 0.05 + hm.z;
+  plant(R, 0, 1);
+}
 function updBatter(t, dt) {
   if (G.role === 'pitch') { updAIBatter(t, dt); return; }
-  let P = null, k = 1, legs = true;
+  let P = null, k = 1, legs = true, clip = true;
+  const { ld, un } = batLoad(t);
   if (G.canned) {
     const p = (t - G.canned.t0) / SWING_T;
     if (p > 1 + RECOVER / SWING_T) G.canned = null;
     else {
-      P = batterPose(G.side, p, normFromBarrel(G.canned.barrel), t);
+      P = batterPose(G.side, p, normFromBarrel(G.canned.barrel), t, ld, un);
       lastBarrel = G.canned.barrel;
-      if (G.canned.sim) detector.push({ t, P });
     }
   }
   const fr = tracker.frame;
   if (!P && G.input === 'camera' && fr && T() - fr.t < 0.6) {
-    P = fr.Pf;
-    k = detector.speed > 1.3 ? 0.92 : 1 - Math.pow(0.0004, dt);
+    P = fr.Pf; clip = false;
+    k = detector.speed > 1.3 ? 0.95 : 1 - Math.pow(0.00005, dt);
     legs = Math.min(fr.vis[27], fr.vis[28]) > 0.5;
     lastBarrel = barrelFromNorm(handNorm(fr.P), CFG.adj / 100);
   }
   if (!P) {
-    P = batterPose(G.side, -1, 0.9, t); k = 1 - Math.pow(0.01, dt);
-    if (G.input === 'sim') detector.push({ t, P });
+    P = batterPose(G.side, -1, 0.9, t, G.input === 'camera' ? 0 : ld, un); k = 1 - Math.pow(0.01, dt);
     lastBarrel = G.input === 'mouse' ? G.mouseY : 0.8;
   }
   if (!legs) {
     const D = batterPose(G.side, -1, 0.9, t), off = V3().addVectors(P[23], P[24]).multiplyScalar(0.5).sub(V3().addVectors(D[23], D[24]).multiplyScalar(0.5));
     P = P.slice(); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().add(off);
   }
+  G.batP = clip ? P : null;
   solve(meBat, P, k, true);
-  meBat.root.position.x = boxX(); meBat.root.position.z = 0.05;
-  plant(meBat, 0, 1);
+  placeBatter(meBat, P, clip);
 }
 function updAIBatter(t, dt) {
   let p = -1, barrel = 0.8;
@@ -743,28 +763,45 @@ function updAIBatter(t, dt) {
     if (p > 1 + RECOVER / SWING_T) { G.aiSwing = null; p = -1; }
     else if (p >= 0 && !G.aiSwing.whoosh) { G.aiSwing.whoosh = true; sfx.whoosh(); }
   }
-  const P = batterPose(G.side, p, normFromBarrel(barrel), t);
+  const { ld, un } = batLoad(t);
+  const P = batterPose(G.side, p, normFromBarrel(barrel), t, ld, un);
   lastBarrel = barrel;
-  solve(aiBat, P, p >= 0 ? 1 : 1 - Math.pow(0.01, dt), true);
-  aiBat.root.position.x = boxX(); aiBat.root.position.z = 0.05;
-  plant(aiBat, 0, 1);
+  G.batP = P;
+  solve(aiBat, P, p >= 0 || ld > 0 ? 1 : 1 - Math.pow(0.01, dt), true);
+  placeBatter(aiBat, P, true);
 }
 const _g = V3(), _h1 = V3(), _h2 = V3(), _c = V3(), _q = new THREE.Quaternion();
 function updBat(dt) {
   const R = batterR();
   handPos(R, 1, _h1); handPos(R, -1, _h2);
   _g.addVectors(_h1, _h2).multiplyScalar(0.5);
-  R.chest.getWorldPosition(_c);
-  const fb = V3(G.side === 'R' ? 1 : -1, 0, 0), cdir = V3(0, 0, 1);
-  const rh = V3(_g.x - _c.x, 0, _g.z - _c.z); if (rh.lengthSq() < 1e-6) rh.copy(fb); rh.normalize();
-  const fw = rh.dot(fb);
-  const w = THREE.MathUtils.smoothstep(fw, 0.15, 0.7);
   const dy = clamp((lastBarrel - _g.y) / 0.75, -0.85, 0.6);
-  const swing = rh.clone().multiplyScalar(0.85).add(V3(0, dy, 0)).normalize();
-  const load = V3(0, 1, 0).addScaledVector(cdir, 0.55).addScaledVector(fb, -0.12).normalize();
-  const dir = load.lerp(swing, w).normalize();
+  let dir = batDirOf(G.batP), k = 1;
+  if (dir) {
+    // 動作捕捉的球棒方向；擊球前後依球的高度把球棒壓低／抬平
+    const sw = G.role === 'pitch' ? (G.aiSwing ? (T() - G.aiSwing.t0) / SWING_T : -1) : (G.canned ? (T() - G.canned.t0) / SWING_T : -1);
+    const w = sw < 0 || sw > 1 ? 0 : THREE.MathUtils.smoothstep(sw, SWING_CONTACT - 0.3, SWING_CONTACT - 0.05) * (1 - THREE.MathUtils.smoothstep(sw, SWING_CONTACT + 0.08, SWING_CONTACT + 0.3));
+    if (w > 0) { const h = Math.hypot(dir.x, dir.z) || 1; dir.y += (dy * h - dir.y) * w * 0.8; dir.normalize(); }
+  } else {
+    // 相機：用身體姿勢推估，再參考手掌（小指→食指）的方向
+    R.chest.getWorldPosition(_c);
+    const fb = V3(G.side === 'R' ? 1 : -1, 0, 0), cdir = V3(0, 0, 1);
+    const rh = V3(_g.x - _c.x, 0, _g.z - _c.z); if (rh.lengthSq() < 1e-6) rh.copy(fb); rh.normalize();
+    const fw = rh.dot(fb);
+    const w = THREE.MathUtils.smoothstep(fw, 0.15, 0.7);
+    const swing = rh.clone().multiplyScalar(0.85).add(V3(0, dy, 0)).normalize();
+    const load = V3(0, 1, 0).addScaledVector(cdir, 0.55).addScaledVector(fb, -0.12).normalize();
+    dir = load.lerp(swing, w).normalize();
+    const fr = tracker.frame;
+    if (fr && G.input === 'camera' && fr.vis[17] > 0.5 && fr.vis[19] > 0.5 && fr.vis[18] > 0.5 && fr.vis[20] > 0.5) {
+      const P = fr.Pf, hd = V3().subVectors(P[19], P[17]).add(V3().subVectors(P[20], P[18]));
+      const gap = P[15].distanceTo(P[16]);
+      if (hd.length() > 0.03 && gap < 0.2) dir.lerp(hd.normalize(), 0.45 * (1 - gap / 0.2)).normalize();
+    }
+    k = 1 - Math.pow(0.000001, dt);
+  }
   _q.setFromUnitVectors(V3(0, 1, 0), dir);
-  bat.quaternion.slerp(_q, 1 - Math.pow(0.000001, dt));
+  bat.quaternion.slerp(_q, k);
   const d = V3(0, 1, 0).applyQuaternion(bat.quaternion);
   bat.position.copy(_g).addScaledVector(d, -GRIP_OFF);
 }
@@ -811,14 +848,16 @@ function updMePitcher(t, dt) {
     P = pitcherPose(tau, d.slot, G.hand);
     if (d.sim) thrower.push({ t, P });
     if (d.mouse && tau >= PITCH_RELEASE && !G.pitch) releaseUser(d.info);
+    // 自動測試偶爾因為掉幀沒偵測到出手：重來一次
+    if (d.sim && G.state === 'delivery' && tau > PITCH_RELEASE + 0.6) { G.delivery = null; G.state = 'set'; G.t0 = t; thrower.reset(); }
   } else {
     const fr = tracker.frame;
     if (G.input === 'camera' && fr && T() - fr.t < 0.6) {
       P = fr.Pf.map(toPitch); shift = false;
-      k = thrower.speed > 2 ? 0.92 : 1 - Math.pow(0.0004, dt);
-      if (Math.min(fr.vis[27], fr.vis[28]) < 0.5) { const D = pitcherPose(0, 0.95, G.hand); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().sub(D[23]).add(P[23]); }
+      k = thrower.speed > 2 ? 0.95 : 1 - Math.pow(0.00005, dt);
+      if (Math.min(fr.vis[27], fr.vis[28]) < 0.5) { const D = pitcherPose(0, null, G.hand); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().sub(D[23]).add(P[23]); }
     } else {
-      P = pitcherPose(G.pitch && ['pitch', 'pitchEnd', 'flight'].includes(G.state) ? PITCH_RELEASE + (t - G.pitch.tRel) : 0, 0.95, G.hand);
+      P = pitcherPose(G.pitch && ['pitch', 'pitchEnd', 'flight'].includes(G.state) ? PITCH_RELEASE + (t - G.pitch.tRel) : 0, null, G.hand);
       if (G.input === 'sim') thrower.push({ t, P });
     }
   }
@@ -1167,8 +1206,8 @@ function updMate(t, dt) {
   const r = G.r;
   let P, shift = false, k = 1 - Math.pow(0.001, dt);
   if (G.state === 'toss') {
-    const tau = 0.6 + (t - G.t0) * (CFG.elder ? 0.75 : 1);
-    P = pitcherPose(tau, 0.95, 'R'); shift = true; k = 1;
+    const tau = Math.max(0, PITCH_RELEASE - 1.2) + (t - G.t0) * (CFG.elder ? 0.75 : 1);
+    P = pitcherPose(tau, null, 'R'); shift = true; k = 1;
     if (tau >= PITCH_RELEASE && !r.path) {
       const R = handPos(mate, -1, V3());
       r.target = r.next.P.clone();
@@ -1186,7 +1225,7 @@ function updMate(t, dt) {
     P = catchPose(FACE_MATE, want, false, t);
     r.mateCatch = r.mateCatch ?? (Math.hypot(r.path.P.x - _a.x, r.path.P.y - (_a.y + 0.45)) <= reach);
   } else if ((G.state === 'incoming' || G.state === 'hold') && G.r.path && t - G.r.path.t0 < 0.9) {
-    P = pitcherPose(PITCH_RELEASE + (t - G.r.path.t0), 0.95, 'R'); shift = true; k = 1;
+    P = pitcherPose(PITCH_RELEASE + (t - G.r.path.t0), null, 'R'); shift = true; k = 1;
   } else P = catchPose(FACE_MATE, null, false, t);
   solve(mate, P, k);
   if (shift) { const hm = V3().addVectors(P[23], P[24]).multiplyScalar(0.5); mate.root.position.set(hm.x, 0, PZ + hm.z); }
@@ -1215,7 +1254,7 @@ function updMeCatch(t, dt) {
   }
   const fr = tracker.frame;
   if (!P && G.input === 'camera' && fr && T() - fr.t < 0.6) {
-    P = fr.Pf.slice(); k = thrower.speed > 2 ? 0.92 : 1 - Math.pow(0.0005, dt);
+    P = fr.Pf.slice(); k = thrower.speed > 2 ? 0.95 : 1 - Math.pow(0.00005, dt);
     // 左右跨步：用髖部在畫面上的位置換算成公尺
     const N = fr.norm, hx = (N[23].x + N[24].x) / 2, sw = Math.abs(N[11].x - N[12].x) || 0.1;
     const shiftT = clamp(-(hx - 0.5) / sw * 0.38 * 1.3, -1.2, 1.2);
@@ -1234,7 +1273,11 @@ function updMeCatch(t, dt) {
   }
   solve(mePit, P, k);
   if (seated) { mePit.root.position.set(r.shift * 0.5, 0.5 - mePit.hipH, UZ); stool.position.x = mePit.root.position.x; }
-  else { mePit.root.position.x = r.shift; mePit.root.position.z = UZ; plant(mePit, 0, 1); }
+  else {
+    // 投球動作：髖部會往前跨，root 跟著移動（腳才不會在地上滑）
+    const hm = d && !seated && P[23] ? V3().addVectors(P[23], P[24]).multiplyScalar(0.5) : V3();
+    mePit.root.position.x = r.shift + hm.x; mePit.root.position.z = UZ + hm.z; plant(mePit, 0, 1);
+  }
 }
 function rallyCaught(t, e) {
   const r = G.r;
@@ -1308,7 +1351,7 @@ function rallyMouseThrow() {
   const n = meterVal(), t = T();
   const ex = n * 0.95, ey = gauss() * 0.15;
   if (CFG.elder) { G.delivery = { t0: t, tau0: 0, v: 7, ex: ex * 0.6, ey }; return; }
-  G.delivery = { t0: t, tau0: 0.7, slot: 0.95, mouse: true, v: 16, ex, ey };
+  G.delivery = { t0: t, tau0: Math.max(0, PITCH_RELEASE - 1.2), slot: null, mouse: true, v: 16, ex, ey };
 }
 function simRally(t) {
   const r = G.r;
@@ -1321,7 +1364,7 @@ function simRally(t) {
   } else { r.simErr = null; if (G.state !== 'hold') G.simHands = null; }
   if (G.state === 'hold' && !G.delivery && t - r.holdT > 0.9) {
     if (CFG.elder) G.delivery = { t0: t, tau0: 0, v: 7, ex: gauss() * 0.4, ey: gauss() * 0.2 };
-    else G.delivery = { t0: t, tau0: 0.3, slot: 0.95, sim: true };
+    else G.delivery = { t0: t, tau0: Math.max(0, PITCH_RELEASE - 1.2), slot: null, sim: true };
   }
 }
 function endRally() {
