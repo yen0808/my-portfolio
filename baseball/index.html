@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#05070c">
+<title>替身打擊場</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Barlow+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+/* VOICE: 夜間球場轉播 —— 你是打者，螢幕是投手丘的方向
+   PICTURE: 半寫實夜間球場、燈塔光暈、白色替身機器人打者
+   COLOUR and TYPE: 深藍夜空、草皮綠、轉播黃 #ffd23f 做強調；數字用 Barlow Condensed，中文 Noto Sans TC
+   LAYOUT: 橫向為主：左上比分、上方中間 AI 投手想法、右上鏡頭、右側擊球數據、左下進壘點追蹤 */
+:root{--glass:rgba(8,12,20,.66);--line:rgba(255,255,255,.14);--acc:#ffd23f;--blue:#2ec5ff;--red:#ff4d5e;--green:#3ddc84;--ink:#fff;--mute:#a9b4c7}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#05070c;color:var(--ink);font:15px/1.45 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.num{font-family:"Barlow Condensed","Noto Sans TC",system-ui;font-weight:800;letter-spacing:.01em}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:16px}
+.hide{display:none!important}
+.hud{position:fixed;z-index:5;pointer-events:none}
+.hud .tap{pointer-events:auto}
+/* 比分 */
+#bug{top:calc(env(safe-area-inset-top) + 10px);left:calc(env(safe-area-inset-left) + 10px);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.bug{display:flex;align-items:stretch;overflow:hidden;border-radius:14px}
+.bug .t{background:#0e1626;padding:6px 12px;display:flex;flex-direction:column;justify-content:center}
+.bug .t small{font-size:11px;color:var(--mute);line-height:1.1}
+.bug .t b{font-size:22px;line-height:1.05}
+.bug .base{width:64px;display:grid;place-items:center;background:rgba(255,255,255,.04)}
+.bug .base svg{width:48px;height:40px}
+.bug .cnt{padding:5px 12px 5px 8px;display:grid;grid-template-columns:auto auto;gap:1px 7px;align-items:center;font-size:12px}
+.bug .cnt i{display:inline-block;width:9px;height:9px;border-radius:50%;background:#26324a;margin-right:3px}
+.bug .cnt .b.on{background:var(--green)}.bug .cnt .s.on{background:var(--acc)}.bug .cnt .o.on{background:var(--red)}
+.pill{font-size:12.5px;padding:4px 11px;border-radius:99px;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.dot{width:8px;height:8px;border-radius:50%;background:#666;flex:none}
+.dot.ok{background:var(--green);box-shadow:0 0 8px var(--green)}.dot.warn{background:var(--acc)}.dot.bad{background:var(--red)}
+/* AI 投手 */
+#ai{top:calc(env(safe-area-inset-top) + 10px);left:50%;transform:translateX(-50%);max-width:min(46vw,520px);padding:8px 14px 8px 10px;display:flex;gap:10px;align-items:center;transition:opacity .35s,transform .35s}
+#ai.off{opacity:0;transform:translate(-50%,-8px)}
+#ai .ic{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#ff4d5e,#8b1a2b);display:grid;place-items:center;flex:none}
+#ai .ic svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#ai small{display:block;font-size:11px;color:#ffb3bb;font-weight:700;letter-spacing:.06em}
+#ai div{font-size:14px;line-height:1.35}
+/* 鏡頭 */
+#pip{top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 10px);width:min(22vw,210px);aspect-ratio:4/3;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#0b0f18;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#pip .in{position:absolute;inset:0;transform:scaleX(-1)}
+#pip video,#pip canvas{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
+#pip span{position:absolute;left:7px;bottom:5px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:rgba(0,0,0,.55)}
+/* 球速 */
+#pitchTag{left:calc(env(safe-area-inset-left) + 10px);top:50%;transform:translateY(-50%);padding:8px 14px;border-left:4px solid var(--acc);border-radius:0 12px 12px 0;transition:opacity .3s}
+#pitchTag b{font-size:34px;line-height:1}
+#pitchTag small{display:block;font-size:13px;color:var(--mute)}
+#pitchTag.off{opacity:0}
+/* 進壘點追蹤 */
+#zoneCard{left:calc(env(safe-area-inset-left) + 10px);bottom:calc(env(safe-area-inset-bottom) + 10px);padding:8px 10px 6px;width:150px}
+#zoneCard small{display:block;font-size:11px;color:var(--mute);margin-bottom:2px}
+#zoneCard svg{width:100%;display:block}
+/* 擊球數據 */
+#hit{right:calc(env(safe-area-inset-right) + 10px);top:50%;transform:translateY(-42%);width:min(250px,30vw);padding:12px 14px;transition:opacity .3s,transform .3s}
+#hit.off{opacity:0;transform:translate(12px,-42%)}
+#hit h3{margin:0 0 6px;font-size:18px;font-weight:900;line-height:1.2}
+#hit h3 em{font-style:normal;color:var(--acc)}
+#hit dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:13px}
+#hit dt{color:var(--mute)}
+#hit dd{margin:0;text-align:right}
+#hit dd b{font-size:20px;line-height:1.1}
+#hit p{margin:8px 0 0;font-size:12.5px;color:#d3dbea;border-top:1px solid var(--line);padding-top:7px}
+/* 中央大字 */
+#banner{left:0;right:0;top:30%;text-align:center;transition:opacity .25s}
+#banner b{display:block;font-size:min(13vw,92px);font-weight:900;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6);letter-spacing:.02em}
+#banner span{display:inline-block;margin-top:8px;font-size:17px;font-weight:700;padding:4px 14px;border-radius:99px;background:rgba(0,0,0,.45)}
+#banner.off{opacity:0}
+#banner.pop b{animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+/* 提示、工具列 */
+#hint{left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:14px;padding:6px 16px;text-align:center;max-width:min(92vw,560px);transition:opacity .3s}
+#hint.off{opacity:0}
+#tools{right:calc(env(safe-area-inset-right) + 10px);bottom:calc(env(safe-area-inset-bottom) + 10px);display:flex;gap:2px;padding:5px}
+#tools button{width:58px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0;border-radius:12px;font-size:11.5px;white-space:nowrap}
+#tools button:active{background:rgba(255,255,255,.14)}
+#tools svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tools button.on svg{stroke:var(--acc)}
+#status{font-size:12px}
+#replayTag{top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);font-weight:900;letter-spacing:.12em;font-size:15px;padding:5px 16px;border-radius:99px;background:var(--red)}
+#flash{position:fixed;inset:0;z-index:4;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s}
+/* 開始畫面 */
+.layer{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:20px;overflow:auto;background:radial-gradient(120% 90% at 50% 0%,rgba(30,58,104,.92) 0%,rgba(5,7,12,.96) 65%)}
+.card{max-width:520px;width:100%}
+.card h1{font-size:44px;font-weight:900;line-height:1.05;margin:0 0 6px}
+.card h1 span{color:var(--acc)}
+.card>p{margin:0 0 16px;color:#c3cad6}
+.grp{margin:0 0 12px}
+.grp>label{display:block;font-size:12.5px;color:var(--mute);margin-bottom:5px;font-weight:700}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:70px;padding:9px 8px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid transparent;font-weight:700;font-size:14px}
+.seg button.on{background:rgba(255,210,63,.14);border-color:var(--acc);color:#ffe58a}
+.seg button small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
+.tg{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0}
+.tg input{width:20px;height:20px;accent-color:var(--acc)}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 16px}
+.how div{background:rgba(255,255,255,.05);border-radius:12px;padding:9px 10px;font-size:12.5px;color:#d3dbea}
+.how svg{width:26px;height:26px;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin-bottom:4px}
+.go{width:100%;height:52px;border-radius:16px;background:var(--acc);color:#1b1500;font-weight:900;font-size:18px}
+.go:disabled{opacity:.6}
+.ghost{width:100%;height:44px;margin-top:8px;border-radius:14px;background:rgba(255,255,255,.1);font-weight:700}
+#msg{min-height:20px;margin-top:10px;font-size:14px;color:#ffb3bb}
+#bests{margin-top:12px;font-size:12.5px;color:var(--mute);text-align:center}
+/* 設定 */
+#set{position:fixed;z-index:12;right:0;top:0;bottom:0;width:min(360px,92vw);padding:calc(env(safe-area-inset-top) + 16px) 18px 18px;overflow:auto;border-radius:18px 0 0 18px;transition:transform .3s}
+#set.off{transform:translateX(105%)}
+#set h2{margin:0 0 12px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
+#set h2 button{font-size:14px;padding:4px 12px;border-radius:10px;background:rgba(255,255,255,.1)}
+.rng{margin:0 0 14px}
+.rng label{display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;margin-bottom:3px}
+.rng input{width:100%;accent-color:var(--acc)}
+.rng small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+/* 結算 */
+#sum .card{max-width:640px}
+#sum h2{font-size:30px;font-weight:900;margin:0 0 4px}
+#sum .sub{color:var(--mute);margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stats div{background:rgba(255,255,255,.06);border-radius:12px;padding:8px 10px}
+.stats small{display:block;font-size:11.5px;color:var(--mute)}
+.stats b{font-size:26px;line-height:1.1}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.two>div{background:rgba(255,255,255,.05);border-radius:12px;padding:8px 10px}
+.two h4{margin:0 0 4px;font-size:13px;color:var(--mute)}
+.two canvas{width:100%;display:block}
+#tips{margin:0 0 14px;padding-left:18px;font-size:14px;color:#d3dbea}
+#sum .acts{display:flex;gap:8px}
+#sum .acts button{flex:1;height:50px;margin:0}
+@media (orientation:portrait){
+  #hit .minor,#hit p{display:none}
+  #ai{top:calc(env(safe-area-inset-top) + 92px);left:10px;right:10px;transform:none;max-width:none}
+  #ai.off{transform:translateY(-8px)}
+  #pitchTag{top:calc(env(safe-area-inset-top) + 160px);transform:none;padding:5px 10px}#pitchTag b{font-size:24px}#pitchTag small{font-size:11px}
+  #hit{top:calc(env(safe-area-inset-top) + 160px);transform:none;right:10px;width:min(220px,56vw);padding:9px 11px}
+  #hit.off{transform:translateX(12px)}#hit h3{font-size:15px}#hit dd b{font-size:16px}
+  #zoneCard{width:110px}#zoneCard small{display:none}
+  #tools button{width:52px}
+  #hint{bottom:calc(env(safe-area-inset-bottom) + 160px)}
+  .how{grid-template-columns:1fr}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .card h1{font-size:30px}.card>p{margin-bottom:8px}.how{display:none}
+  #menu .card{max-width:860px;columns:2;column-gap:22px}#menu .card>*{break-inside:avoid}
+  .seg button{padding:7px 6px;font-size:13px}.seg button small{display:none}.grp{margin-bottom:8px}.go{height:46px}
+  #hit{width:180px;padding:8px 11px;top:auto;bottom:calc(env(safe-area-inset-bottom) + 62px);transform:none}
+  #hit.off{transform:translateX(12px)}
+  #hit h3{font-size:15px;margin-bottom:3px}#hit dl{font-size:12px;gap:1px 10px}#hit dd b{font-size:16px}
+  #hit .minor,#hit p{display:none}
+  #zoneCard{width:96px;padding:5px 6px 3px}#zoneCard small{display:none}
+  #pitchTag{padding:5px 10px}#pitchTag b{font-size:24px}#pitchTag small{font-size:11px}
+  #tools{padding:3px}#tools button{width:46px;font-size:10px;padding:3px 0}#tools svg{width:19px;height:19px}
+  #ai{max-width:40vw;padding:5px 10px 5px 6px}#ai .ic{width:26px;height:26px}#ai div{font-size:12.5px}
+  .bug .t b{font-size:18px}
+  #banner{top:24%}#banner b{font-size:min(9vw,56px)}#banner span{font-size:14px}
+  #hint{bottom:calc(env(safe-area-inset-bottom) + 58px);font-size:12.5px}
+  #pip{width:min(20vw,170px)}
+  .two{grid-template-columns:1fr 1fr}.stats b{font-size:21px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="flash"></div>
+
+<!-- 比分 + 狀態 -->
+<div class="hud" id="bug">
+  <div class="bug panel">
+    <div class="t"><small id="bugTitle">打擊練習</small><b class="num" id="bugScore">0</b></div>
+    <div class="base"><svg viewBox="0 0 48 40"><g id="bases" stroke="#fff" stroke-width="1.5" fill="#26324a"><rect x="30" y="16" width="10" height="10" transform="rotate(45 35 21)"/><rect x="19" y="5" width="10" height="10" transform="rotate(45 24 10)"/><rect x="8" y="16" width="10" height="10" transform="rotate(45 13 21)"/></g></svg></div>
+    <div class="cnt"><span>B</span><span><i class="b"></i><i class="b"></i><i class="b"></i></span><span>S</span><span><i class="s"></i><i class="s"></i></span><span>O</span><span><i class="o"></i><i class="o"></i></span></div>
+  </div>
+  <div class="pill panel" id="status"><span class="dot" id="stDot"></span><span id="stTxt">準備中</span></div>
+</div>
+
+<div class="hud panel off" id="ai"><div class="ic"><svg viewBox="0 0 24 24"><path d="M9 3a3 3 0 0 0-3 3v1a3 3 0 0 0-2 5 3 3 0 0 0 2 5v1a3 3 0 0 0 6 0V3.5"/><path d="M15 3a3 3 0 0 1 3 3v1a3 3 0 0 1 2 5 3 3 0 0 1-2 5v1a3 3 0 0 1-6 0"/></svg></div><div><small id="aiMood">AI 投手</small><span id="aiTxt"></span></div></div>
+
+<div class="hud" id="pip"><div class="in"><video id="video" playsinline muted></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span></div>
+
+<div class="hud panel off" id="pitchTag"><b class="num" id="ptSpeed">0</b><small id="ptType"></small></div>
+
+<div class="hud panel" id="zoneCard"><small id="zoneTitle">進壘點（捕手視角）</small><svg id="zoneSvg" viewBox="0 0 120 130"></svg></div>
+
+<div class="hud panel off" id="hit"><h3 id="hitTitle"></h3><dl id="hitDl"></dl><p id="hitTip"></p></div>
+
+<div class="hud off" id="banner"><b id="banB"></b><span id="banS"></span></div>
+<div class="hud pill panel off" id="hint"></div>
+<div class="hud hide" id="replayTag">慢動作重播 · 點一下跳過</div>
+
+<div class="hud panel" id="tools">
+  <button class="tap" id="tView" aria-label="切換視角"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>視角</button>
+  <button class="tap" id="tReplay" aria-label="重播上一球"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>重播</button>
+  <button class="tap" id="tSet" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>設定</button>
+  <button class="tap" id="tEnd" aria-label="結束"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>結束</button>
+</div>
+
+<!-- 開始畫面 -->
+<div class="layer" id="menu">
+  <div class="card">
+    <h1>替身<span>打擊場</span></h1>
+    <p>對著鏡頭揮棒，替身機器人幫你上場打擊。AI 投手會記住你的弱點來配球。</p>
+    <div class="grp"><label>模式</label><div class="seg" id="segMode"><button data-v="practice" class="on">打擊練習<small>無限球、可指定球種</small></button><button data-v="duel">一局對決<small>三出局，看你能拿幾分</small></button></div></div>
+    <div class="grp"><label>難度</label><div class="seg" id="segDiff"><button data-v="easy">新手</button><button data-v="normal" class="on">普通</button><button data-v="pro">職業</button></div></div>
+    <div class="grp"><label>打擊方向</label><div class="seg" id="segSide"><button data-v="auto" class="on">自動偵測</button><button data-v="R">右打</button><button data-v="L">左打</button></div></div>
+    <div class="grp" id="grpPractice"><label>練習球種</label><div class="seg" id="segType"><button data-v="auto" class="on">AI 配球</button><button data-v="ff">直球</button><button data-v="sl">滑球</button><button data-v="cu">曲球</button><button data-v="ch">變速球</button></div>
+      <label class="tg"><input type="checkbox" id="onlyZone"> 只投好球帶</label></div>
+    <div class="how">
+      <div><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v7l-3 7M12 14l3 7M9 10l-3 2M15 10l3-1"/></svg>側身站，前肩朝螢幕（像面對投手）</div>
+      <div><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>離鏡頭 2–3 公尺，讓全身入鏡</div>
+      <div><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="6.5" cy="17.5" r="2"/></svg>雙手握在一起當球棒，球來就揮</div>
+    </div>
+    <button class="go" id="goCam">開啟相機開始</button>
+    <button class="ghost" id="goMouse">沒有相機？用滑鼠／觸控玩</button>
+    <div id="msg"></div>
+    <div id="bests"></div>
+  </div>
+</div>
+
+<!-- 設定 -->
+<div class="panel off" id="set">
+  <h2>設定 <button id="setClose">完成</button></h2>
+  <div class="rng"><label>時機校正 <span class="num" id="vLat">0 ms</span></label><input type="range" id="rLat" min="-150" max="150" step="5" value="0"><small>如果每次都顯示「太晚」，往右調；每次都「太早」，往左調。</small></div>
+  <div class="rng"><label>揮棒高度校正 <span class="num" id="vAdj">0 cm</span></label><input type="range" id="rAdj" min="-15" max="15" step="1" value="0"><small>常常揮在球下面（打成高飛）就往左調，揮在球上面（滾地）就往右調。</small></div>
+  <div class="rng"><label>判定寬鬆度 <span class="num" id="vLen">100%</span></label><input type="range" id="rLen" min="80" max="150" step="5" value="100"><small>越高越容易打到球。</small></div>
+  <div class="grp"><label>慢動作重播</label><div class="seg" id="segReplay"><button data-v="best" class="on">精彩球</button><button data-v="all">每次擊球</button><button data-v="off">關閉</button></div></div>
+  <label class="tg"><input type="checkbox" id="cAssist" checked> 好球帶外框與進壘點提示</label>
+  <label class="tg"><input type="checkbox" id="cSound" checked> 音效</label>
+  <label class="tg"><input type="checkbox" id="cVoice" checked> 裁判語音</label>
+  <label class="tg"><input type="checkbox" id="cPip" checked> 鏡頭小視窗</label>
+</div>
+
+<!-- 結算 -->
+<div class="layer hide" id="sum">
+  <div class="card">
+    <h2 id="sumTitle"></h2>
+    <p class="sub" id="sumSub"></p>
+    <div class="stats" id="sumStats"></div>
+    <div class="two">
+      <div><h4>落點分布</h4><canvas id="spray" width="400" height="320"></canvas></div>
+      <div><h4>AI 投手眼中的你（揮空率）</h4><canvas id="heat" width="400" height="320"></canvas></div>
+    </div>
+    <ul id="tips"></ul>
+    <div class="acts"><button class="ghost" id="sumMenu">回主選單</button><button class="go" id="sumAgain">再來一次</button></div>
+  </div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
