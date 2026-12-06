@@ -17,6 +17,23 @@ const MAX_TILT = THREE.MathUtils.degToRad(25);
 const HAND_BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const Yup = new THREE.Vector3(0, 1, 0);
+// 鏡子模式：左右對調的姿勢關節點索引（MediaPipe 33 點）
+const SWAP = Array.from({ length: 33 }, (_, i) => i);
+[[1, 4], [2, 5], [3, 6], [7, 8], [9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22],
+  [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]].forEach(([a, b]) => { SWAP[a] = b; SWAP[b] = a; });
+// 把 MediaPipe 結果左右翻過來：你的右手變成模型的左手（像照鏡子）
+function mirrorResults(pr, hr) {
+  const flipW = (p) => ({ ...p, x: -p.x });
+  const flipN = (p) => ({ ...p, x: 1 - p.x });
+  const pl = pr.landmarks?.[0], pw = pr.worldLandmarks?.[0];
+  const pr2 = pl && pw ? { landmarks: [SWAP.map((j) => flipN(pl[j]))], worldLandmarks: [SWAP.map((j) => flipW(pw[j]))] } : pr;
+  const hr2 = {
+    landmarks: (hr.landmarks || []).map((lm) => lm.map(flipN)),
+    worldLandmarks: (hr.worldLandmarks || []).map((lm) => lm.map(flipW)),
+    handedness: (hr.handedness || []).map((h) => h.map((c) => ({ ...c, categoryName: c.categoryName === 'Left' ? 'Right' : 'Left' }))),
+  };
+  return [pr2, hr2];
+}
 
 // MediaPipe 世界座標（x 向右、y 向下、z 越小越靠近鏡頭）→ 模型座標（y 向上、+z 朝前、人的右側在 -x）
 export function toModel(p, side = 'R') {
@@ -28,6 +45,7 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
   const ctx = canvas.getContext('2d');
   let pose = null, hands = null, stream = null, running = false, raf = 0, lastTime = -1;
   let simUntil = 0;
+  let mirror = false;
   // 校正：鏡頭傾斜（C）與頭在胸廓裡的自然角度（H0）
   const calib = { n: 0, up: new THREE.Vector3(), upN: 0, head: null, headN: 0, C: new THREE.Quaternion(), H0: new THREE.Quaternion(), done: false };
   // 肩膀高度與前後位置的基準（每側），手臂放鬆下垂時慢慢校正
@@ -106,6 +124,7 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
 
   // pr: { landmarks, worldLandmarks }；hr: { landmarks, worldLandmarks, handedness }
   function process(pr, hr, aspect = 16 / 9) {
+    if (mirror) [pr, hr] = mirrorResults(pr, hr);
     const pl = pr.landmarks?.[0], pw = pr.worldLandmarks?.[0];
     const armOK = { R: false, L: false };
     let trunkOK = false, hipsOK = false;
@@ -244,7 +263,8 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
     const w = canvas.width = video.videoWidth || 1280;
     const h = canvas.height = video.videoHeight || 720;
     ctx.clearRect(0, 0, w, h);
-    const X = (p) => (1 - p.x) * w, Y = (p) => p.y * h;   // 畫面鏡像
+    // 小畫面是鏡像顯示；鏡子模式時資料已經左右翻過，直接畫
+    const X = (p) => (mirror ? p.x : 1 - p.x) * w, Y = (p) => p.y * h;
     const line = (pts, on) => {
       ctx.strokeStyle = on ? 'rgba(37,99,235,.95)' : 'rgba(255,255,255,.5)';
       ctx.lineWidth = on ? 5 : 3;
@@ -293,5 +313,13 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
     process(pr, hr);
   }
 
-  return { start, stop, simulate, resetCalib, calib, get running() { return running; } };
+  // 鏡子模式：切換時重新校正肩膀基準（左右對調了）
+  function setMirror(on) {
+    if (on === mirror) return;
+    mirror = on;
+    for (const s of ['R', 'L']) { shoulderBase[s].h = shoulderBase[s].d = shoulderBase[s].ref = null; }
+    sm.init = false;
+  }
+
+  return { start, stop, simulate, resetCalib, calib, setMirror, get mirror() { return mirror; }, get running() { return running; } };
 }

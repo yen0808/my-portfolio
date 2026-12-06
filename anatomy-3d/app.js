@@ -361,6 +361,20 @@ function setupMotion() {
   });
   window.__motion = motion;
   $('motionBtn').hidden = false;
+  // 鏡子模式（記在這台瀏覽器）
+  const mb = $('mirrorBtn');
+  let on = false;
+  try { on = localStorage.getItem('anatomy3d.mirror') === '1'; } catch {}
+  const sync = () => {
+    motion.setMirror(on);
+    mb.classList.toggle('on', on);
+    mb.setAttribute('aria-pressed', on);
+    mb.textContent = on ? '鏡子模式：開' : '鏡子模式：關';
+    mb.title = on ? '像照鏡子：你舉右手，畫面右邊的手舉起來' : '面對面：你舉右手，模型的右手（畫面左邊）舉起來';
+  };
+  mb.addEventListener('click', () => { on = !on; try { localStorage.setItem('anatomy3d.mirror', on ? '1' : '0'); } catch {} sync(); });
+  sync();
+  mb.hidden = false;
 }
 
 // 錄影用：指定水平角度（相對正面，度）與拆解程度，畫出一格

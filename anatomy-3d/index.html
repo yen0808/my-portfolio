@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>空中解剖台｜上半身 3D 解剖</title>
-<meta name="description" content="會跟著你動的上半身 3D 解剖模型：頭頸、軀幹、雙臂與十指同步，還能分層拆解骨骼、韌帶、深層肌與淺層肌。">
+<meta name="description" content="會跟著你動的上半身 3D 解剖模型：頸部、軀幹、雙臂與十指同步，還能分層拆解骨骼、韌帶、深層肌與淺層肌。">
 <meta property="og:type" content="website">
 <meta property="og:title" content="空中解剖台｜跟著你動的 3D 上半身解剖">
 <meta property="og:description" content="打開鏡頭動動身體，解剖模型跟著一起彎腰、轉頭、抬手，還能一層層拆開看肌肉怎麼動。">
@@ -98,7 +98,9 @@
   #sheetToggle { display: none; }
   body.clean header.title, body.clean aside.panel, body.clean .explode, body.clean #hint { display: none !important; }
 
-  header.title #motionBtn { pointer-events: auto; margin-top: 12px; padding: 8px 14px; }
+  header.title .mbtns { display: flex; gap: 8px; margin-top: 12px; }
+  header.title .mbtns .btn { pointer-events: auto; padding: 8px 14px; }
+  header.title .mbtns .btn[hidden] { display: none; }
   #motionBtn[data-state="denied"], #motionBtn[data-state="error"] { background: #fff; color: #dc2626; border-color: #fecaca; }
 
   #pip { position: fixed; left: 24px; bottom: 52px; width: 240px; aspect-ratio: 4 / 3; border-radius: var(--r);
@@ -136,7 +138,8 @@
     #sheetToggle::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
     .panel h2 { display: none; }
     #hint { display: none; }
-    header.title #motionBtn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
+    header.title .mbtns { margin-top: 8px; }
+    header.title .mbtns .btn { padding: 6px 12px; font-size: 13px; }
     #pip { left: auto; right: 12px; top: 14px; bottom: auto; width: 128px; }
     #pip span { display: none; }
     #gstatus { top: auto; bottom: calc(132px + env(safe-area-inset-bottom)); font-size: 13px; padding: 6px 12px; }
@@ -162,7 +165,10 @@
   <div class="label">ANATOMY · 3D</div>
   <h1>空中解剖台</h1>
   <p>上半身｜分層檢視</p>
-  <button class="btn primary" id="motionBtn" type="button" hidden>開啟動作同步</button>
+  <div class="mbtns">
+    <button class="btn primary" id="motionBtn" type="button" hidden>開啟動作同步</button>
+    <button class="btn" id="mirrorBtn" type="button" aria-pressed="false" hidden>鏡子模式：關</button>
+  </div>
 </header>
 
 <div id="pip" hidden>
@@ -198,15 +204,16 @@
   <ul class="gestures">
     <li><b>開啟動作同步</b><span>按左上角按鈕，允許使用鏡頭</span></li>
     <li><b>站在鏡頭前約 2 公尺</b><span>讓頭到髖部都入鏡；開始的 1 秒請站直、面向鏡頭，用來校正</span></li>
-    <li><b>動你的身體</b><span>彎腰、側彎、轉身、聳肩、轉頭、點頭，脊椎會分段跟著彎</span></li>
+    <li><b>動你的身體</b><span>彎腰、側彎、轉身、聳肩、轉頭、點頭，脊椎與頸椎會分段跟著彎</span></li>
     <li><b>雙手一起動</b><span>抬手、彎手肘、轉前臂、彎手腕、握拳張開；手掌朝向鏡頭時手指最準</span></li>
-    <li><b>坐著也可以</b><span>髖部沒入鏡時骨盆固定不動，只同步轉身、頭頸和雙臂</span></li>
+    <li><b>鏡子模式</b><span>關閉時模型面對你：你舉右手，模型的右手（畫面左邊）舉起來；開啟時像照鏡子：你舉右手，畫面右邊的手舉起來</span></li>
+    <li><b>坐著也可以</b><span>髖部沒入鏡時骨盆固定不動，只同步轉身、頸部和雙臂</span></li>
     <li><b>可以一邊同步一邊拆解</b><span>拉下方拉桿，各層會一起跟著你動</span></li>
   </ul>
   <div class="hr"></div>
   <p class="note" id="modeNote">滑鼠移到結構上可看中文名稱；用下方拉桿拆開各層：「並排」讓各層左右排開，「爆炸」讓各層在原位往外推開。開啟動作同步後，模型會跟著你的身體動。</p>
   <div class="hr"></div>
-  <p class="credit">模型：上肢取自 <a href="https://anatomytool.org/open3dmodel" target="_blank" rel="noopener">Open3DModel</a>（Open3D project, RadboudUMC, LUMC 等），頭頸軀幹取自 <a href="https://github.com/Z-Anatomy" target="_blank" rel="noopener">Z-Anatomy</a>，皆衍生自 BodyParts3D，授權 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>。本頁已裁切、分層並加上骨架。<a href="./ATTRIBUTION.md" target="_blank">完整出處</a></p>
+  <p class="credit">模型：上肢取自 <a href="https://anatomytool.org/open3dmodel" target="_blank" rel="noopener">Open3DModel</a>（Open3D project, RadboudUMC, LUMC 等），頸部與軀幹取自 <a href="https://github.com/Z-Anatomy" target="_blank" rel="noopener">Z-Anatomy</a>，皆衍生自 BodyParts3D，授權 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA</a>。本頁已裁切、分層並加上骨架。<a href="./ATTRIBUTION.md" target="_blank">完整出處</a></p>
 </aside>
 
 <div id="hint">拖曳旋轉　·　滾輪縮放　·　右鍵拖曳平移</div>
