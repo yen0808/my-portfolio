@@ -33,12 +33,13 @@ export const PITCHES = {
 };
 
 // 投球：R 出手點、P 進壘點、TT 實際飛行秒數（遊戲用時間縮放，讓相機來得及）
-export function makePitch(type, px, py, kmh, timeScale) {
+// hand = 投手慣用手；左投的變化方向左右相反
+export function makePitch(type, px, py, kmh, timeScale, hand = 'R', R = null) {
   const p = PITCHES[type];
-  const R = { ...RELEASE };
+  R = R ? { ...R } : { ...RELEASE };
   const dist = Math.hypot(px - R.x, py - R.y, R.z);
   const TT = dist / (kmh / 3.6) / timeScale;
-  return { type, kmh, R, P: { x: px, y: py, z: 0 }, brk: { x: p.brk[0], y: p.brk[1] }, TT };
+  return { type, kmh, R, P: { x: px, y: py, z: 0 }, brk: { x: p.brk[0] * (hand === 'R' ? 1 : -1), y: p.brk[1] }, TT };
 }
 // u = 飛行進度（0 出手、1 過本壘板）；超過 1 沿切線繼續飛向捕手
 export function pitchPos(pc, u, out = {}) {

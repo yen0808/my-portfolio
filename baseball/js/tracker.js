@@ -171,6 +171,69 @@ export class SwingDetector {
 }
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 
+
+/* ================= 投球偵測 ================= */
+// 投球時人面向螢幕（螢幕 = 本壘），把打擊用的場景座標轉 180°：面向螢幕 = 面向本壘 (+z)
+export const toPitch = v => V3(-v.x, v.y, -v.z);
+// 出手角度（度）：投球手肩膀 → 手腕，從本壘方向看的角度。90 = 正上方、0 = 水平、負 = 低於肩膀
+export function armSlot(P, hand) {
+  const sh = P[hand === 'R' ? 12 : 11], wr = P[hand === 'R' ? 16 : 15];
+  return Math.atan2(wr.y - sh.y, Math.abs(wr.x - sh.x)) * 180 / Math.PI;
+}
+export const SLOT_CUT = [58, 28, -8];   // 高壓 ≥58° 曲球、28~58° 直球、-8~28° 滑球、更低 變速球
+export const slotType = deg => deg >= SLOT_CUT[0] ? 'cu' : deg >= SLOT_CUT[1] ? 'ff' : deg >= SLOT_CUT[2] ? 'sl' : 'ch';
+export const SLOT_NAME = { cu: '高壓', ff: '四分之三', sl: '側投', ch: '下勾' };
+// 只看投球手（設定的右投／左投）的手腕：速度峰值 = 出手瞬間，速度掉到峰值一半多一點就結算。
+export class ThrowDetector {
+  constructor() {
+    this.V_MIN = 4.0;
+    this.prev = null; this.buf = []; this.cand = [null, null]; this.coolUntil = 0;
+    this.filt = Array.from({ length: 6 }, () => new OneEuro(5, 1.5));
+    this.onThrow = null; this.speed = 0; this.slotLive = 45; this.state = 'idle'; this.hand = 'R';
+  }
+  reset() { this.prev = null; this.buf = []; this.cand = [null, null]; }
+  push(f) {
+    if (!f) { this.prev = null; return; }
+    const P = f.P, t = f.t;
+    const dt = this.prev ? t - this.prev.t : 0;
+    const w = [P[15], P[16]].map((p, i) => V3(this.filt[i * 3].f(p.x, dt), this.filt[i * 3 + 1].f(p.y, dt), this.filt[i * 3 + 2].f(p.z, dt)));
+    const hipY = (P[23].y + P[24].y) / 2;
+    const cur = { t, w, sp: [0, 0], v: [V3(), V3()], slot: [armSlot(P, 'L'), armSlot(P, 'R')], up: [P[15].y > hipY, P[16].y > hipY] };
+    if (!this.prev || dt <= 0 || dt > 0.2) { this.prev = cur; this.speed = 0; this.buf = [cur]; this.cand = [null, null]; return; }
+    for (let i = 0; i < 2; i++) { cur.v[i] = V3().subVectors(w[i], this.prev.w[i]).divideScalar(dt); cur.sp[i] = cur.v[i].length(); }
+    this.speed = Math.max(...cur.sp);
+    this.slotLive = cur.sp[1] >= cur.sp[0] ? cur.slot[1] : cur.slot[0];
+    this.buf.push(cur); if (this.buf.length > 60) this.buf.shift();
+    this.prev = cur;
+    if (t < this.coolUntil) { this.cand = [null, null]; return; }
+    const i = this.hand === 'R' ? 1 : 0;
+    this.slotLive = cur.slot[i];
+    const c = this.cand[i];
+    if (cur.sp[i] > this.V_MIN && cur.up[i] && (!c || cur.sp[i] > c.peak)) this.cand[i] = { peak: cur.sp[i], t };
+    if (this.cand[i] && t - this.cand[i].t > 1.2) this.cand[i] = null;
+    this.state = this.cand[i] ? 'throw' : 'idle';
+    if (this.cand[i] && t > this.cand[i].t && cur.sp[i] < this.cand[i].peak * 0.6) this.finish(i);
+  }
+  finish(i) {
+    const S = this.buf, c = this.cand[i];
+    // 候選時間換成目前 buf 的位置
+    let k = S.findIndex(s => s.t === c.t); if (k < 0) k = S.length - 1;
+    const vp = S[k].sp[i];
+    let tr = S[k].t, slot = S[k].slot[i];
+    if (k > 0 && k < S.length - 1) {
+      const a = S[k - 1].sp[i], b = S[k].sp[i], cc = S[k + 1].sp[i], den = a - 2 * b + cc;
+      if (Math.abs(den) > 1e-9) {
+        const off = clampN(0.5 * (a - cc) / den, -0.5, 0.5), o = off < 0 ? S[k - 1] : S[k + 1];
+        tr = S[k].t + Math.abs(off) * (o.t - S[k].t);
+        slot = S[k].slot[i] + (o.slot[i] - S[k].slot[i]) * Math.abs(off);
+      }
+    }
+    const v = S[k].v[i].clone(), n = v.length() || 1;
+    this.cand = [null, null]; this.coolUntil = tr + 1.0; this.state = 'idle';
+    this.onThrow && this.onThrow({ tRel: tr, vPeak: vp, hand: i === 1 ? 'R' : 'L', slot, dx: v.x / n, dy: v.y / n });
+  }
+}
+
 // 小視窗：鏡頭畫面 + 骨架
 const CONN = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 export function drawPip(cv, video, frame, swinging) {

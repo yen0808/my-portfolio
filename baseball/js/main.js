@@ -1,10 +1,11 @@
-// 替身打擊場 v1：相機揮棒 + AI 投手 + 練習/一局對決 + 慢動作重播 + 擊球數據
+// 替身打擊場 v2：打擊（AI 投手）＋ 投球（AI 打者）
 import * as THREE from 'three';
 import { buildStadium, drawBoard } from './stadium.js';
 import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER } from './robot.js';
 import { PITCHES, ZONE, MOUND_Z, FIELDERS, BASES, makePitch, pitchPos, inZone, flyBall, trajAt, judge, contact, clamp, R2D } from './physics.js';
 import { PitcherAI, DIFF, cellName } from './ai.js';
-import { Tracker, SwingDetector, stanceInfo, handNorm, barrelFromNorm, normFromBarrel, drawPip } from './tracker.js';
+import { BatterAI, LINEUP, cellOf, cellLabel } from './batter.js';
+import { Tracker, SwingDetector, ThrowDetector, stanceInfo, handNorm, barrelFromNorm, normFromBarrel, drawPip, toPitch, armSlot, slotType, SLOT_NAME, SLOT_CUT } from './tracker.js';
 import { Recorder } from './replay.js';
 import { unlock, sfx, say, audio } from './audio.js';
 
@@ -18,8 +19,8 @@ const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random();
 /* ================= 設定與紀錄 ================= */
 const KEY = 'baseball.v1';
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-const CFG = Object.assign({ mode: 'practice', diff: 'normal', side: 'auto', ptype: 'auto', onlyZone: false, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
-const BEST = Object.assign({ ev: 0, dist: 0, runs: 0 }, stored.best || {});
+const CFG = Object.assign({ role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
+const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null }, stored.best || {});
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cfg: CFG, best: BEST })); } catch (e) {} };
 
 /* ================= 場景 ================= */
@@ -33,11 +34,15 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1500);
 const ST = buildStadium(scene);
 
-const TEAM = { body: '#2b303b', joint: '#14161c', accent: '#ff4d5e', cap: '#8b1a2b' };
-const batter = makeRobot({ body: '#eef2f7', accent: '#2ec5ff', helmet: '#13284d' });
-const pitcher = makeRobot({ ...TEAM, glove: true });
-const catcher = makeRobot({ ...TEAM, cap: '#8b1a2b', mask: true, glove: true });
-scene.add(batter.root, pitcher.root, catcher.root);
+// 兩隊：AI 隊（深灰紅）、你的隊（白藍）
+const TEAM_AI = { body: '#2b303b', joint: '#14161c', accent: '#ff4d5e', cap: '#8b1a2b' };
+const TEAM_ME = { body: '#eef2f7', joint: '#2a303c', accent: '#2ec5ff', cap: '#13284d' };
+const meBat = makeRobot({ body: TEAM_ME.body, accent: TEAM_ME.accent, helmet: TEAM_ME.cap });
+const mePit = makeRobot({ body: TEAM_ME.body, accent: TEAM_ME.accent, cap: TEAM_ME.cap, glove: true });
+const aiPit = makeRobot({ ...TEAM_AI, glove: true });
+const aiBat = makeRobot({ ...TEAM_AI, helmet: TEAM_AI.cap });
+const catcher = makeRobot({ ...TEAM_AI, mask: true, glove: true });
+scene.add(meBat.root, mePit.root, aiPit.root, aiBat.root, catcher.root);
 const bat = makeBat(); scene.add(bat);
 // 打者後方視角時捕手半透明，才看得到進壘點
 const catcherMats = [];
@@ -49,11 +54,21 @@ function catcherAlpha(a) { for (const m of catcherMats) { m.opacity = a; m.depth
 const ACT = {};
 for (const f of FIELDERS) {
   let R;
-  if (f.id === 'P') R = pitcher;
+  if (f.id === 'P') R = aiPit;
   else if (f.id === 'C') R = catcher;
-  else { R = makeRobot({ ...TEAM, glove: true, lite: true, shadow: false }); scene.add(R.root); }
+  else { R = makeRobot({ ...TEAM_AI, glove: true, lite: true, shadow: false }); scene.add(R.root); }
   const home = f.id === 'P' ? V3(0, 0, MOUND_Z) : V3(f.x, 0, f.z);
   ACT[f.id] = { id: f.id, R, home, pos: home.clone(), target: null, sp: f.sp, phase: 0, mode: f.id === 'P' ? 'anim' : f.id === 'C' ? 'catch' : 'idle', startAt: 0, face: null };
+}
+const batterR = () => (G.role === 'bat' ? meBat : aiBat);
+const pitcherR = () => (G.role === 'bat' ? aiPit : mePit);
+function setRole(role) {
+  G.role = role;
+  const mine = role === 'pitch';
+  meBat.root.visible = !mine; aiPit.root.visible = !mine;
+  mePit.root.visible = mine; aiBat.root.visible = mine;
+  for (const a of Object.values(ACT)) if (a.id !== 'P') a.R.setTeam(mine ? TEAM_ME : TEAM_AI);
+  ACT.P.R = pitcherR();
 }
 
 // 球、殘影、地面影子、輔助
@@ -79,6 +94,15 @@ const blob = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshBas
 blob.rotation.x = -Math.PI / 2; blob.renderOrder = 6; blob.visible = false; scene.add(blob);
 const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.068, 32), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0, depthTest: false }));
 ring.renderOrder = 11; scene.add(ring);
+// 投球目標（捕手手套位置）：十字準星
+const aim = new THREE.Group();
+{
+  const m = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.95, depthTest: false });
+  aim.add(new THREE.Mesh(new THREE.RingGeometry(0.075, 0.095, 36), m));
+  for (const [w, h] of [[0.26, 0.016], [0.016, 0.26]]) aim.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), m));
+  aim.children.forEach(c => { c.renderOrder = 12; });
+  aim.visible = false; scene.add(aim);
+}
 const mouseBar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.012, 0.012), new THREE.MeshBasicMaterial({ color: '#2ec5ff', transparent: true, opacity: 0.85, depthTest: false }));
 mouseBar.renderOrder = 11; mouseBar.visible = false; scene.add(mouseBar);
 const burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial('rgba(255,250,230,1)', 'rgba(255,220,150,0)'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
@@ -95,23 +119,35 @@ const swPts = [];
 
 /* ================= 狀態 ================= */
 const ai = new PitcherAI();
+const ai2 = new BatterAI();
 const video = $('video');
 const tracker = new Tracker(video);
 const detector = new SwingDetector();
-tracker.listeners.push(f => { if (G.input === 'camera') detector.push(f); });
-detector.onSwing = ev => { if (G.input !== 'mouse') onSwing(ev); };
-const recorder = new Recorder([batter.root, ...batter.nodes, bat, pitcher.root, ...pitcher.nodes, catcher.root, ...catcher.nodes], 6);
+const thrower = new ThrowDetector();
+tracker.listeners.push(f => {
+  if (G.input !== 'camera') return;
+  if (G.role === 'bat') detector.push(f);
+  else thrower.push(f && { t: f.t, P: f.P.map(toPitch) });
+});
+detector.onSwing = ev => { if (G.input !== 'mouse' && G.role === 'bat') onSwing(ev); };
+thrower.onThrow = ev => { if (G.role === 'pitch') onThrow(ev); };
+const recObjs = [bat];
+for (const R of [meBat, mePit, aiPit, aiBat, catcher]) recObjs.push(R.root, ...R.nodes);
+const recorder = new Recorder(recObjs, 6);
 
-const newSession = () => ({ pitches: 0, swings: 0, whiffs: 0, contacts: 0, hits: 0, hr: 0, evs: [], maxDist: 0, timing: [], heights: [], spray: [], takes: 0, log: [] });
+const newSession = () => ({ pitches: 0, swings: 0, whiffs: 0, contacts: 0, hits: 0, hr: 0, evs: [], maxDist: 0, timing: [], heights: [], spray: [], takes: 0 });
+const newPSession = () => ({ pitches: 0, strikes: 0, k: 0, bb: 0, hits: 0, hr: 0, maxKmh: 0, types: {}, errs: [], errBy: {}, locs: [], spray: [], bf: 0, swings: 0, whiffs: 0 });
 const G = {
-  state: 'menu', input: 'mouse', mode: 'practice', side: 'R',
+  state: 'menu', input: 'mouse', mode: 'practice', role: 'bat', side: 'R', hand: CFG.hand,
   t0: 0, readyT: null, sideCand: null, sideT: 0,
   info: null, pitch: null, swing: null, pending: null, check: false, caught: false,
-  canned: null, sim: null, flight: null, after: 0, rep: null, lastCenter: null,
+  canned: null, aiSwing: null, sim: null, flight: null, after: 0, rep: null, lastCenter: null,
+  delivery: null, call: null, userCell: null, target: null, dec: null, ctrlBase: {}, newBatter: false, perBatter: 0,
   count: { b: 0, s: 0 }, outs: 0, runs: 0, bases: [0, 0, 0], abPitches: [], lastPitches: [],
-  ses: newSession(), mouseY: 0.8, view: CFG.view, board: { l1: '', l2: '', l3: '' },
+  ses: newSession(), pses: newPSession(), mouseY: 0.8, view: CFG.view, board: { l1: '', l2: '', l3: '' }, mType: 'ff',
 };
 detector.heightAdj = CFG.adj / 100;
+setRole('bat');
 
 /* ================= HUD ================= */
 let hintTimer = 0, banTimer = 0;
@@ -122,45 +158,61 @@ function banner(main, sub = '', color = '#fff', ms = 1800) {
   b.classList.remove('off', 'pop'); void b.offsetWidth; b.classList.add('pop');
   clearTimeout(banTimer); banTimer = setTimeout(() => b.classList.add('off'), ms);
 }
-function showAI(txt) {
-  $('aiTxt').textContent = txt; $('aiMood').textContent = 'AI 投手 · ' + ai.mood;
+// 對你有利 → 綠色，不利 → 紅色（投球時好球對你有利）
+const GOOD = '#3ddc84', BAD = '#ff4d5e', NEUTRAL = '#ffd23f';
+const col = goodForBatter => (G.role === 'bat') === goodForBatter ? GOOD : BAD;
+function chip(label, txt) {
+  $('aiTxt').textContent = txt; $('aiMood').textContent = label;
   $('ai').classList.remove('off');
 }
 const hideAI = () => $('ai').classList.add('off');
 function pitchTag(info) {
   $('ptSpeed').textContent = info.kmh + ' km/h';
-  $('ptType').textContent = PITCHES[info.type].name + ' · ' + info.cellName;
+  const extra = G.role === 'pitch' ? ` · ${info.rpm} rpm` : '';
+  $('ptType').textContent = PITCHES[info.type].name + ' · ' + (info.cellName || '') + extra;
   $('pitchTag').classList.remove('off');
 }
 function updBug() {
-  const duel = G.mode === 'duel';
-  $('bugTitle').textContent = duel ? `一局對決 · ${DIFF[CFG.diff].name}` : `打擊練習 · ${DIFF[CFG.diff].name}`;
-  $('bugScore').textContent = duel ? `${G.runs} 分` : `${G.ses.hits} 安 / ${G.ses.pitches} 球`;
-  document.querySelector('.bug .cnt').classList.toggle('hide', !duel);
+  const duel = G.mode === 'duel', pit = G.role === 'pitch';
+  const track = duel || pit;
+  $('bugTitle').textContent = `${duel ? (pit ? '投球對決' : '一局對決') : (pit ? '投球練習' : '打擊練習')} · ${DIFF[CFG.diff].name}`;
+  if (pit) $('bugScore').textContent = duel ? `失 ${G.runs} 分` : `${G.pses.k} K / ${G.pses.pitches} 球`;
+  else $('bugScore').textContent = duel ? `${G.runs} 分` : `${G.ses.hits} 安 / ${G.ses.pitches} 球`;
+  document.querySelector('.bug .cnt').classList.toggle('hide', !track);
   document.querySelector('.bug .base').classList.toggle('hide', !duel);
   document.querySelectorAll('.cnt .b').forEach((e, i) => e.classList.toggle('on', i < G.count.b));
   document.querySelectorAll('.cnt .s').forEach((e, i) => e.classList.toggle('on', i < G.count.s));
   document.querySelectorAll('.cnt .o').forEach((e, i) => e.classList.toggle('on', i < G.outs));
-  const r = $('bases').children; // 一壘、二壘、三壘
+  const r = $('bases').children;
   [0, 1, 2].forEach(i => r[i].setAttribute('fill', G.bases[i] ? '#ffd23f' : '#26324a'));
-  drawBoard(ST, { title: duel ? '一局對決' : '打擊練習', score: duel ? `RUNS ${G.runs}` : `HITS ${G.ses.hits}`, b: G.count.b, s: G.count.s, o: G.outs, ...G.board });
+  const title = pit ? (duel ? '投球對決' : '投球練習') : (duel ? '一局對決' : '打擊練習');
+  const score = pit ? (duel ? `RUNS ${G.runs}` : `K ${G.pses.k}`) : (duel ? `RUNS ${G.runs}` : `HITS ${G.ses.hits}`);
+  drawBoard(ST, { title, score, b: G.count.b, s: G.count.s, o: G.outs, ...G.board });
 }
-// 進壘點：捕手視角（畫面右 = 一壘側 +x）
+// 進壘點：打擊 = 捕手視角（右 = 一壘側）；投球 = 投手視角（右 = 三壘側）
+const zoneX = px => 60 + (G.role === 'pitch' ? -px : px) / 0.5 * 50, zoneY = py => 120 - (py - 0.2) / 1.2 * 110;
 function drawZone() {
-  const list = G.mode === 'duel' ? G.abPitches : G.lastPitches.slice(-6);
-  const X = px => 60 + px / 0.5 * 50, Y = py => 120 - (py - 0.2) / 1.2 * 110;
-  let s = `<rect x="${X(-ZONE.half)}" y="${Y(ZONE.top)}" width="${X(ZONE.half) - X(-ZONE.half)}" height="${Y(ZONE.bottom) - Y(ZONE.top)}" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.55)" stroke-width="1.5"/>`;
+  const list = G.mode === 'duel' || G.role === 'pitch' ? G.abPitches : G.lastPitches.slice(-6);
+  const X = zoneX, Y = zoneY;
+  const x0 = Math.min(X(-ZONE.half), X(ZONE.half)), x1 = Math.max(X(-ZONE.half), X(ZONE.half));
+  let s = `<rect x="${x0}" y="${Y(ZONE.top)}" width="${x1 - x0}" height="${Y(ZONE.bottom) - Y(ZONE.top)}" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.55)" stroke-width="1.5"/>`;
   for (let i = 1; i < 3; i++) {
-    const x = X(-ZONE.half) + (X(ZONE.half) - X(-ZONE.half)) * i / 3, y = Y(ZONE.top) + (Y(ZONE.bottom) - Y(ZONE.top)) * i / 3;
-    s += `<line x1="${x}" y1="${Y(ZONE.top)}" x2="${x}" y2="${Y(ZONE.bottom)}" stroke="rgba(255,255,255,.15)"/><line x1="${X(-ZONE.half)}" y1="${y}" x2="${X(ZONE.half)}" y2="${y}" stroke="rgba(255,255,255,.15)"/>`;
+    const x = x0 + (x1 - x0) * i / 3, y = Y(ZONE.top) + (Y(ZONE.bottom) - Y(ZONE.top)) * i / 3;
+    s += `<line x1="${x}" y1="${Y(ZONE.top)}" x2="${x}" y2="${Y(ZONE.bottom)}" stroke="rgba(255,255,255,.15)"/><line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="rgba(255,255,255,.15)"/>`;
   }
-  const bx = G.side === 'R' ? 8 : 112;
-  s += `<text x="${bx}" y="126" fill="#7f8aa3" font-size="9" text-anchor="middle">打者</text>`;
+  // 打者站在哪一側
+  const batterOnLeft = (G.side === 'R') === (G.role === 'bat');
+  s += `<text x="${batterOnLeft ? 8 : 112}" y="126" fill="#7f8aa3" font-size="9" text-anchor="middle">打者</text>`;
+  if (G.role === 'pitch' && G.target && ['set', 'delivery', 'pitch'].includes(G.state)) {
+    const tx = X(G.target.px), ty = Y(G.target.py);
+    s += `<circle cx="${tx}" cy="${ty}" r="10" fill="none" stroke="#ffd23f" stroke-width="2"/><line x1="${tx - 14}" y1="${ty}" x2="${tx + 14}" y2="${ty}" stroke="#ffd23f" stroke-width="1.5"/><line x1="${tx}" y1="${ty - 14}" x2="${tx}" y2="${ty + 14}" stroke="#ffd23f" stroke-width="1.5"/>`;
+  }
   list.forEach((p, i) => {
-    const col = PITCHES[p.type].color;
-    s += `<circle cx="${X(clamp(p.px, -0.55, 0.55))}" cy="${Y(clamp(p.py, 0.15, 1.45))}" r="7.5" fill="${col}" stroke="${p.res === 'hit' ? '#fff' : 'rgba(0,0,0,.4)'}" stroke-width="${p.res === 'hit' ? 2 : 1}"/><text x="${X(clamp(p.px, -0.55, 0.55))}" y="${Y(clamp(p.py, 0.15, 1.45)) + 3.5}" fill="#0b0f18" font-size="10" font-weight="900" text-anchor="middle">${i + 1}</text>`;
+    const c = PITCHES[p.type].color, cx = X(clamp(p.px, -0.55, 0.55)), cy = Y(clamp(p.py, 0.15, 1.45));
+    s += `<circle cx="${cx}" cy="${cy}" r="7.5" fill="${c}" stroke="${p.res === 'hit' ? '#fff' : 'rgba(0,0,0,.4)'}" stroke-width="${p.res === 'hit' ? 2 : 1}"/><text x="${cx}" y="${cy + 3.5}" fill="#0b0f18" font-size="10" font-weight="900" text-anchor="middle">${i + 1}</text>`;
   });
   $('zoneSvg').innerHTML = s;
+  $('zoneTitle').textContent = G.role === 'pitch' ? '點格子改目標（投手視角）' : '進壘點（捕手視角）';
 }
 const DIRN = deg => deg < -32 ? '左外野' : deg < -11 ? '左中外野' : deg <= 11 ? '中外野' : deg <= 32 ? '右中外野' : '右外野';
 const KIND = { single: '一壘安打', double: '二壘安打', triple: '三壘安打', hr: '全壘打', foul: '界外球' };
@@ -173,6 +225,17 @@ function hitCard(title, rows, tip) {
   $('hit').classList.remove('off');
 }
 const hideCard = () => $('hit').classList.add('off');
+// 出手角度計
+function drawSlot(deg, type) {
+  const cx = 32, cy = 62, r = 46, P = a => [cx + Math.cos(a * Math.PI / 180) * r, cy - Math.sin(a * Math.PI / 180) * r];
+  const arc = (a0, a1, c) => { const [x0, y0] = P(a0), [x1, y1] = P(a1); return `<path d="M${cx},${cy} L${x0},${y0} A${r},${r} 0 0 0 ${x1},${y1} Z" fill="${c}" opacity="${type && PITCHES[type].color === c ? 0.85 : 0.32}"/>`; };
+  let s = arc(-40, SLOT_CUT[2], PITCHES.ch.color) + arc(SLOT_CUT[2], SLOT_CUT[1], PITCHES.sl.color) + arc(SLOT_CUT[1], SLOT_CUT[0], PITCHES.ff.color) + arc(SLOT_CUT[0], 95, PITCHES.cu.color);
+  for (const [a, k] of [[-26, 'ch'], [10, 'sl'], [43, 'ff'], [76, 'cu']]) { const [x, y] = [cx + Math.cos(a * Math.PI / 180) * (r + 13), cy - Math.sin(a * Math.PI / 180) * (r + 13)]; s += `<text x="${x}" y="${y + 4}" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">${PITCHES[k].short}</text>`; }
+  const [nx, ny] = P(clamp(deg, -40, 95));
+  s += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="#fff"/>`;
+  $('slotSvg').innerHTML = s;
+  $('slotTxt').textContent = `${Math.round(deg)}° · ${SLOT_NAME[slotType(deg)]} → ${PITCHES[slotType(deg)].name}`;
+}
 
 /* ================= 輸入：滑鼠 / 觸控 ================= */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -185,18 +248,19 @@ function pointerY(e) {
   const k = (zp - o.z) / d.z;
   G.mouseY = clamp(o.y + d.y * k, 0.25, 1.35);
 }
-canvas.addEventListener('pointermove', e => { if (G.input === 'mouse') pointerY(e); });
+canvas.addEventListener('pointermove', e => { if (G.input === 'mouse' && G.role === 'bat') pointerY(e); });
 canvas.addEventListener('pointerdown', e => {
   unlock();
   if (G.state === 'replay') { endReplay(); return; }
-  if (G.input === 'mouse') { pointerY(e); cannedSwing(); }
+  if (G.input === 'mouse' && G.role === 'bat') { pointerY(e); cannedSwing(); }
 });
 addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Enter') {
     if (G.state === 'replay') { endReplay(); e.preventDefault(); return; }
-    if (G.input === 'mouse' && G.state !== 'menu') { cannedSwing(); e.preventDefault(); }
+    if (G.input === 'mouse' && G.state !== 'menu' && G.state !== 'summary') { if (G.role === 'bat') cannedSwing(); else mouseThrow(); e.preventDefault(); }
   }
-  if (G.input === 'mouse' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) G.mouseY = clamp(G.mouseY + (e.code === 'ArrowUp' ? 0.05 : -0.05), 0.25, 1.35);
+  if (G.input === 'mouse' && G.role === 'bat' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) G.mouseY = clamp(G.mouseY + (e.code === 'ArrowUp' ? 0.05 : -0.05), 0.25, 1.35);
+  if (G.input === 'mouse' && G.role === 'pitch' && /^Digit[1-4]$/.test(e.code)) setMType(['ff', 'sl', 'cu', 'ch'][+e.code.slice(5) - 1]);
 });
 function cannedSwing(barrel = G.mouseY, sim = false, at = null) {
   const t = at ?? T();
@@ -204,53 +268,89 @@ function cannedSwing(barrel = G.mouseY, sim = false, at = null) {
   if (!['ready', 'windup', 'pitch'].includes(G.state)) return;
   G.canned = { t0: t, barrel, sim };
   sfx.whoosh();
-  if (sim) return;     // 自動測試：由揮棒偵測器判斷
+  if (sim) return;
   if (G.state !== 'pitch') { if (G.state === 'windup') hint('太早了，等球投出來再揮'); return; }
   const ev = { tPeak: t + SWING_T * SWING_CONTACT, vPeak: rnd(6.5, 8), barrelY: barrel, full: true, bat: rnd(100, 122) };
-  G.pending = { ev, at: ev.tPeak + 0.03 };
+  G.pending = { at: ev.tPeak + 0.03, run: () => onSwing(ev) };
 }
+// 滑鼠投球：選球種 → 點格子瞄準 → 按「投球」，指針越靠中間越準
+function setMType(t) { G.mType = t; document.querySelectorAll('#mpTypes button').forEach(b => b.classList.toggle('on', b.dataset.v === t)); }
+function mouseThrow() {
+  if (G.state !== 'set') { if (G.state === 'ready') hint('等捕手比好暗號'); return; }
+  const n = meterVal();
+  const slotDeg = { cu: 75, ff: 45, sl: 10, ch: -25 }[G.mType];
+  const kmh = Math.round({ ff: 143, sl: 131, cu: 116, ch: 125 }[G.mType] * (0.97 + (1 - Math.abs(n)) * 0.03) + rnd(-2, 2));
+  const ex = n * 0.3, ey = gauss() * 0.04 + Math.abs(n) * 0.06 * Math.sign(gauss());
+  G.delivery = { t0: T(), tau0: 0.5, slot: slotDeg * Math.PI / 180, mouse: true, info: buildInfo(G.mType, kmh, slotDeg, ex, ey) };
+  G.state = 'delivery';
+  $('mpGo').disabled = true;
+}
+const meterVal = () => Math.sin(T() * 2.6);
 
 /* ================= 流程 ================= */
 const boxX = () => (G.side === 'R' ? -0.92 : 0.92);
 function startGame(input) {
   G.input = input; G.mode = CFG.mode; G.state = 'ready'; G.t0 = T(); G.readyT = null;
-  if (CFG.side !== 'auto') G.side = CFG.side;
+  setRole(CFG.role);
+  G.hand = CFG.hand; thrower.hand = G.hand; thrower.reset();
+  if (G.role === 'bat' && CFG.side !== 'auto') G.side = CFG.side;
   detector.side = G.side; detector.reset();
   G.count = { b: 0, s: 0 }; G.outs = 0; G.runs = 0; G.bases = [0, 0, 0]; G.abPitches = []; G.lastPitches = [];
-  G.ses = newSession(); G.board = { l1: '', l2: '', l3: '' };
-  ai.reset();
+  G.ses = newSession(); G.pses = newPSession(); G.board = { l1: '', l2: '', l3: '' };
+  G.ctrlBase = {}; G.userCell = null; G.newBatter = false; G.perBatter = 0; G.delivery = null; G.aiSwing = null; G.canned = null;
+  ai.reset(); ai2.reset(CFG.diff);
+  if (G.role === 'pitch') { G.side = ai2.cur.hand; G.pses.bf = 1; }
   $('menu').classList.add('hide'); $('sum').classList.add('hide');
   $('pip').classList.toggle('hide', input !== 'camera' || !CFG.pip);
+  $('mpit').classList.toggle('hide', !(G.role === 'pitch' && input === 'mouse'));
+  $('slot').classList.toggle('hide', !(G.role === 'pitch' && input !== 'mouse'));
+  $('zoneCard').classList.toggle('tap', G.role === 'pitch');
   hideCard(); hideAI(); $('pitchTag').classList.add('off');
   updBug(); drawZone();
-  if (input === 'mouse') hint(MOBILE ? '手指上下移動決定揮棒高度，點一下揮棒' : '滑鼠上下移動決定揮棒高度，點一下（或空白鍵）揮棒', 5000);
-  else if (input === 'camera') hint('側身站、前肩朝螢幕，雙手握在一起當球棒', 5000);
+  if (G.role === 'pitch') {
+    announceBatter();
+    if (input === 'mouse') hint('選球種、點右下的好球帶改目標，按「投球」：指針停在中間最準', 6000);
+    else if (input === 'camera') hint(`面向螢幕站好，${G.hand === 'R' ? '右手' : '左手'}空手做投球動作；手臂角度決定球種`, 6000);
+  } else {
+    if (input === 'mouse') hint(MOBILE ? '手指上下移動決定揮棒高度，點一下揮棒' : '滑鼠上下移動決定揮棒高度，點一下（或空白鍵）揮棒', 5000);
+    else if (input === 'camera') hint('側身站、前肩朝螢幕，雙手握在一起當球棒', 5000);
+  }
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
 }
+function announceBatter() {
+  const B = ai2.cur;
+  chip(`打者 ${B.name} · ${B.type}`, `${B.hand === 'R' ? '右打' : '左打'}，強打 ${'●'.repeat(Math.round(B.power * 5))}${'○'.repeat(5 - Math.round(B.power * 5))}、選球 ${'●'.repeat(Math.round(B.eye * 5))}${'○'.repeat(5 - Math.round(B.eye * 5))}`);
+}
 function toReady() {
-  G.state = 'ready'; G.t0 = T(); G.readyT = null; G.pitch = null; G.swing = null; G.pending = null; G.flight = null; G.caught = false; G.sim = null;
+  G.state = 'ready'; G.t0 = T(); G.readyT = null; G.pitch = null; G.swing = null; G.pending = null; G.flight = null; G.caught = false; G.sim = null; G.dec = null; G.delivery = null;
   ball.visible = false; blob.visible = false; ring.material.opacity = 0;
   trailPts.length = 0; setTrail(ball.position, false);
+  ACT.P.R = pitcherR();
   for (const a of Object.values(ACT)) {
     if (a.id === 'P') { a.mode = 'anim'; a.pos.copy(a.home); }
     else if (a.id === 'C') { a.mode = 'catch'; a.pos.copy(a.home); }
     else { a.mode = 'return'; a.target = a.home.clone(); a.startAt = 0; a.retSp = Math.max(4, a.pos.distanceTo(a.home) / 1.2); }
   }
   if (G.mode === 'duel' && G.outs >= 3) { endGame(); return; }
+  if (G.role === 'pitch') {
+    // 練習模式每位打者最多 6 球就換人
+    if (G.mode !== 'duel' && G.perBatter >= 6) { G.newBatter = true; resetCount(); }
+    if (G.newBatter) { G.newBatter = false; G.perBatter = 0; ai2.next(); G.pses.bf++; G.side = ai2.cur.hand; drawZone(); announceBatter(); }
+    $('mpGo').disabled = true;
+  }
 }
+// 打擊：AI 投手開始投球
 function beginPitch(t) {
   const force = G.mode === 'practice' ? { type: CFG.ptype === 'auto' ? null : CFG.ptype, onlyZone: CFG.onlyZone } : {};
   const info = ai.choose(G.count, G.side, CFG.diff, force);
   G.info = info; G.state = 'windup'; G.t0 = t; G.swing = null; G.pending = null; G.check = false; G.pitch = null; G.caught = false;
   hideCard(); $('pitchTag').classList.add('off');
-  showAI(info.reason);
+  chip('AI 投手 · ' + ai.mood, info.reason);
 }
 function release(t) {
   const info = G.info;
-  const R = handPos(pitcher, -1);
-  const pc = makePitch(info.type, info.px, info.py, info.kmh, info.scale);
-  pc.R = { x: R.x, y: R.y, z: R.z };
-  pc.TT = Math.hypot(pc.P.x - R.x, pc.P.y - R.y, R.z) / (info.kmh / 3.6) / info.scale;
+  const R = handPos(aiPit, -1);
+  const pc = makePitch(info.type, info.px, info.py, info.kmh, info.scale, 'R', R);
   G.pitch = { pc, info, tRel: t, tCross: t + pc.TT };
   G.state = 'pitch';
   ball.visible = true; trailPts.length = 0;
@@ -258,53 +358,133 @@ function release(t) {
   G.ses.pitches++;
   if (G.input === 'sim') planSim();
 }
+// 投球：捕手比暗號
+function enterSet() {
+  const call = ai2.catcherCall(G.count);
+  G.call = call;
+  const cell = G.userCell || call.cell;
+  G.target = { cell, ...ai2.target(cell) };
+  G.state = 'set'; G.t0 = T();
+  hideCard(); $('pitchTag').classList.add('off');
+  const typeTip = `${PITCHES[call.type].name}（${SLOT_NAME[call.type]}）`;
+  chip(`捕手配球 · 打者 ${ai2.cur.name}`, G.userCell ? `你指定攻${cellLabel(cell)}；捕手建議${typeTip}` : `攻${call.name}，${call.why}；建議${typeTip}`);
+  if (G.input === 'camera') hint('準備好了，投吧！', 1500);
+  if (G.input === 'mouse') $('mpGo').disabled = false;
+  drawZone();
+}
+const TF = { ff: 1, sl: 0.91, cu: 0.79, ch: 0.85 };
+const RPM = { ff: 2250, sl: 2450, cu: 2600, ch: 1750 };
+function buildInfo(type, kmh, slotDeg, ex, ey) {
+  const tg = G.target;
+  const sig = 0.022 + Math.max(0, kmh - 135) * 0.0012;
+  const px = tg.px + clamp(ex, -0.55, 0.55) + gauss() * sig, py = clamp(tg.py + clamp(ey, -0.55, 0.55) + gauss() * sig, 0.1, 1.6);
+  return { type, kmh, px, py, slot: slotDeg, err: Math.hypot(px - tg.px, py - tg.py), ex: px - tg.px, ey: py - tg.py, rpm: Math.round(RPM[type] + (kmh - 135) * 12 + rnd(-60, 60)), cellName: cellLabel(cellOf(px, py, G.side)), cell: cellOf(px, py, G.side), zone: inZone(px, py), hand: G.hand };
+}
+// 相機（或自動測試）偵測到投球
+function onThrow(ev) {
+  if (G.state !== 'set' && G.state !== 'delivery') { if (G.state === 'ready' || G.state === 'pitch') hint('等捕手比好暗號再投', 1500); return; }
+  const type = slotType(ev.slot);
+  const kmh = Math.round(clamp(50 + ev.vPeak * 8, 70, 158) * TF[type]);
+  // 控球：跟你自己「這種出手角度」平常的出手方向比，動作越一致越準
+  const b = G.ctrlBase[type];
+  let ex, ey;
+  if (!b) { ex = gauss() * 0.05; ey = gauss() * 0.05; G.ctrlBase[type] = { dx: ev.dx, dy: ev.dy, n: 1 }; }
+  else { ex = clamp((ev.dx - b.dx) * 0.6, -0.4, 0.4); ey = clamp((ev.dy - b.dy) * 0.6, -0.4, 0.4); b.dx += (ev.dx - b.dx) * 0.3; b.dy += (ev.dy - b.dy) * 0.3; b.n++; }
+  releaseUser(buildInfo(type, kmh, ev.slot, ex, ey));
+  drawSlot(ev.slot, type);
+}
+function releaseUser(info) {
+  const t = T();
+  const R = handPos(mePit, G.hand === 'R' ? -1 : 1);
+  const pc = makePitch(info.type, info.px, info.py, info.kmh, DIFF[CFG.diff].scale, G.hand, R);
+  G.pitch = { pc, info, tRel: t, tCross: t + pc.TT };
+  G.info = info;
+  G.state = 'pitch'; G.swing = null; G.caught = false;
+  ball.visible = true; trailPts.length = 0;
+  sfx.release();
+  const S = G.pses;
+  S.pitches++; G.perBatter++;
+  S.types[info.type] = (S.types[info.type] || 0) + 1;
+  S.errs.push(info.err); (S.errBy[info.type] || (S.errBy[info.type] = [])).push(info.err);
+  S.maxKmh = Math.max(S.maxKmh, info.kmh);
+  if (info.kmh > BEST.kmh) { BEST.kmh = info.kmh; save(); }
+  $('mpGo').disabled = true;
+  G.userCell = null;
+  // AI 打者決定
+  const swingOn = G.mode === 'duel' || CFG.batSwing;
+  const dec = swingOn ? ai2.decide(info, G.count) : { swing: false, thought: '只看球，不出棒' };
+  ai2.record(info);
+  G.dec = dec;
+  chip(`打者 ${ai2.cur.name} 的想法`, dec.thought);
+  if (dec.swing) {
+    const tHit = G.pitch.tCross + 0.02 + clamp(dec.e, -0.35, 0.35);
+    G.aiSwing = { t0: tHit - SWING_T * SWING_CONTACT };
+    G.aiSwing.barrel = info.py + dec.dv;
+    G.pending = { at: tHit + 0.01, run: () => { if (G.state === 'pitch') applySwing(dec.e, dec.dv, dec.batKmh, tHit, true); } };
+  }
+}
 
 /* ================= 揮棒判定 ================= */
 function onSwing(ev) {
   if (G.state === 'windup' || G.state === 'ready') { if (ev.full && G.state === 'windup') hint('太早了，等球投出來再揮'); return; }
   if (G.state !== 'pitch' || G.swing) return;
   if (!ev.full) { G.check = true; hint('半揮棒，不算出棒', 1500); return; }
-  const { pc, tRel, tCross, info } = G.pitch;
+  const { pc, tCross } = G.pitch;
   const tHit = ev.tPeak - CFG.lat / 1000;
-  if (tHit > tCross + 0.3) return;   // 球早就進捕手手套了
-  G.swing = ev;
+  if (tHit > tCross + 0.3) return;
   const inside = G.side === 'R' ? -pc.P.x : pc.P.x;
   const tIdeal = tCross + 0.02 - inside * 0.15;   // +20 ms：畫面顯示延遲，人看到球的時間比實際晚一點
-  const e = tHit - tIdeal, dv = ev.barrelY - pc.P.y;
-  const lenient = DIFF[CFG.diff].lenient * CFG.len / 100;
-  pitchTag(info);
-  const batKmh = ev.bat ?? clamp(ev.vPeak * 3.6 * 4.2, 40, 150);
+  applySwing(tHit - tIdeal, ev.barrelY - pc.P.y, ev.bat ?? clamp(ev.vPeak * 3.6 * 4.2, 40, 150), tHit, false);
+}
+// 時機誤差 e、高度誤差 dv → 揮空或擊中（你或 AI 打者共用）
+function applySwing(e, dv, batKmh, tHit, isAI) {
+  const { pc, info, tCross } = G.pitch;
+  G.swing = { e, dv };
+  const lenient = isAI ? 1 : DIFF[CFG.diff].lenient * CFG.len / 100;
   const c = contact(e, dv, batKmh, info.kmh, G.side, lenient);
-  const S = G.ses; S.swings++; S.timing.push(e); S.heights.push(dv);
+  pitchTag(info);
+  if (!isAI) { const S = G.ses; S.swings++; S.timing.push(e); S.heights.push(dv); }
+  else G.pses.swings++;
   if (!c.hit) {
-    S.whiffs++;
-    ai.record(info, 'whiff');
+    if (isAI) G.pses.whiffs++; else { G.ses.whiffs++; ai.record(info, 'whiff'); }
     logPitch('whiff');
-    hitCard(`揮空 <em>· ${c.why}</em>`, [['時機', timingTxt(e)], ['球棒高度', heightTxt(dv)], ['揮棒速度', Math.round(batKmh) + ' km/h', true, true], ['這一球', `${PITCHES[info.type].name} ${info.kmh} km/h`, false, true]], whiffTip(e, dv));
+    if (isAI) hitCard(`揮空 <em>· 你騙到他了</em>`, pitchRows(info), controlTip(info));
+    else hitCard(`揮空 <em>· ${c.why}</em>`, [['時機', timingTxt(e)], ['球棒高度', heightTxt(dv)], ['揮棒速度', Math.round(batKmh) + ' km/h', true, true], ['這一球', `${PITCHES[info.type].name} ${info.kmh} km/h`, false, true]], whiffTip(e, dv));
     callStrike(true);
     G.after = tCross + 1.3; G.state = 'pitchEnd'; G.lastCenter = tCross;
     return;
   }
-  // 擊中
-  const u = clamp((tHit - tRel) / pc.TT, 0.85, 1.08);
+  const u = clamp((tHit - G.pitch.tRel) / pc.TT, 0.85, 1.08);
   const p0 = pitchPos(pc, u);
   const traj = flyBall(p0, c.ev, c.la, c.phi);
   const res = judge(traj, c.ev, c.la, c.phi);
-  G.flight = { traj, tc: tHit, res, c, e, dv, batKmh, p0, shown: false, endAt: 0, thrown: false };
+  G.flight = { traj, tc: tHit, res, c, e, dv, batKmh, p0, shown: false, endAt: 0, thrown: false, isAI };
   G.state = 'flight';
   G.lastCenter = tHit;
   recorder.patch(tHit, (ex, ft) => { ex.ball = { ...trajAt(traj, ft - tHit) }; ex.vis = true; });
   sfx.crack(clamp(c.ev / 150, 0.4, 1.2));
   burst.position.set(p0.x, p0.y, p0.z); burst.material.opacity = 1;
   dispatchFielders(G.flight);
-  // 擊球數據卡
   const fair = res.kind !== 'foul';
   const L = traj.hr ? traj.stop : (traj.land || traj.stop);
   const dist = Math.hypot(L.x, L.z);
   G.flight.dist = dist;
-  const rows = [['擊球初速', Math.round(c.ev) + ' km/h', true], ['仰角', Math.round(c.la) + '°', true], [traj.hr ? '飛行距離' : '落點距離', Math.round(dist) + ' m', true], ['方向', fair ? DIRN(c.phi * R2D) : '界外', false, true], ['揮棒速度', Math.round(batKmh) + ' km/h', false, true], ['時機', timingTxt(e)], ['球棒 vs 球', heightTxt(dv), false, true]];
-  hitCard(c.sweet ? '甜蜜點 <em>擊中！</em>' : c.la < 8 ? '滾地球' : c.la > 45 ? '高飛球' : c.la < 22 ? '平飛球' : '飛球', rows, contactTip(c, e, dv));
-  if (fair) { S.contacts++; S.evs.push(c.ev); }
+  const rows = [['擊球初速', Math.round(c.ev) + ' km/h', true], ['仰角', Math.round(c.la) + '°', true], [traj.hr ? '飛行距離' : '落點距離', Math.round(dist) + ' m', true], ['方向', fair ? DIRN(c.phi * R2D) : '界外', false, true]];
+  if (isAI) { rows.push(['你的球', `${PITCHES[info.type].name} ${info.kmh} km/h`, false, true], ['控球誤差', Math.round(info.err * 100) + ' cm']); }
+  else rows.push(['揮棒速度', Math.round(batKmh) + ' km/h', false, true], ['時機', timingTxt(e)], ['球棒 vs 球', heightTxt(dv), false, true]);
+  const kindTxt = c.sweet ? '甜蜜點 <em>擊中！</em>' : c.la < 8 ? '滾地球' : c.la > 45 ? '高飛球' : c.la < 22 ? '平飛球' : '飛球';
+  hitCard(isAI ? `被打中：${kindTxt.replace(/<[^>]+>/g, '')}` : kindTxt, rows, isAI ? controlTip(info) : contactTip(c, e, dv));
+  if (fair) { if (isAI) {} else { G.ses.contacts++; G.ses.evs.push(c.ev); } }
+}
+function pitchRows(info) {
+  return [['球速', info.kmh + ' km/h', true], ['球種', `${PITCHES[info.type].name}（${SLOT_NAME[info.type]} ${Math.round(info.slot)}°）`], ['轉速', info.rpm + ' rpm', false, true], ['進壘', info.cellName, false, true], ['控球誤差', Math.round(info.err * 100) + ' cm', true]];
+}
+function controlTip(info) {
+  const ex = Math.round(info.ex * 100), ey = Math.round(info.ey * 100);
+  const lr = Math.abs(ex) < 4 ? '' : (G.role === 'pitch' ? (ex > 0 ? `偏左 ${ex} cm` : `偏右 ${-ex} cm`) : '');
+  const ud = Math.abs(ey) < 4 ? '' : ey > 0 ? `偏高 ${ey} cm` : `偏低 ${-ey} cm`;
+  const off = [lr, ud].filter(Boolean).join('、');
+  return off ? `比目標${off}。出手動作越一致，球越準。` : '幾乎投在目標上，控球很好！';
 }
 function whiffTip(e, dv) {
   if (Math.abs(e) > 0.12) return e < 0 ? '出棒太早，等球再靠近一點才揮。' : '出棒太晚，看到投手出手就要準備啟動。';
@@ -317,25 +497,29 @@ function contactTip(c, e, dv) {
   if (Math.abs(e) > 0.06) return e < 0 ? '稍微早了一點，球被拉到邊線方向。' : '稍微晚了一點，球往反方向飛。';
   return '不錯的擊球！';
 }
-// 好球（揮空或站著看）
+const tracking = () => G.mode === 'duel' || G.role === 'pitch';
 function callStrike(swung) {
-  const S = G.ses;
-  if (G.mode === 'duel') {
+  if (G.role === 'pitch') G.pses.strikes++;
+  if (tracking()) {
     G.count.s++;
-    if (G.count.s >= 3) { G.outs++; resetCount(); banner('三振出局！', swung ? '揮棒落空' : '站著被三振', '#ff4d5e'); say('三振出局'); sfx.groan(); G.board.l3 = '三振'; }
-    else { banner(swung ? '揮空' : '好球', `${G.count.b} 壞 ${G.count.s} 好`, '#ffd23f', 1300); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
-  } else { banner(swung ? '揮空' : '好球', '', '#ffd23f', 1200); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
+    if (G.count.s >= 3) {
+      if (G.mode === 'duel') G.outs++;
+      if (G.role === 'pitch') G.pses.k++;
+      resetCount(); banner('三振出局！', swung ? '揮棒落空' : '站著被三振', col(false)); say('三振出局');
+      G.role === 'pitch' ? sfx.cheer(0.8, 2) : sfx.groan(); G.board.l3 = '三振';
+    } else { banner(swung ? '揮空' : '好球', `${G.count.b} 壞 ${G.count.s} 好`, NEUTRAL, 1300); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
+  } else { banner(swung ? '揮空' : '好球', '', NEUTRAL, 1200); say('好球'); G.board.l3 = swung ? '揮空' : '好球'; }
   updBug();
 }
 function callBall() {
-  if (G.mode === 'duel') {
+  if (tracking()) {
     G.count.b++;
-    if (G.count.b >= 4) { walk(); resetCount(); banner('四壞球保送', '', '#3ddc84'); say('四壞球'); G.board.l3 = '保送'; }
-    else { banner('壞球', `${G.count.b} 壞 ${G.count.s} 好`, '#3ddc84', 1300); say('壞球'); G.board.l3 = '壞球'; }
-  } else { banner('壞球', '', '#3ddc84', 1200); say('壞球'); G.board.l3 = '壞球'; }
+    if (G.count.b >= 4) { if (G.mode === 'duel') walk(); if (G.role === 'pitch') G.pses.bb++; resetCount(); banner('四壞球保送', '', col(true)); say('四壞球'); G.board.l3 = '保送'; }
+    else { banner('壞球', `${G.count.b} 壞 ${G.count.s} 好`, '#9fb0cc', 1300); say('壞球'); G.board.l3 = '壞球'; }
+  } else { banner('壞球', '', '#9fb0cc', 1200); say('壞球'); G.board.l3 = '壞球'; }
   updBug();
 }
-function resetCount() { G.count = { b: 0, s: 0 }; G.abPitches = []; }
+function resetCount() { G.count = { b: 0, s: 0 }; G.abPitches = []; if (G.role === 'pitch') G.newBatter = true; }
 function walk() { const b = G.bases; if (b[0]) { if (b[1]) { if (b[2]) G.runs++; b[2] = 1; } b[1] = 1; } b[0] = 1; }
 function advance(n) {
   const b = G.bases, on = b[0] + b[1] + b[2];
@@ -347,53 +531,59 @@ function advance(n) {
 function logPitch(res) {
   const p = G.pitch, rec = { px: p.pc.P.x, py: p.pc.P.y, type: p.info.type, res };
   G.abPitches.push(rec); G.lastPitches.push(rec); if (G.lastPitches.length > 12) G.lastPitches.shift();
+  if (G.role === 'pitch') G.pses.locs.push({ ...rec, tx: G.target.px, ty: G.target.py });
   G.board.l1 = PITCHES[p.info.type].name; G.board.l2 = `${p.info.kmh} km/h`;
   drawZone();
 }
 function takeResult() {
   const { pc, info } = G.pitch;
-  G.ses.takes++;
-  ai.record(info, 'take');
+  if (G.role === 'bat') { G.ses.takes++; ai.record(info, 'take'); }
   pitchTag(info);
   const strike = inZone(pc.P.x, pc.P.y);
   logPitch(strike ? 'strike' : 'ball');
+  if (G.role === 'pitch') hitCard(strike ? '好球 <em>· 打者沒出棒</em>' : '壞球', pitchRows(info), controlTip(info));
   if (strike) callStrike(false); else callBall();
   G.after = T() + 1.1; G.state = 'pitchEnd'; G.lastCenter = G.pitch.tCross;
 }
-// 擊球結果出爐（落地／接殺／全壘打）
 function resolveHit(F) {
   if (F.shown) return; F.shown = true;
-  const { res, c } = F, S = G.ses, info = G.pitch.info;
+  const { res, c } = F, info = G.pitch.info, pit = G.role === 'pitch';
   const k = res.kind;
   logPitch(k === 'foul' ? 'foul' : 'hit');
   const hard = c.ev >= 140 || ['single', 'double', 'triple'].includes(k);
-  ai.record(info, k === 'hr' ? 'hr' : k === 'foul' ? 'foul' : hard ? 'hard' : 'weak');
+  if (!pit) ai.record(info, k === 'hr' ? 'hr' : k === 'foul' ? 'foul' : hard ? 'hard' : 'weak');
+  const S = G.ses, PS = G.pses;
   if (k !== 'foul') {
-    S.spray.push({ x: F.traj.stop.x, z: F.traj.stop.z, lx: (F.traj.land || F.traj.stop).x, lz: (F.traj.land || F.traj.stop).z, kind: k });
-    S.maxDist = Math.max(S.maxDist, F.dist);
-    if (c.ev > BEST.ev) BEST.ev = Math.round(c.ev);
-    if (k === 'hr' && F.dist > BEST.dist) BEST.dist = Math.round(F.dist);
-    save();
+    const spot = { x: F.traj.stop.x, z: F.traj.stop.z, lx: (F.traj.land || F.traj.stop).x, lz: (F.traj.land || F.traj.stop).z, kind: k };
+    if (pit) PS.spray.push(spot);
+    else {
+      S.spray.push(spot); S.maxDist = Math.max(S.maxDist, F.dist);
+      if (c.ev > BEST.ev) BEST.ev = Math.round(c.ev);
+      if (k === 'hr' && F.dist > BEST.dist) BEST.dist = Math.round(F.dist);
+      save();
+    }
   }
+  if (pit) PS.strikes++;
   G.board.l2 = `EV ${Math.round(c.ev)}`;
   if (k === 'foul') {
     banner('界外球', '', '#fff', 1200); say('界外'); G.board.l3 = '界外';
-    if (G.mode === 'duel' && G.count.s < 2) G.count.s++;
+    if (tracking() && G.count.s < 2) G.count.s++;
   } else if (k === 'out') {
-    banner(res.how, G.mode === 'duel' ? `${G.outs + 1} 出局` : '', '#ff4d5e'); sfx.groan(); G.board.l3 = res.how;
+    banner(res.how, G.mode === 'duel' ? `${G.outs + 1} 出局` : '', col(false)); pit ? sfx.cheer(0.5, 1.6) : sfx.groan(); G.board.l3 = res.how;
     if (G.mode === 'duel') {
       const before = G.outs;
       G.outs++;
       if (res.sac && G.bases[2] && G.outs < 3) { G.runs++; G.bases[2] = 0; hint('高飛犧牲打，跑者回本壘得分！'); }
       if (res.ground && G.bases[0] && before < 2 && Math.random() < 0.45) { G.outs++; G.bases[0] = 0; hint('雙殺！'); }
-      resetCount();
     }
+    if (tracking()) resetCount();
   } else {
-    S.hits++;
-    if (k === 'hr') { S.hr++; banner('全壘打！', `${Math.round(F.dist)} 公尺`, '#ffd23f', 2600); say('全壘打'); sfx.cheer(1.2, 4); flash(); }
-    else { banner(KIND[k], res.how, '#3ddc84', 2000); say(KIND[k]); sfx.cheer(0.7, 2.4); }
+    if (pit) { PS.hits++; if (k === 'hr') PS.hr++; } else { S.hits++; if (k === 'hr') S.hr++; }
+    if (k === 'hr') { banner('全壘打！', `${Math.round(F.dist)} 公尺`, pit ? BAD : NEUTRAL, 2600); say('全壘打'); sfx.cheer(pit ? 0.6 : 1.2, 4); if (!pit) flash(); }
+    else { banner(KIND[k], res.how, col(true), 2000); say(KIND[k]); sfx.cheer(pit ? 0.4 : 0.7, 2.4); }
     G.board.l3 = KIND[k];
-    if (G.mode === 'duel') { advance({ single: 1, double: 2, triple: 3, hr: 4 }[k]); resetCount(); }
+    if (G.mode === 'duel') advance({ single: 1, double: 2, triple: 3, hr: 4 }[k]);
+    if (tracking()) resetCount();
   }
   updBug();
 }
@@ -407,13 +597,10 @@ function dispatchFielders(F) {
   if (res.kind === 'out' && res.fielder) {
     const a = ACT[res.fielder];
     a.mode = 'run'; a.target = V3(res.catchAt.x, 0, res.catchAt.z); a.startAt = tc + 0.3;
-    a.arrive = tc + res.catchT;
-    // 依需要的速度跑，剛好在接球時到
     const d = a.pos.distanceTo(a.target);
     a.runSp = clamp(d / Math.max(0.3, res.catchT - 0.3), 2, a.sp * 1.15);
     if (res.ground) { const b1 = ACT['1B']; if (res.fielder !== '1B') { b1.mode = 'run'; b1.target = V3(BASES[1].x - 0.4, 0, BASES[1].z + 0.4); b1.startAt = tc + 0.2; b1.runSp = 6; } }
   } else if (res.kind !== 'foul') {
-    // 安打／全壘打：最近的外野手去追球
     let best = null;
     for (const id of ['LF', 'CF', 'RF', 'SS', '2B', '3B', '1B']) {
       const a = ACT[id], d = Math.hypot(a.pos.x - stop.x, a.pos.z - stop.z);
@@ -433,8 +620,7 @@ function updActors(t, dt) {
       const d = _v.length(), sp = a.mode === 'return' ? a.retSp : a.runSp || a.sp;
       if (d < 0.15) { a.mode = 'hold'; }
       else {
-        const step = Math.min(d, sp * dt);
-        a.pos.addScaledVector(_v.normalize(), step);
+        a.pos.addScaledVector(_v.normalize(), Math.min(d, sp * dt));
         a.phase += dt * (5 + sp * 1.1);
         a.face = _v.clone();
         P = fielderPose(a.face, a.phase);
@@ -457,6 +643,7 @@ const gloveOf = (a, out = V3()) => (a.R.side[1].glove ? a.R.side[1].glove.getWor
 /* ================= 每幀更新 ================= */
 let lastBarrel = 0.8;
 function updBatter(t, dt) {
+  if (G.role === 'pitch') { updAIBatter(t, dt); return; }
   let P = null, k = 1, legs = true;
   if (G.canned) {
     const p = (t - G.canned.t0) / SWING_T;
@@ -480,19 +667,32 @@ function updBatter(t, dt) {
     lastBarrel = G.input === 'mouse' ? G.mouseY : 0.8;
   }
   if (!legs) {
-    // 看不到腳：腳用預設打擊站姿
     const D = batterPose(G.side, -1, 0.9, t), off = V3().addVectors(P[23], P[24]).multiplyScalar(0.5).sub(V3().addVectors(D[23], D[24]).multiplyScalar(0.5));
     P = P.slice(); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().add(off);
   }
-  solve(batter, P, k, true);
-  batter.root.position.x = boxX(); batter.root.position.z = 0.05;
-  plant(batter, 0, 1);
+  solve(meBat, P, k, true);
+  meBat.root.position.x = boxX(); meBat.root.position.z = 0.05;
+  plant(meBat, 0, 1);
+}
+function updAIBatter(t, dt) {
+  let p = -1, barrel = 0.8;
+  if (G.aiSwing) {
+    p = (t - G.aiSwing.t0) / SWING_T; barrel = G.aiSwing.barrel;
+    if (p > 1 + RECOVER / SWING_T) { G.aiSwing = null; p = -1; }
+    else if (p >= 0 && !G.aiSwing.whoosh) { G.aiSwing.whoosh = true; sfx.whoosh(); }
+  }
+  const P = batterPose(G.side, p, normFromBarrel(barrel), t);
+  lastBarrel = barrel;
+  solve(aiBat, P, p >= 0 ? 1 : 1 - Math.pow(0.01, dt), true);
+  aiBat.root.position.x = boxX(); aiBat.root.position.z = 0.05;
+  plant(aiBat, 0, 1);
 }
 const _g = V3(), _h1 = V3(), _h2 = V3(), _c = V3(), _q = new THREE.Quaternion();
 function updBat(dt) {
-  handPos(batter, 1, _h1); handPos(batter, -1, _h2);
+  const R = batterR();
+  handPos(R, 1, _h1); handPos(R, -1, _h2);
   _g.addVectors(_h1, _h2).multiplyScalar(0.5);
-  batter.chest.getWorldPosition(_c);
+  R.chest.getWorldPosition(_c);
   const fb = V3(G.side === 'R' ? 1 : -1, 0, 0), cdir = V3(0, 0, 1);
   const rh = V3(_g.x - _c.x, 0, _g.z - _c.z); if (rh.lengthSq() < 1e-6) rh.copy(fb); rh.normalize();
   const fw = rh.dot(fb);
@@ -510,7 +710,7 @@ function updSwoosh(t, show, dt = 1 / 60) {
   const d = V3(0, 1, 0).applyQuaternion(bat.quaternion);
   const tip = bat.position.clone().addScaledVector(d, BAT_LEN), midp = bat.position.clone().addScaledVector(d, BAT_LEN * 0.45);
   swPts.push([midp, tip]); if (swPts.length > SW_N) swPts.shift();
-  const pos = swGeo.attributes.position.array, col = swGeo.attributes.color.array;
+  const pos = swGeo.attributes.position.array, cl = swGeo.attributes.color.array;
   let speed = 0;
   if (swPts.length > 2) speed = swPts[swPts.length - 1][1].distanceTo(swPts[swPts.length - 2][1]) / Math.max(dt, 1 / 120);
   const alpha = show ? 1 : clamp((speed - 5) / 10, 0, 1);
@@ -520,31 +720,57 @@ function updSwoosh(t, show, dt = 1 / 60) {
     for (let j = 0; j < 2; j++) {
       const v = p[j], o = (i * 2 + j) * 3;
       pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
-      col[o] = 0.55 * f; col[o + 1] = 0.85 * f; col[o + 2] = 1.0 * f * (j ? 1 : 0.5);
+      cl[o] = 0.55 * f; cl[o + 1] = 0.85 * f; cl[o + 2] = 1.0 * f * (j ? 1 : 0.5);
     }
   }
   swGeo.attributes.position.needsUpdate = true; swGeo.attributes.color.needsUpdate = true;
   swGeo.computeBoundingSphere();
 }
-function updPitcher(t) {
+function updPitcher(t, dt) {
   const a = ACT.P;
   if (a.mode !== 'anim') return;
+  if (G.role === 'pitch') { updMePitcher(t, dt); return; }
   let tau = 10;
   if (G.state === 'windup') tau = t - G.t0;
   else if (G.pitch && ['pitch', 'pitchEnd', 'flight'].includes(G.state)) tau = PITCH_RELEASE + (t - G.pitch.tRel);
   const P = pitcherPose(tau);
-  solve(pitcher, P, 1);
+  solve(aiPit, P, 1);
   const hm = V3().addVectors(P[23], P[24]).multiplyScalar(0.5);
-  pitcher.root.position.set(hm.x, 0, MOUND_Z + hm.z);
-  plant(pitcher, 0.25, 1);
+  aiPit.root.position.set(hm.x, 0, MOUND_Z + hm.z);
+  plant(aiPit, 0.25, 1);
   if (G.state === 'windup' && tau >= PITCH_RELEASE && !G.pitch) release(t);
+}
+// 你當投手：相機跟著你動；滑鼠／自動測試用合成動作
+function updMePitcher(t, dt) {
+  let P = null, k = 1, shift = true;
+  const d = G.delivery;
+  if (d) {
+    const tau = d.tau0 + (t - d.t0);
+    P = pitcherPose(tau, d.slot, G.hand);
+    if (d.sim) thrower.push({ t, P });
+    if (d.mouse && tau >= PITCH_RELEASE && !G.pitch) releaseUser(d.info);
+  } else {
+    const fr = tracker.frame;
+    if (G.input === 'camera' && fr && T() - fr.t < 0.6) {
+      P = fr.Pf.map(toPitch); shift = false;
+      k = thrower.speed > 2 ? 0.92 : 1 - Math.pow(0.0004, dt);
+      if (Math.min(fr.vis[27], fr.vis[28]) < 0.5) { const D = pitcherPose(0, 0.95, G.hand); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().sub(D[23]).add(P[23]); }
+    } else {
+      P = pitcherPose(G.pitch && ['pitch', 'pitchEnd', 'flight'].includes(G.state) ? PITCH_RELEASE + (t - G.pitch.tRel) : 0, 0.95, G.hand);
+      if (G.input === 'sim') thrower.push({ t, P });
+    }
+  }
+  solve(mePit, P, k);
+  if (shift) { const hm = V3().addVectors(P[23], P[24]).multiplyScalar(0.5); mePit.root.position.set(hm.x, 0, MOUND_Z + hm.z); }
+  else mePit.root.position.set(0, 0, MOUND_Z);
+  plant(mePit, 0.25, 1);
 }
 const _m = V3(), _hc = V3();
 function updCatcher(t, dt) {
   const a = ACT.C;
   if (a.mode !== 'catch') return;
-  // 手套目標：一開始放中間，球飛到一半後移向進壘點
-  let tgt = V3(0, 0.78, 0.55);
+  // 手套目標：投球模式先對準你選的目標，球飛到一半後移向實際進壘點
+  let tgt = G.role === 'pitch' && G.target ? V3(G.target.px, G.target.py, 0.55) : V3(0, 0.78, 0.55);
   if (G.pitch) {
     const u = clamp((t - G.pitch.tRel) / G.pitch.pc.TT, 0, 1.3);
     const P = G.pitch.pc.P;
@@ -559,12 +785,12 @@ function updCatcher(t, dt) {
 }
 function setTrail(p, on) {
   if (on) { trailPts.push(p.clone()); if (trailPts.length > TRAIL_N) trailPts.shift(); }
-  const pos = trailGeo.attributes.position.array, col = trailGeo.attributes.color.array;
+  const pos = trailGeo.attributes.position.array, cl = trailGeo.attributes.color.array;
   for (let i = 0; i < TRAIL_N; i++) {
     const q = trailPts[Math.max(0, trailPts.length - TRAIL_N + i)];
     const f = q && on ? (i / TRAIL_N) * 0.8 : 0;
     const v = q || p;
-    pos.set([v.x, v.y, v.z], i * 3); col.set([f, f, f * 0.9], i * 3);
+    pos.set([v.x, v.y, v.z], i * 3); cl.set([f, f, f * 0.9], i * 3);
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
 }
@@ -574,7 +800,6 @@ function setBlob(p) {
   const s = 0.35 + Math.min(p.y, 30) * 0.03; blob.scale.set(s, s, s);
   blob.material.opacity = clamp(0.9 - p.y / 35, 0.15, 0.9);
 }
-
 function updPitch(t) {
   const P = G.pitch; if (!P) return;
   const u = (t - P.tRel) / P.pc.TT;
@@ -584,13 +809,11 @@ function updPitch(t) {
     const gl = gloveOf(ACT.C);
     if (u > 1 && p.z >= gl.z - 0.08) { G.caught = true; sfx.mitt(); }
     else if (u > 1.6) G.caught = true;
-  } else {
-    gloveOf(ACT.C, ball.position);
-  }
+  } else gloveOf(ACT.C, ball.position);
   setTrail(ball.position, !G.caught);
   setBlob(ball.position);
-  // 輔助：進壘點提示圈
-  const showRing = CFG.assist && u > 0.3 && u < 1.05 && G.state === 'pitch';
+  // 打擊時的進壘點提示圈
+  const showRing = G.role === 'bat' && CFG.assist && u > 0.3 && u < 1.05 && G.state === 'pitch';
   ring.position.set(P.pc.P.x, P.pc.P.y, 0.01);
   ring.material.opacity = showRing ? clamp((u - 0.3) * 3, 0, 0.9) : Math.max(0, ring.material.opacity - 0.08);
   if (G.state === 'pitch' && !G.swing && !G.pending && t > P.tCross + 0.32) takeResult();
@@ -602,7 +825,6 @@ function updFlight(t) {
     const a = ACT[r.fielder];
     if (!F.caughtAt) { F.caughtAt = t; sfx.mitt(); resolveHit(F); }
     if (r.ground) {
-      // 傳一壘
       const tt = t - F.caughtAt - 0.25, thr = r.throwT || 0.8;
       if (tt <= 0) p = gloveOf(a, V3());
       else {
@@ -642,7 +864,7 @@ function afterPlay(contacted) {
 function startReplay(center) {
   const [a, b] = recorder.range();
   if (b - a < 0.5) { toReady(); return; }
-  G.rep = { t0: T(), from: Math.max(a, center - 0.95), to: Math.min(b, center + 0.6), speed: 0.3, saved: recorder.save(), center, ballVis: ball.visible, ballPos: ball.position.clone(), flashed: false };
+  G.rep = { t0: T(), from: Math.max(a, center - 0.95), to: Math.min(b, center + 0.6), speed: 0.3, saved: recorder.save(), center, flashed: false };
   G.state = 'replay';
   $('replayTag').classList.remove('hide'); hideAI();
   swPts.length = 0;
@@ -663,7 +885,6 @@ function updReplay(t, dt) {
   setTrail(ball.position, false); setBlob(ball.position);
   if (!R.flashed && rt >= R.center) { R.flashed = true; burst.position.copy(ball.position); burst.material.opacity = 1; sfx.crack(0.5); }
   updSwoosh(t, true, dt);
-  // 繞著打者轉
   const sx = G.side === 'R' ? 1 : -1, prog = (rt - R.from) / (R.to - R.from);
   const th = -0.55 + prog * 1.3;
   const B = V3(boxX(), 1.0, 0.0);
@@ -682,8 +903,13 @@ function updCamera(t, dt) {
     pos = V3(b.x * 0.06, 4.2 + Math.min(b.y, 35) * 0.25 + far * 0.02, 9.5);
     look = b.clone();
     fov = clamp(55 - far * 0.22, 24, 55) * (portrait ? 1.25 : 1);
+  } else if (G.role === 'pitch') {
+    // 投手後方：拉遠、窄視角，同時看得到自己和本壘板
+    const hx = G.hand === 'R' ? -1 : 1;
+    if (G.view === 'side') { pos = V3(4.2, 1.7, MOUND_Z + 1.4); look = V3(0, 1.1, MOUND_Z + 0.3); fov = portrait ? 58 : 40; }
+    else { pos = portrait ? V3(hx * 0.6, 2.6, MOUND_Z - 10) : V3(hx * 0.8, 2.2, MOUND_Z - 7.2); look = V3(0, 0.75, 0); fov = portrait ? 26 : 17; }
   } else if (G.view === 'side') {
-    pos = V3(-sx * -2.3, 1.25, -1.0); look = V3(boxX(), 0.95, -0.15); fov = portrait ? 62 : 46;
+    pos = V3(sx * 2.3, 1.25, -1.0); look = V3(boxX(), 0.95, -0.15); fov = portrait ? 62 : 46;
   } else {
     pos = portrait ? V3(-sx * 0.3, 2.15, 4.6) : V3(-sx * 0.22, 1.98, 3.4);
     look = V3(sx * 0.12, 0.95, -12);
@@ -703,6 +929,17 @@ addEventListener('resize', resize); resize();
 /* ================= 準備階段 ================= */
 function updReady(t) {
   const since = t - G.t0;
+  if (G.role === 'pitch') {
+    if (since < 1.0) return;
+    if (G.input === 'camera' && since < 6) {
+      const fr = tracker.frame;
+      if (!fr || T() - fr.t > 0.6) { G.readyT = null; return; }
+      if (thrower.speed > 2) { G.readyT = null; return; }
+      if (G.readyT === null) G.readyT = t;
+      if (t - G.readyT < 0.4) return;
+    }
+    enterSet(); return;
+  }
   if (G.input === 'camera') {
     const fr = tracker.frame;
     if (!fr || T() - fr.t > 0.6) { G.readyT = null; return; }
@@ -723,17 +960,19 @@ function updReady(t) {
 }
 function updStatus() {
   let cls = 'ok', txt;
+  const pit = G.role === 'pitch';
   if (G.input === 'camera') {
     const fr = tracker.frame;
     if (!tracker.on) { cls = 'warn'; txt = '相機啟動中…'; }
     else if (!fr || T() - fr.t > 0.6) { cls = 'bad'; txt = '看不到你，請站到鏡頭前'; }
+    else if (pit) txt = `偵測中 ${Math.round(tracker.fps)}fps · ${G.hand === 'R' ? '右投' : '左投'}`;
     else {
       const st = stanceInfo(fr.P);
       if (st && st.frontal) { cls = 'warn'; txt = '請側身站，前肩朝螢幕'; }
       else txt = `偵測中 ${Math.round(tracker.fps)}fps · ${G.side === 'R' ? '右打' : '左打'}`;
     }
   } else if (G.input === 'sim') txt = '自動測試模式';
-  else txt = `滑鼠模式 · ${G.side === 'R' ? '右打' : '左打'}`;
+  else txt = pit ? `滑鼠模式 · ${G.hand === 'R' ? '右投' : '左投'}` : `滑鼠模式 · ${G.side === 'R' ? '右打' : '左打'}`;
   $('stDot').className = 'dot ' + cls; $('stTxt').textContent = txt;
 }
 
@@ -742,67 +981,81 @@ function planSim() {
   const P = G.pitch, zoneIn = inZone(P.pc.P.x, P.pc.P.y);
   if (!zoneIn && Math.random() < 0.6) { G.sim = null; return; }
   const skill = G.ses.pitches % 5 === 0 ? 0.09 : 0.035;
-  G.sim = { at: P.tCross - SWING_T * SWING_CONTACT + gauss() * skill + 0.005, barrel: P.pc.P.y + gauss() * 0.04 };
+  G.sim = { at: P.tCross - SWING_T * SWING_CONTACT + gauss() * skill + 0.025, barrel: P.pc.P.y + gauss() * 0.04 };
+}
+function simPitch(t) {
+  if (G.state === 'set' && !G.delivery && t - G.t0 > 0.8) {
+    const deg = [80, 45, 45, 12, -30][Math.floor(Math.random() * 5)] + rnd(-6, 6);
+    G.delivery = { t0: t, tau0: 0, slot: deg * Math.PI / 180, sim: true };
+    G.state = 'delivery';
+  }
 }
 
 /* ================= 主迴圈 ================= */
-let prev = T(), statusT = 0;
+let prev = T(), statusT = 0, slotT = 0;
 function loop() {
   requestAnimationFrame(loop);
   const t = T(), dt = Math.min(0.05, t - prev); prev = t;
   if (G.state === 'menu' || G.state === 'summary') {
-    // 開場：鏡頭慢慢繞場
     const a = t * 0.05;
     camera.position.set(Math.sin(a) * 22, 9 + Math.sin(t * 0.13) * 2, 18 + Math.cos(a) * 8); camera.lookAt(0, 1.5, -25);
     camera.fov = 50; camera.updateProjectionMatrix();
-    updBatter(t, dt); updBat(dt); updPitcher(t); updCatcher(t, dt); updActors(t, dt);
+    updBatter(t, dt); updBat(dt); updPitcher(t, dt); updCatcher(t, dt); updActors(t, dt);
     renderer.render(scene, camera); return;
   }
   if (G.state === 'replay') { updReplay(t, dt); fade(dt); renderer.render(scene, camera); return; }
-  if (G.pending && t >= G.pending.at) { const ev = G.pending.ev; G.pending = null; onSwing(ev); }
+  if (G.pending && t >= G.pending.at) { const p = G.pending; G.pending = null; p.run(); }
   if (G.input === 'sim' && G.sim && t >= G.sim.at) { cannedSwing(G.sim.barrel, true, G.sim.at); G.sim = null; }
+  if (G.input === 'sim' && G.role === 'pitch') simPitch(t);
   if (G.state === 'ready') updReady(t);
   updBatter(t, dt); updBat(dt); updSwoosh(t, false, dt);
-  updPitcher(t); updCatcher(t, dt); updActors(t, dt);
+  updPitcher(t, dt); updCatcher(t, dt); updActors(t, dt);
   if (G.state === 'pitch' || G.state === 'pitchEnd') updPitch(t);
   if (G.state === 'pitchEnd' && t > G.after) { if (!G.caught) G.caught = true; toReady(); }
   if (G.state === 'flight') updFlight(t);
   updCamera(t, dt);
-  catcherAlpha(G.view === 'tp' && ['ready', 'windup', 'pitch', 'pitchEnd'].includes(G.state) ? 0.32 : 1);
-  // 輔助物件
-  const live = ['ready', 'windup', 'pitch'].includes(G.state);
-  ST.zone.visible = CFG.assist && live;
-  mouseBar.visible = G.input === 'mouse' && live;
+  catcherAlpha(G.role === 'bat' && G.view === 'tp' && ['ready', 'windup', 'pitch', 'pitchEnd'].includes(G.state) ? 0.32 : 1);
+  const live = ['ready', 'windup', 'pitch', 'set', 'delivery'].includes(G.state);
+  ST.zone.visible = (CFG.assist || G.role === 'pitch') && live;
+  mouseBar.visible = G.input === 'mouse' && G.role === 'bat' && live;
   mouseBar.position.set(0, G.mouseY, -0.25);
+  aim.visible = G.role === 'pitch' && G.target && ['set', 'delivery', 'pitch'].includes(G.state);
+  if (aim.visible) { aim.position.set(G.target.px, G.target.py, -0.02); aim.lookAt(camera.position); }
+  if (G.role === 'pitch' && G.input === 'mouse') { $('mpNeedle').style.left = (50 + meterVal() * 46) + '%'; }
+  if (G.role === 'pitch' && G.input !== 'mouse' && t - slotT > 0.08 && ['ready', 'set'].includes(G.state)) { slotT = t; drawSlot(thrower.slotLive, null); }
   fade(dt);
-  if (['windup', 'pitch', 'pitchEnd', 'flight'].includes(G.state)) recorder.snap(t, { ball: { x: ball.position.x, y: ball.position.y, z: ball.position.z }, vis: ball.visible });
+  if (['windup', 'pitch', 'pitchEnd', 'flight', 'delivery'].includes(G.state)) recorder.snap(t, { ball: { x: ball.position.x, y: ball.position.y, z: ball.position.z }, vis: ball.visible });
   if (t - statusT > 0.25) { statusT = t; updStatus(); }
-  if (G.input === 'camera' && CFG.pip) drawPip($('pipCv'), video, tracker.frame, detector.state === 'swing');
-  if (G.state === 'pitch' && t > G.pitch.tCross + 0.6) hideAI();
+  if (G.input === 'camera' && CFG.pip) drawPip($('pipCv'), video, tracker.frame, G.role === 'bat' ? detector.state === 'swing' : thrower.state === 'throw');
+  if (G.state === 'pitch' && G.role === 'bat' && t > G.pitch.tCross + 0.6) hideAI();
   renderer.render(scene, camera);
 }
 function fade(dt) {
   if (G.state !== 'pitch' && G.state !== 'pitchEnd') ring.material.opacity = Math.max(0, ring.material.opacity - dt * 4);
-  burst.material.opacity = Math.max(0, burst.material.opacity - dt * 3.5); const s = 0.6 + (1 - burst.material.opacity) * 0.9; burst.scale.set(s, s, 1); }
+  burst.material.opacity = Math.max(0, burst.material.opacity - dt * 3.5); const s = 0.6 + (1 - burst.material.opacity) * 0.9; burst.scale.set(s, s, 1);
+}
 
 /* ================= 結算 ================= */
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 function endGame() {
   if (G.state === 'menu') return;
-  const S = G.ses, duel = G.mode === 'duel';
+  const duel = G.mode === 'duel';
   if (G.rep) { recorder.restore(G.rep.saved); G.rep = null; $('replayTag').classList.add('hide'); }
   G.state = 'summary';
+  hideCard(); hideAI(); $('pitchTag').classList.add('off');
+  ball.visible = false; blob.visible = false; aim.visible = false;
+  if (G.role === 'pitch') { endPitching(duel); return; }
+  const S = G.ses;
   if (duel && G.runs > BEST.runs) BEST.runs = G.runs;
   save();
-  hideCard(); hideAI(); $('pitchTag').classList.add('off');
-  ball.visible = false; blob.visible = false;
   $('sumTitle').textContent = duel ? (G.outs >= 3 ? `三出局，拿下 ${G.runs} 分` : `對決結束：${G.runs} 分`) : '練習結束';
   $('sumSub').textContent = `${DIFF[CFG.diff].name}難度 · ${S.pitches} 球`;
-  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   const stats = duel
     ? [['得分', G.runs], ['安打', S.hits], ['全壘打', S.hr], ['最快初速', S.evs.length ? Math.round(Math.max(...S.evs)) + '' : '-']]
     : [['安打', S.hits], ['全壘打', S.hr], ['平均初速', S.evs.length ? Math.round(avg(S.evs)) : '-'], ['最遠', S.maxDist ? Math.round(S.maxDist) + 'm' : '-'], ['出棒', S.swings], ['擊中率', S.swings ? Math.round((S.swings - S.whiffs) / S.swings * 100) + '%' : '-'], ['最快初速', S.evs.length ? Math.round(Math.max(...S.evs)) : '-'], ['看球', S.takes]];
   $('sumStats').innerHTML = stats.map(([k, v]) => `<div><small>${k}</small><b class="num">${v}</b></div>`).join('');
-  drawSpray(); drawHeat();
+  $('sumL').textContent = '落點分布'; $('sumR').textContent = 'AI 投手眼中的你（揮空率）';
+  drawSpray(S.spray); drawHeat();
   const tips = [];
   if (S.timing.length >= 3) {
     const m = avg(S.timing) * 1000;
@@ -819,6 +1072,36 @@ function endGame() {
   const weak = worstCell();
   if (weak) tips.push(`AI 投手發現你對「${weak.name}」的${weak.type}最容易揮空，之後會常常攻那裡。`);
   if (!tips.length) tips.push('多揮幾球，就能看到你的揮棒分析。');
+  showSummary(tips);
+}
+function endPitching(duel) {
+  const S = G.pses;
+  if (duel && G.outs >= 3 && (BEST.kRuns === null || G.runs < BEST.kRuns)) BEST.kRuns = G.runs;
+  save();
+  $('sumTitle').textContent = duel ? (G.outs >= 3 ? (G.runs === 0 ? '三上三下！無失分' : `投完一局，失 ${G.runs} 分`) : `對決結束：失 ${G.runs} 分`) : '投球練習結束';
+  $('sumSub').textContent = `${DIFF[CFG.diff].name}難度 · 面對 ${S.bf} 位打者 · ${S.pitches} 球`;
+  const sp = S.pitches ? Math.round(S.strikes / S.pitches * 100) + '%' : '-';
+  const stats = [['三振', S.k], ['保送', S.bb], ['被安打', S.hits], [duel ? '失分' : '被全壘打', duel ? G.runs : S.hr], ['好球率', sp], ['最快球速', S.maxKmh ? S.maxKmh + '' : '-'], ['平均控球誤差', S.errs.length ? Math.round(avg(S.errs) * 100) + 'cm' : '-'], ['揮空', S.whiffs]];
+  $('sumStats').innerHTML = stats.map(([k, v]) => `<div><small>${k}</small><b class="num">${v}</b></div>`).join('');
+  $('sumL').textContent = '進壘點（投手視角，圈 = 目標）'; $('sumR').textContent = '球種：次數與控球誤差';
+  drawLocs(S.locs); drawTypes(S);
+  const tips = [];
+  if (S.errs.length >= 3) {
+    const e = avg(S.errs) * 100;
+    tips.push(e < 12 ? `平均控球誤差 ${Math.round(e)} 公分，控球很穩。` : `平均控球誤差 ${Math.round(e)} 公分。每一球用一樣的出手動作，球就會越來越準。`);
+    let worst = null;
+    for (const [k, a] of Object.entries(S.errBy)) if (a.length >= 2 && (!worst || avg(a) > avg(S.errBy[worst]))) worst = k;
+    if (worst && Object.keys(S.errBy).length > 1) tips.push(`${PITCHES[worst].name}（${SLOT_NAME[worst]}）最不穩，平均偏離 ${Math.round(avg(S.errBy[worst]) * 100)} 公分，可以多練這個出手角度。`);
+    const ex = avg(S.locs.map(l => l.px - l.tx)) * 100, ey = avg(S.locs.map(l => l.py - l.ty)) * 100;
+    if (Math.abs(ey) > 8) tips.push(`球平均${ey > 0 ? '偏高' : '偏低'} ${Math.round(Math.abs(ey))} 公分${ey > 0 ? '，出手點可以再往前一點、手腕往下壓。' : '，出手可以早一點。'}`);
+    if (Math.abs(ex) > 8) tips.push(`球平均往${ex > 0 ? '一壘側' : '三壘側'}偏 ${Math.round(Math.abs(ex))} 公分，注意跨步方向要對準本壘。`);
+  }
+  const used = Object.keys(S.types).length;
+  if (S.pitches >= 6 && used === 1) tips.push('只用一種球種，AI 打者很快就會開始等它。試著換手臂角度投不同的球。');
+  if (!tips.length) tips.push('多投幾球，就能看到你的投球分析。');
+  showSummary(tips);
+}
+function showSummary(tips) {
   $('tips').innerHTML = tips.map(t => `<li>${t}</li>`).join('');
   $('sum').classList.remove('hide');
   renderBests();
@@ -828,12 +1111,11 @@ function worstCell() {
   for (const [k, s] of Object.entries(ai.stats)) {
     if (s.sw < 2) continue;
     const r = s.wh / s.sw;
-    if (r >= 0.5 && (!best || r > best.r)) { const [t, c] = k.split('|'); best = { r, name: cellNameOf(c), type: PITCHES[t].name }; }
+    if (r >= 0.5 && (!best || r > best.r)) { const [t, c] = k.split('|'); best = { r, name: cellLabel(c), type: PITCHES[t].name }; }
   }
   return best;
 }
-const cellNameOf = id => { const m = id.match(/^z(\d)(\d)$/); return m ? cellName({ id, c: +m[1], r: +m[2], zone: true }) : cellName({ id }); };
-function drawSpray() {
+function drawSpray(list) {
   const cv = $('spray'), x = cv.getContext('2d'), w = cv.width, h = cv.height;
   x.clearRect(0, 0, w, h);
   const s = h / 135, ox = w / 2, oy = h - 8;
@@ -842,10 +1124,10 @@ function drawSpray() {
   for (let d = -45; d <= 45; d += 3) { const ph = d * Math.PI / 180, r = 100 + 22 * Math.cos(2 * ph); x.lineTo(...P(Math.sin(ph) * r, -Math.cos(ph) * r)); }
   x.closePath(); x.fill();
   x.fillStyle = '#8a5a3a'; x.beginPath(); x.moveTo(...P(0, 0)); x.lineTo(...P(27.5, -27.5)); x.lineTo(...P(0, -38.8)); x.lineTo(...P(-27.5, -27.5)); x.closePath(); x.globalAlpha = 0.7; x.fill(); x.globalAlpha = 1;
-  const col = { single: '#3ddc84', double: '#2ec5ff', triple: '#b07cff', hr: '#ffd23f', out: '#ff4d5e' };
-  for (const p of G.ses.spray) {
+  const cc = { single: '#3ddc84', double: '#2ec5ff', triple: '#b07cff', hr: '#ffd23f', out: '#ff4d5e' };
+  for (const p of list) {
     const [a, b] = P(p.kind === 'hr' ? p.x : p.lx, p.kind === 'hr' ? p.z : p.lz);
-    x.fillStyle = col[p.kind] || '#fff'; x.beginPath(); x.arc(a, b, p.kind === 'hr' ? 7 : 5.5, 0, 7); x.fill();
+    x.fillStyle = cc[p.kind] || '#fff'; x.beginPath(); x.arc(a, b, p.kind === 'hr' ? 7 : 5.5, 0, 7); x.fill();
   }
   x.font = '600 18px "Noto Sans TC"'; x.textAlign = 'left';
   [['安打', '#3ddc84'], ['長打', '#2ec5ff'], ['全壘打', '#ffd23f'], ['出局', '#ff4d5e']].forEach(([k, c], i) => { x.fillStyle = c; x.fillRect(8, 10 + i * 24, 12, 12); x.fillStyle = '#cfd6e2'; x.fillText(k, 26, 21 + i * 24); });
@@ -856,10 +1138,9 @@ function drawHeat() {
   const cell = {};
   for (const [k, s] of Object.entries(ai.stats)) { const c = k.split('|')[1]; const o = cell[c] || (cell[c] = { sw: 0, wh: 0, hard: 0 }); o.sw += s.sw; o.wh += s.wh; o.hard += s.hard; }
   const gw = 240, gh = 270, gx = (w - gw) / 2, gy = 20;
-  // 捕手視角：右打者的內角在左邊
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-    const col = G.side === 'R' ? c : 2 - c;
-    const o = cell[`z${col}${r}`];
+    const cl = G.side === 'R' ? c : 2 - c;
+    const o = cell[`z${cl}${r}`];
     const rate = o && o.sw ? o.wh / o.sw : null;
     x.fillStyle = rate === null ? 'rgba(255,255,255,.06)' : `rgba(${Math.round(80 + rate * 175)},${Math.round(200 - rate * 150)},${Math.round(120 - rate * 60)},.85)`;
     const X = gx + c * gw / 3, Y = gy + (2 - r) * gh / 3;
@@ -871,11 +1152,46 @@ function drawHeat() {
   x.fillStyle = '#9fb0cc'; x.font = '600 15px "Noto Sans TC"'; x.textAlign = 'center';
   x.fillText(G.side === 'R' ? '← 內角　　外角 →' : '← 外角　　內角 →', w / 2, h - 6);
 }
+// 投球結算：進壘點（投手視角）
+function drawLocs(locs) {
+  const cv = $('spray'), x = cv.getContext('2d'), w = cv.width, h = cv.height;
+  x.clearRect(0, 0, w, h);
+  const X = px => w / 2 - px / 0.55 * (w / 2 - 20), Y = py => h - 14 - (py - 0.15) / 1.35 * (h - 28);
+  x.fillStyle = 'rgba(255,255,255,.06)'; x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 2;
+  const zx0 = X(ZONE.half), zx1 = X(-ZONE.half);
+  x.fillRect(zx0, Y(ZONE.top), zx1 - zx0, Y(ZONE.bottom) - Y(ZONE.top)); x.strokeRect(zx0, Y(ZONE.top), zx1 - zx0, Y(ZONE.bottom) - Y(ZONE.top));
+  for (const l of locs) {
+    x.strokeStyle = 'rgba(255,210,63,.45)'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(X(l.tx), Y(l.ty)); x.lineTo(X(l.px), Y(l.py)); x.stroke();
+    x.beginPath(); x.arc(X(l.tx), Y(l.ty), 6, 0, 7); x.stroke();
+    x.fillStyle = PITCHES[l.type].color; x.beginPath(); x.arc(X(l.px), Y(l.py), 7, 0, 7); x.fill();
+  }
+  x.font = '600 17px "Noto Sans TC"'; x.textAlign = 'left';
+  Object.entries(PITCHES).forEach(([k, p], i) => { x.fillStyle = p.color; x.fillRect(8, 10 + i * 23, 12, 12); x.fillStyle = '#cfd6e2'; x.fillText(p.name, 26, 21 + i * 23); });
+}
+function drawTypes(S) {
+  const cv = $('heat'), x = cv.getContext('2d'), w = cv.width, h = cv.height;
+  x.clearRect(0, 0, w, h);
+  const keys = Object.keys(PITCHES), max = Math.max(1, ...keys.map(k => S.types[k] || 0));
+  const bw = (w - 60) / keys.length;
+  keys.forEach((k, i) => {
+    const n = S.types[k] || 0, bh = (h - 110) * n / max, X = 30 + i * bw + 8, Y = h - 70 - bh;
+    x.fillStyle = PITCHES[k].color; x.fillRect(X, Y, bw - 16, bh);
+    x.fillStyle = '#fff'; x.font = '800 24px "Barlow Condensed"'; x.textAlign = 'center';
+    x.fillText(n, X + (bw - 16) / 2, Y - 8);
+    x.font = '700 16px "Noto Sans TC"'; x.fillText(PITCHES[k].name, X + (bw - 16) / 2, h - 46);
+    x.font = '400 13px "Noto Sans TC"'; x.fillStyle = '#9fb0cc';
+    x.fillText(SLOT_NAME[k], X + (bw - 16) / 2, h - 28);
+    const e = S.errBy[k]; x.fillText(e && e.length ? `誤差 ${Math.round(avg(e) * 100)}cm` : '–', X + (bw - 16) / 2, h - 10);
+  });
+}
 function renderBests() {
   const b = [];
   if (BEST.dist) b.push(`最遠全壘打 ${BEST.dist} m`);
   if (BEST.ev) b.push(`最快初速 ${BEST.ev} km/h`);
   if (BEST.runs) b.push(`單局最多 ${BEST.runs} 分`);
+  if (BEST.kmh) b.push(`最快球速 ${BEST.kmh} km/h`);
+  if (BEST.kRuns !== null && BEST.kRuns !== undefined) b.push(`投球最少失 ${BEST.kRuns} 分`);
   $('bests').textContent = b.length ? '個人紀錄：' + b.join(' · ') : '';
 }
 
@@ -886,11 +1202,27 @@ function seg(id, key, onSet) {
   el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; CFG[key] = b.dataset.v; sync(); save(); onSet && onSet(); });
   sync();
 }
-seg('segMode', 'mode', () => $('grpPractice').classList.toggle('hide', CFG.mode !== 'practice'));
-seg('segDiff', 'diff'); seg('segSide', 'side'); seg('segType', 'ptype'); seg('segReplay', 'replay');
-$('grpPractice').classList.toggle('hide', CFG.mode !== 'practice');
+function menuSync() {
+  const pit = CFG.role === 'pitch';
+  $('grpPractice').classList.toggle('hide', CFG.mode !== 'practice' || pit);
+  $('grpSide').classList.toggle('hide', pit);
+  $('grpHand').classList.toggle('hide', !pit);
+  $('grpBatSwing').classList.toggle('hide', !pit || CFG.mode !== 'practice');
+  $('mPractice').firstChild.textContent = pit ? '投球練習' : '打擊練習';
+  $('mPracticeSub').textContent = pit ? '無限投，看球速、控球、轉速' : '無限球、可指定球種';
+  $('mDuelSub').textContent = pit ? 'AI 打者輪番上場，三出局看你失幾分' : '三出局，看你能拿幾分';
+  $('menuLead').textContent = pit ? '空手對著鏡頭做投球動作，替身機器人幫你站上投手丘。手臂角度決定球種，AI 打者各有弱點。' : '對著鏡頭揮棒，替身機器人幫你上場打擊。AI 投手會記住你的弱點來配球。';
+  const how = pit
+    ? ['面向螢幕站好（螢幕就是本壘）', '離鏡頭 2–3 公尺，讓全身入鏡', '高壓＝曲球、四分之三＝直球、側投＝滑球、下勾＝變速球']
+    : ['側身站，前肩朝螢幕（像面對投手）', '離鏡頭 2–3 公尺，讓全身入鏡', '雙手握在一起當球棒，球來就揮'];
+  document.querySelectorAll('.how div span').forEach((s, i) => { s.textContent = how[i]; });
+}
+seg('segRole', 'role', menuSync);
+seg('segMode', 'mode', menuSync);
+seg('segDiff', 'diff'); seg('segSide', 'side'); seg('segHand', 'hand'); seg('segType', 'ptype'); seg('segReplay', 'replay');
+menuSync();
 const chk = (id, key, f) => { const e = $(id); e.checked = !!CFG[key]; e.onchange = () => { CFG[key] = e.checked; save(); f && f(); }; f && f(); };
-chk('onlyZone', 'onlyZone'); chk('cAssist', 'assist');
+chk('onlyZone', 'onlyZone'); chk('cAssist', 'assist'); chk('batSwing', 'batSwing');
 chk('cSound', 'sound', () => { audio.on = CFG.sound; });
 chk('cVoice', 'voice', () => { audio.voice = CFG.voice; });
 chk('cPip', 'pip', () => { $('pip').classList.toggle('hide', G.input !== 'camera' || !CFG.pip); });
@@ -900,11 +1232,11 @@ rng('rAdj', 'adj', 'vAdj', v => (v > 0 ? '+' : '') + v + ' cm', () => { detector
 rng('rLen', 'len', 'vLen', v => v + '%');
 $('tSet').onclick = () => $('set').classList.remove('off');
 $('setClose').onclick = () => $('set').classList.add('off');
-$('tView').onclick = () => { G.view = CFG.view = G.view === 'tp' ? 'side' : 'tp'; save(); $('tView').classList.toggle('on', G.view === 'side'); hint(G.view === 'side' ? '側面視角：看自己的揮棒姿勢' : '打者後方視角', 1500); };
-$('tReplay').onclick = () => { if (['ready', 'pitchEnd'].includes(G.state) && G.lastCenter) startReplay(G.lastCenter); else hint('打完一球之後才能重播', 1500); };
+$('tView').onclick = () => { G.view = CFG.view = G.view === 'tp' ? 'side' : 'tp'; save(); $('tView').classList.toggle('on', G.view === 'side'); hint(G.view === 'side' ? '側面視角：看自己的動作' : (G.role === 'pitch' ? '投手後方視角' : '打者後方視角'), 1500); };
+$('tReplay').onclick = () => { if (['ready', 'pitchEnd', 'set'].includes(G.state) && G.lastCenter) startReplay(G.lastCenter); else hint('投完一球之後才能重播', 1500); };
 $('tEnd').onclick = () => endGame();
 $('sumAgain').onclick = () => startGame(G.input);
-$('sumMenu').onclick = () => { $('sum').classList.add('hide'); $('menu').classList.remove('hide'); G.state = 'menu'; if (tracker.on) { tracker.stop(); } };
+$('sumMenu').onclick = () => { $('sum').classList.add('hide'); $('menu').classList.remove('hide'); G.state = 'menu'; $('mpit').classList.add('hide'); $('slot').classList.add('hide'); if (tracker.on) tracker.stop(); };
 $('goMouse').onclick = () => { unlock(); startGame('mouse'); };
 $('goCam').onclick = async () => {
   unlock();
@@ -919,18 +1251,36 @@ $('goCam').onclick = async () => {
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
   }
 };
+// 滑鼠投球面板
+$('mpTypes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMType(b.dataset.v); });
+$('mpGo').onclick = () => { unlock(); mouseThrow(); };
+// 點好球帶改目標（投球）
+$('zoneSvg').addEventListener('pointerdown', e => {
+  if (G.role !== 'pitch' || !['ready', 'set'].includes(G.state)) return;
+  const r = $('zoneSvg').getBoundingClientRect();
+  const sx = (e.clientX - r.left) / r.width * 120, sy = (e.clientY - r.top) / r.height * 130;
+  const px = -(sx - 60) / 50 * 0.5, py = 0.2 + (120 - sy) / 110 * 1.2;
+  const cell = cellOf(px, py, G.side);
+  G.userCell = cell;
+  if (G.state === 'set') { G.target = { cell, ...ai2.target(cell) }; chip(`你指定的目標 · 打者 ${ai2.cur.name}`, `攻${cellLabel(cell)}`); }
+  hint(`目標改成${cellLabel(cell)}`, 1200);
+  drawZone();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'replay') endReplay(); });
 audio.on = CFG.sound; audio.voice = CFG.voice;
 $('tView').classList.toggle('on', G.view === 'side');
+setMType('ff');
 renderBests(); updBug(); drawZone();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => updBug());
 
-// ?sim：自動打擊測試（不需要相機）
+// ?sim：自動測試（不需要相機）&role=pitch 測投球、&mode=duel 測對決
 if (QS.has('sim')) {
-  if (QS.get('mode') === 'duel') CFG.mode = 'duel';
+  if (QS.get('mode')) CFG.mode = QS.get('mode');
+  if (QS.get('role')) CFG.role = QS.get('role');
   if (QS.get('side')) CFG.side = QS.get('side');
+  if (QS.get('hand')) CFG.hand = QS.get('hand');
   audio.voice = false;
   startGame('sim');
 }
-window.__G = G; window.__D = detector;
+window.__G = G; window.__D = detector; window.__TH = thrower;
 loop();

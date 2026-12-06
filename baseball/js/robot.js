@@ -20,7 +20,7 @@ export function makeRobot(opts = {}) {
   const matJoint = new THREE.MeshStandardMaterial({ color: o.joint, metalness: 0.6, roughness: 0.35 });
   const matVisor = new THREE.MeshStandardMaterial({ color: '#0b0e14', metalness: 0.8, roughness: 0.15 });
   const matGlow = new THREE.MeshStandardMaterial({ color: o.accent, emissive: o.accent, emissiveIntensity: 1.8, roughness: 0.4 });
-  const mats = { matBody, matJoint, matGlow };
+  const mats = { matBody, matJoint, matGlow, extra: [] };
   const mesh = (geo, mat, parent, pos) => {
     const m = new THREE.Mesh(geo, mat); m.castShadow = o.shadow; m.receiveShadow = false;
     if (pos) m.position.set(...pos);
@@ -59,20 +59,21 @@ export function makeRobot(opts = {}) {
   for (const x of [-0.05, 0.05]) mesh(new THREE.SphereGeometry(0.018, 10, 8), matGlow, R.head, [x, 0.12, 0.13]);
   if (o.helmet) {
     // 打擊頭盔：圓殼 + 帽簷 + 護耳（打者朝向投手那一側）
-    const hm = new THREE.MeshStandardMaterial({ color: o.helmet, metalness: 0.35, roughness: 0.18 });
+    const hm = new THREE.MeshStandardMaterial({ color: o.helmet, metalness: 0.35, roughness: 0.18 }); mats.extra.push(hm);
     mesh(new THREE.SphereGeometry(0.17, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hm, R.head, [0, 0.14, -0.01]);
     mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.012, 24, 1, false, -Math.PI * 0.42, Math.PI * 0.84).scale(1, 1, 0.85), hm, R.head, [0, 0.165, 0.09]);
     for (const x of [-1, 1]) mesh(new THREE.SphereGeometry(0.075, 14, 10).scale(0.5, 1, 1), hm, R.head, [x * 0.14, 0.1, -0.005]);
   }
   if (o.cap) {
-    const cm = new THREE.MeshStandardMaterial({ color: o.cap, roughness: 0.7 });
+    const cm = new THREE.MeshStandardMaterial({ color: o.cap, roughness: 0.7 }); mats.extra.push(cm);
     mesh(new THREE.SphereGeometry(0.155, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), cm, R.head, [0, 0.16, -0.005]);
     mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.01, 20, 1, false, -Math.PI * 0.35, Math.PI * 0.7).scale(1, 1, 1.1), cm, R.head, [0, 0.165, 0.11]);
   }
   if (o.mask) {
     const mm = new THREE.MeshStandardMaterial({ color: '#1a1d24', metalness: 0.7, roughness: 0.3 });
     for (const y of [0.07, 0.11, 0.15]) mesh(new THREE.TorusGeometry(0.13, 0.008, 6, 20, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI), mm, R.head, [0, y, 0.02]);
-    mesh(new THREE.SphereGeometry(0.16, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: o.cap || '#24304a', roughness: 0.6 }), R.head, [0, 0.15, -0.03]);
+    const mc = new THREE.MeshStandardMaterial({ color: o.cap || '#24304a', roughness: 0.6 }); mats.extra.push(mc);
+    mesh(new THREE.SphereGeometry(0.16, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mc, R.head, [0, 0.15, -0.03]);
   }
   // 左右（+1 = 機器人自己的左邊，在本地 +x；面朝 +z）
   for (const s of [1, -1]) {
@@ -107,6 +108,7 @@ export function makeRobot(opts = {}) {
     mesh(new RoundedBoxGeometry(0.12, 0.07, 0.25, 2, 0.03), matBody, S.ft, [0, -0.055, 0.06]);
   }
   R.nodes = [R.hips, R.lumbar, R.chest, R.neck, R.head];
+  R.setTeam = t => { matBody.color.set(t.body); matJoint.color.set(t.joint); matGlow.color.set(t.accent); matGlow.emissive.set(t.accent); mats.extra.forEach(m => m.color.set(t.cap)); };
   for (const s of [1, -1]) { const S = R.side[s]; R.nodes.push(S.ua, S.fa, S.hand, S.th, S.sh, S.ft); }
   return R;
 }
@@ -285,12 +287,19 @@ function pitchKey(tau) {
   }
   let i = 0; while (i < PK.length - 2 && tau > PK[i + 1][0]) i++;
   const A = PK[i], Bk = PK[i + 1];
-  const u = smooth((tau - A[0]) / (Bk[0] - A[0]));
+  // 揮臂加速段 ease-in、出手後 ease-out：手的速度在出手那一刻最快
+  const r = clamp((tau - A[0]) / (Bk[0] - A[0]), 0, 1);
+  const u = Bk[0] === PITCH_RELEASE ? r * r : A[0] === PITCH_RELEASE ? 1 - (1 - r) * (1 - r) : smooth(r);
   return A.map((v, j) => Array.isArray(v) ? lerpA(v, Bk[j], u) : lerp(v, Bk[j], u));
 }
-export function pitcherPose(tau) {
+// slot = 出手手臂角度（弧度，0 = 側投水平、π/2 = 正上方高壓、負 = 下勾）；hand = 投球手
+export function pitcherPose(tau, slot = 0.95, hand = 'R') {
   const k = pitchKey(Math.max(0, tau));
-  const [, hd, hf, psi, lean, LW, RW, LK, LA, RK, RA] = k;
+  let [, hd, hf, psi, lean, LW, RW, LK, LA, RK, RA] = k;
+  // 依出手角度調整手腕軌跡：拉弓與出手兩個關鍵幀之間內插
+  const relW = [0.45, 0.5 + 0.5 * Math.sin(slot), -0.2 - 0.5 * Math.cos(slot)];
+  const w = clamp(1 - Math.abs(tau - PITCH_RELEASE) / 0.22, 0, 1);
+  RW = lerpA(RW, relW, smooth(w));
   // 基準：面向三壘（-x），左肩朝本壘（+z）
   const base = new Frame(V3(), V3(-1, 0, 0));
   const P = new Array(33).fill(null);
@@ -310,7 +319,7 @@ export function pitcherPose(tau) {
   P[25] = leg(LK); P[27] = leg(LA); P[26] = leg(RK); P[28] = leg(RA);
   P[29] = P[27].clone().add(V3(0.0, -0.04, -0.06)); P[31] = P[27].clone().add(V3(0, -0.05, 0.14));
   P[30] = P[28].clone().add(V3(0.06, -0.04, 0)); P[32] = P[28].clone().add(V3(-0.14, -0.05, 0.02));
-  return P;
+  return hand === 'R' ? P : mirrorLR(P, V3(1, 0, 0));
 }
 
 // 捕手：蹲在本壘後面，左手手套對準 mitt（場景座標，相對於捕手髖部的位移）
