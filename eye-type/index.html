@@ -299,7 +299,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const STORE = 'eyetype.v1';
 const DEFAULTS = {
   mode:'eye', slot:'A', dwell:0.8, cooldown:0.5, magnet:'mid', smooth:'mid',
-  blinkSelect:false, blinkMs:600, closePause:true, autoSlow:true, grid:'3x3', homeAfter:true,
+  blinkSelect:false, blinkMs:600, closePause:true, autoSlow:true, grid:'3x3',
   emergDwell:3, blinkEmerg:true, faceLost:true, restMin:20, adNote:'',
   voice:'', rate:1, volume:0.9, autoSpeak:true, sfx:true,
   names:'', custom:[], theme:'dark', showCursor:true, showPreview:false
@@ -738,7 +738,6 @@ function activate(el){
     case 'phrase': {
       say(el.dataset.text, {red: el.dataset.red === '1'});
       if (el.dataset.go === 'pain') goPage({type:'pain'});
-      else if (S().homeAfter && page.type !== 'home') goPage({type:'home'});
       break;
     }
     case 'back':
@@ -1165,7 +1164,6 @@ const FIELDS = [
   ['chk','closePause','閉眼 2 秒自動暫停'],
   ['chk','autoSlow','一分鐘內常選錯時，自動調慢停留時間'],
   ['seg','grid','按鍵數量',[['3x3','大（3×3）'],['4x3','中（4×3）']]],
-  ['chk','homeAfter','說完句子自動回首頁'],
   ['sec','安全'],
   ['range','emergDwell','緊急鍵注視時間',2,5,0.5,' 秒'],
   ['chk','blinkEmerg','4 秒內長眨眼 3 次＝緊急呼叫'],
