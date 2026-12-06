@@ -45,6 +45,8 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tools button{width:62px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px;white-space:nowrap}
 .tools button:active{background:rgba(255,255,255,.14)}
 .tools button.on svg{stroke:var(--acc)}
+.tools button:disabled{opacity:.35}
+@media (max-width:420px){.tools button{width:52px}.tools .rec{width:64px}}
 .tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tools .rec{width:76px}
 .rec i{width:46px;height:46px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center}
@@ -189,6 +191,7 @@ body.coach #pip{width:min(38vw,440px)}
     <button id="recBtn" class="rec" aria-label="錄影"><i></i></button>
     <button id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>視角</button>
     <button id="colorBtn"><span id="swatch"></span>配色</button>
+    <button id="bodyBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M7 11l5-1.5 5 1.5M9 21l3-6 3 6"/></svg><span id="bodyLbl">真人</span></button>
   </div>
 </footer>
 
@@ -241,6 +244,7 @@ body.coach #pip{width:min(38vw,440px)}
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MOBILE = matchMedia('(pointer:coarse)').matches;
@@ -427,6 +431,91 @@ for (const s of SIDES) {
 function setAccent(c) {
   document.documentElement.style.setProperty('--acc', c);
   matGlow.color.set(c); matGlow.emissive.set(c); ringMat.color.set(c); rim.color.set(c);
+}
+
+/* ================= human model (Blender: avatar_human.glb) =================
+   The skinned model has a bone at every robot node, at the same rest positions. Each frame the robot rig is solved as
+   before (its meshes are just hidden), then every bone copies its node's rotation. Helper bones turn half as much as
+   the upper arm / thigh so shoulders and hips don't crease; the thumb follows the tracked direction. */
+const robotMeshes = []; root.traverse(o => { if (o.isMesh) robotMeshes.push(o); });
+const BODY_KEY = 'avatarBot.body';
+const human = { ready: false, on: true, pairs: [], scene: null };
+try { human.on = localStorage.getItem(BODY_KEY) !== 'robot'; } catch (e) {}
+function setBody(on) {
+  human.on = on;
+  robotMeshes.forEach(m => { m.visible = !(on && human.ready); });
+  if (human.scene) human.scene.visible = on && human.ready;
+  $('bodyLbl').textContent = on && human.ready ? '機器人' : '真人';
+  try { localStorage.setItem(BODY_KEY, on ? 'human' : 'robot'); } catch (e) {}
+}
+new GLTFLoader().load('avatar_human.glb', g => {
+  const hs = g.scene; root.add(hs); hs.updateMatrixWorld(true);
+  const bone = {}; let rigNode = null;
+  hs.traverse(o => {
+    if (o.isBone) bone[o.name] = o;
+    if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; o.material.roughness = 0.6; o.material.metalness = 0; }
+  });
+  rigNode = bone.hips.parent;
+  const rootQi = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
+  const wp = o => root.worldToLocal(o.getWorldPosition(V3()));
+  human.baseQ = wq(rigNode);
+  const add = (name, node, opt = {}) => {
+    const b = bone[name]; if (!b) return;
+    human.pairs.push(Object.assign({ b, node, rest: wq(b) }, opt));
+  };
+  add('hips', B.hips); add('spine1', B.spine[0]); add('spine2', B.spine[1]); add('chest', B.chest);
+  add('neck', B.neck); add('head', B.head);
+  const FN = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+  for (const s of SIDES) {
+    const S = B[s], n = s === 1 ? 'L' : 'R';
+    add('shoulder_' + n, S.ua, { half: B.chest });
+    add('upperarm_' + n, S.ua); add('forearm_' + n, S.fa); add('hand_' + n, S.hand);
+    S.fingers.forEach((segs, fi) => segs.forEach((nd, j) => {
+      const nm = FN[fi] + (j + 1) + '_' + n;
+      const o = {};
+      if (fi === 0) { // thumb: rest direction of the whole (straight) thumb in the model
+        o.side = S; o.dir = wp(bone['thumb2_' + n]).sub(wp(bone['thumb1_' + n])).normalize();
+      }
+      add(nm, nd, o);
+    }));
+    add('hipjoint_' + n, S.th, { half: B.hips });
+    add('thigh_' + n, S.th); add('shin_' + n, S.sh); add('foot_' + n, S.ft);
+  }
+  // parent-first order so each bone's parent world rotation is known when we get to it
+  const depth = o => { let d = 0; while (o.parent) { d++; o = o.parent; } return d; };
+  human.pairs.sort((a, b) => depth(a.b) - depth(b.b));
+  human.scene = hs; human.ready = true;
+  $('bodyBtn').disabled = false;
+  setBody(human.on);
+}, undefined, e => console.warn('human model failed to load, keeping the robot', e));
+$('bodyBtn').onclick = () => setBody(!human.on);
+
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hd = V3(), _hW = new Map();
+function syncHuman(dt) {
+  if (!human.ready || !human.on) return;
+  root.updateMatrixWorld(true);
+  const rootQi = root.getWorldQuaternion(_hq2).invert().clone();
+  _hW.clear();
+  for (const p of human.pairs) {
+    let nq;
+    if (p.half) nq = p.half.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi).multiply(QI.clone().slerp(p.node.quaternion, 0.5));
+    else nq = p.node.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
+    const want = nq.clone().multiply(p.rest);             // bone rides rigidly on its node
+    if (p.dir) {
+      // tracked hand: point the thumb where the real thumb points (its model rest pose is opened, the robot's is not)
+      const S = p.side;
+      S.thumbMix = (S.thumbMix || 0) + ((S.handTracked ? 1 : 0) - (S.thumbMix || 0)) * Math.min(1, dt * 6);
+      if (S.thumbMix > 0.01) {
+        _hd.copy(p.node.userData.rest).applyQuaternion(nq);
+        const aimQ = new THREE.Quaternion().setFromUnitVectors(p.dir, _hd).multiply(p.rest);
+        want.slerp(aimQ, S.thumbMix);
+      }
+    }
+    const pw = _hW.get(p.b.parent) || human.baseQ;
+    p.b.quaternion.copy(pw.clone().invert().multiply(want));
+    _hW.set(p.b, want);
+  }
 }
 
 /* ================= camera framing ================= */
@@ -627,6 +716,7 @@ function solve(frame, dt, now) {
     // hand orientation target: hand model if present, else pose knuckles
     const H = frame && frame.hands ? frame.hands[s] : null;
     let Hp = null, tq = null;
+    S.handTracked = !!H;
     if (H) {
       Hp = toThree(H.world, handBanks[s], dt);
       tq = handQ(Hp[9].clone().sub(Hp[0]), Hp[5].clone().sub(Hp[17]));
@@ -1640,6 +1730,7 @@ function loop() {
   if (C.active) { frame = coachStep(dt, live); if (C.sim) live = C.lastSim; }
   else frame = previewFrame || (demo ? demoFrame(now) : live);
   solve(frame, dt, now);
+  syncHuman(dt);
   if (C.active) status.body = live && live.pose ? 'full' : 'none';
   controls.update();
   renderer.render(scene, camera);
