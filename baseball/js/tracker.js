@@ -206,13 +206,16 @@ export class ThrowDetector {
     this.buf.push(cur); if (this.buf.length > 60) this.buf.shift();
     this.prev = cur;
     if (t < this.coolUntil) { this.cand = [null, null]; return; }
-    const i = this.hand === 'R' ? 1 : 0;
-    this.slotLive = cur.slot[i];
-    const c = this.cand[i];
-    if (cur.sp[i] > this.V_MIN && cur.up[i] && (!c || cur.sp[i] > c.peak)) this.cand[i] = { peak: cur.sp[i], t };
-    if (this.cand[i] && t - this.cand[i].t > 1.2) this.cand[i] = null;
-    this.state = this.cand[i] ? 'throw' : 'idle';
-    if (this.cand[i] && t > this.cand[i].t && cur.sp[i] < this.cand[i].peak * 0.6) this.finish(i);
+    const idx = this.hand === 'any' ? [0, 1] : [this.hand === 'R' ? 1 : 0];
+    const i0 = idx.length > 1 ? (cur.sp[1] >= cur.sp[0] ? 1 : 0) : idx[0];
+    this.slotLive = cur.slot[i0];
+    for (const i of idx) {
+      const c = this.cand[i];
+      if (cur.sp[i] > this.V_MIN && cur.up[i] && (!c || cur.sp[i] > c.peak)) this.cand[i] = { peak: cur.sp[i], t };
+      if (this.cand[i] && t - this.cand[i].t > 1.2) this.cand[i] = null;
+    }
+    this.state = this.cand[0] || this.cand[1] ? 'throw' : 'idle';
+    for (const i of idx) if (this.cand[i] && t > this.cand[i].t && cur.sp[i] < this.cand[i].peak * 0.6) { this.finish(i); break; }
   }
   finish(i) {
     const S = this.buf, c = this.cand[i];

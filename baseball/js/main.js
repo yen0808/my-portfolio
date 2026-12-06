@@ -1,7 +1,7 @@
 // 替身打擊場 v2：打擊（AI 投手）＋ 投球（AI 打者）
 import * as THREE from 'three';
 import { buildStadium, drawBoard } from './stadium.js';
-import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER } from './robot.js';
+import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, catchPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER, HIP_H } from './robot.js';
 import { PITCHES, ZONE, MOUND_Z, FIELDERS, BASES, makePitch, pitchPos, inZone, flyBall, trajAt, judge, contact, clamp, R2D } from './physics.js';
 import { PitcherAI, DIFF, cellName } from './ai.js';
 import { BatterAI, LINEUP, cellOf, cellLabel } from './batter.js';
@@ -19,8 +19,8 @@ const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random();
 /* ================= 設定與紀錄 ================= */
 const KEY = 'baseball.v1';
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-const CFG = Object.assign({ role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
-const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null }, stored.best || {});
+const CFG = Object.assign({ elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
+const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null, streak: 0 }, stored.best || {});
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cfg: CFG, best: BEST })); } catch (e) {} };
 
 /* ================= 場景 ================= */
@@ -42,7 +42,13 @@ const mePit = makeRobot({ body: TEAM_ME.body, accent: TEAM_ME.accent, cap: TEAM_
 const aiPit = makeRobot({ ...TEAM_AI, glove: true });
 const aiBat = makeRobot({ ...TEAM_AI, helmet: TEAM_AI.cap });
 const catcher = makeRobot({ ...TEAM_AI, mask: true, glove: true });
-scene.add(meBat.root, mePit.root, aiPit.root, aiBat.root, catcher.root);
+const mate = makeRobot({ body: TEAM_ME.body, accent: '#3ddc84', cap: TEAM_ME.cap, glove: true });
+scene.add(meBat.root, mePit.root, aiPit.root, aiBat.root, catcher.root, mate.root);
+mate.root.visible = false;
+// 傳接球：你站本壘前，隊友站投手丘前
+const UZ = -3, PZ = -13.5;
+const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.48, 20), new THREE.MeshStandardMaterial({ color: '#8a5a3a', roughness: 0.7 }));
+stool.position.set(0, 0.24, UZ + 0.06); stool.castShadow = true; stool.visible = false; scene.add(stool);
 const bat = makeBat(); scene.add(bat);
 // 打者後方視角時捕手半透明，才看得到進壘點
 const catcherMats = [];
@@ -64,9 +70,11 @@ const batterR = () => (G.role === 'bat' ? meBat : aiBat);
 const pitcherR = () => (G.role === 'bat' ? aiPit : mePit);
 function setRole(role) {
   G.role = role;
-  const mine = role === 'pitch';
+  const mine = role !== 'bat', rally = role === 'catch';
   meBat.root.visible = !mine; aiPit.root.visible = !mine;
-  mePit.root.visible = mine; aiBat.root.visible = mine;
+  mePit.root.visible = mine; aiBat.root.visible = role === 'pitch';
+  catcher.root.visible = !rally; mate.root.visible = rally; bat.visible = !rally;
+  stool.visible = rally && CFG.elder;
   for (const a of Object.values(ACT)) if (a.id !== 'P') a.R.setTeam(mine ? TEAM_ME : TEAM_AI);
   ACT.P.R = pitcherR();
 }
@@ -127,12 +135,13 @@ const thrower = new ThrowDetector();
 tracker.listeners.push(f => {
   if (G.input !== 'camera') return;
   if (G.role === 'bat') detector.push(f);
+  else if (G.role === 'catch') thrower.push(f && { t: f.t, P: f.P });
   else thrower.push(f && { t: f.t, P: f.P.map(toPitch) });
 });
 detector.onSwing = ev => { if (G.input !== 'mouse' && G.role === 'bat') onSwing(ev); };
-thrower.onThrow = ev => { if (G.role === 'pitch') onThrow(ev); };
+thrower.onThrow = ev => { if (G.role === 'pitch') onThrow(ev); else if (G.role === 'catch') rallyThrow(ev); };
 const recObjs = [bat];
-for (const R of [meBat, mePit, aiPit, aiBat, catcher]) recObjs.push(R.root, ...R.nodes);
+for (const R of [meBat, mePit, aiPit, aiBat, catcher, mate]) recObjs.push(R.root, ...R.nodes);
 const recorder = new Recorder(recObjs, 6);
 
 const newSession = () => ({ pitches: 0, swings: 0, whiffs: 0, contacts: 0, hits: 0, hr: 0, evs: [], maxDist: 0, timing: [], heights: [], spray: [], takes: 0 });
@@ -173,6 +182,13 @@ function pitchTag(info) {
   $('pitchTag').classList.remove('off');
 }
 function updBug() {
+  if (G.role === 'catch') {
+    $('bugTitle').textContent = '傳接球' + (CFG.elder ? ' · 長輩模式' : '');
+    $('bugScore').textContent = `連續 ${G.r.streak} 球`;
+    document.querySelector('.bug .cnt').classList.add('hide'); document.querySelector('.bug .base').classList.add('hide');
+    drawBoard(ST, { title: '傳接球', score: `BEST ${G.r.best}`, b: 0, s: 0, o: 0, l1: `接到 ${G.r.catches}`, l2: `連續 ${G.r.streak}`, l3: G.board.l3 });
+    return;
+  }
   const duel = G.mode === 'duel', pit = G.role === 'pitch';
   const track = duel || pit;
   $('bugTitle').textContent = `${duel ? (pit ? '投球對決' : '一局對決') : (pit ? '投球練習' : '打擊練習')} · ${DIFF[CFG.diff].name}`;
@@ -248,16 +264,28 @@ function pointerY(e) {
   const k = (zp - o.z) / d.z;
   G.mouseY = clamp(o.y + d.y * k, 0.25, 1.35);
 }
-canvas.addEventListener('pointermove', e => { if (G.input === 'mouse' && G.role === 'bat') pointerY(e); });
+canvas.addEventListener('pointermove', e => { if (G.input === 'mouse' && G.role === 'bat') pointerY(e); if (G.input === 'mouse' && G.role === 'catch') pointerHands(e); });
+// 傳接球滑鼠：手跟著游標（在你面前 35 cm 的平面上）
+G.mouseHands = V3(0, 1.25, UZ - 0.35);
+function pointerHands(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const o = ray.ray.origin, d = ray.ray.direction, zp = UZ - 0.35;
+  if (Math.abs(d.z) < 1e-4) return;
+  const k = (zp - o.z) / d.z;
+  G.mouseHands.set(clamp(o.x + d.x * k, -1.3, 1.3), clamp(o.y + d.y * k, 0.3, 2.1), zp);
+}
 canvas.addEventListener('pointerdown', e => {
   unlock();
   if (G.state === 'replay') { endReplay(); return; }
   if (G.input === 'mouse' && G.role === 'bat') { pointerY(e); cannedSwing(); }
+  if (G.input === 'mouse' && G.role === 'catch') pointerHands(e);
 });
 addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Enter') {
     if (G.state === 'replay') { endReplay(); e.preventDefault(); return; }
-    if (G.input === 'mouse' && G.state !== 'menu' && G.state !== 'summary') { if (G.role === 'bat') cannedSwing(); else mouseThrow(); e.preventDefault(); }
+    if (G.input === 'mouse' && G.state !== 'menu' && G.state !== 'summary') { if (G.role === 'bat') cannedSwing(); else if (G.role === 'catch') rallyMouseThrow(); else mouseThrow(); e.preventDefault(); }
   }
   if (G.input === 'mouse' && G.role === 'bat' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) G.mouseY = clamp(G.mouseY + (e.code === 'ArrowUp' ? 0.05 : -0.05), 0.25, 1.35);
   if (G.input === 'mouse' && G.role === 'pitch' && /^Digit[1-4]$/.test(e.code)) setMType(['ff', 'sl', 'cu', 'ch'][+e.code.slice(5) - 1]);
@@ -300,14 +328,22 @@ function startGame(input) {
   G.ctrlBase = {}; G.userCell = null; G.newBatter = false; G.perBatter = 0; G.delivery = null; G.aiSwing = null; G.canned = null;
   ai.reset(); ai2.reset(CFG.diff);
   if (G.role === 'pitch') { G.side = ai2.cur.hand; G.pses.bf = 1; }
+  ring.rotation.set(0, 0, 0); ring.scale.setScalar(1);
+  if (G.role === 'catch') rallyStart();
   $('menu').classList.add('hide'); $('sum').classList.add('hide');
   $('pip').classList.toggle('hide', input !== 'camera' || !CFG.pip);
-  $('mpit').classList.toggle('hide', !(G.role === 'pitch' && input === 'mouse'));
+  $('mpit').classList.toggle('hide', !(G.role !== 'bat' && input === 'mouse'));
+  $('mpTypes').classList.toggle('hide', G.role === 'catch');
+  $('mpGo').textContent = G.role === 'catch' ? '投回去' : '投球';
+  $('zoneCard').classList.toggle('hide', G.role === 'catch');
   $('slot').classList.toggle('hide', !(G.role === 'pitch' && input !== 'mouse'));
   $('zoneCard').classList.toggle('tap', G.role === 'pitch');
   hideCard(); hideAI(); $('pitchTag').classList.add('off');
   updBug(); drawZone();
-  if (G.role === 'pitch') {
+  if (G.role === 'catch') {
+    if (input === 'mouse') hint('移動滑鼠把雙手對準黃色圈圈接球；接到後按「投回去」', 6000);
+    else if (input === 'camera') hint(CFG.elder ? '坐在椅子上面向螢幕，球來了雙手合起來接，再往前推回去' : '面向螢幕站好，球來了雙手合起來接，接到再投回去', 6000);
+  } else if (G.role === 'pitch') {
     announceBatter();
     if (input === 'mouse') hint('選球種、點右下的好球帶改目標，按「投球」：指針停在中間最準', 6000);
     else if (input === 'camera') hint(`面向螢幕站好，${G.hand === 'R' ? '右手' : '左手'}空手做投球動作；手臂角度決定球種`, 6000);
@@ -903,6 +939,10 @@ function updCamera(t, dt) {
     pos = V3(b.x * 0.06, 4.2 + Math.min(b.y, 35) * 0.25 + far * 0.02, 9.5);
     look = b.clone();
     fov = clamp(55 - far * 0.22, 24, 55) * (portrait ? 1.25 : 1);
+  } else if (G.role === 'catch') {
+    const mid = (UZ + PZ) / 2;
+    if (G.view === 'side') { pos = V3(9, 2.4, mid); look = V3(0, 1.3, mid); fov = portrait ? 70 : 52; }
+    else { pos = portrait ? V3(0.7, 2.3, UZ + 4.4) : V3(0.95, 2.05, UZ + 3.3); look = V3(-0.25, 1.1, PZ); fov = portrait ? 56 : 40; }
   } else if (G.role === 'pitch') {
     // 投手後方：拉遠、窄視角，同時看得到自己和本壘板
     const hx = G.hand === 'R' ? -1 : 1;
@@ -965,6 +1005,7 @@ function updStatus() {
     const fr = tracker.frame;
     if (!tracker.on) { cls = 'warn'; txt = '相機啟動中…'; }
     else if (!fr || T() - fr.t > 0.6) { cls = 'bad'; txt = '看不到你，請站到鏡頭前'; }
+    else if (G.role === 'catch') txt = `偵測中 ${Math.round(tracker.fps)}fps`;
     else if (pit) txt = `偵測中 ${Math.round(tracker.fps)}fps · ${G.hand === 'R' ? '右投' : '左投'}`;
     else {
       const st = stanceInfo(fr.P);
@@ -991,6 +1032,324 @@ function simPitch(t) {
   }
 }
 
+
+/* ================= 傳接球（v3） ================= */
+const FACE_ME = V3(0, 0, -1), FACE_MATE = V3(0, 0, 1);
+const newRally = () => ({ streak: 0, best: 0, catches: 0, misses: 0, throws: 0, throwsOk: 0, level: 0, log: [], path: null, target: null, best_e: 9, why: '', holdT: 0, hold: false, mateHands: null, mateCatch: null, shift: 0 });
+G.r = newRally();
+const _a = V3(), _b = V3(), _hm = V3();
+function rallyStart() {
+  G.r = newRally();
+  G.state = 'ready'; G.t0 = T();
+  thrower.hand = CFG.elder ? 'any' : CFG.hand; thrower.V_MIN = CFG.elder ? 2.2 : 4.0; thrower.reset();
+  stool.visible = CFG.elder;
+  ball.visible = true; ring.material.opacity = 0;
+  G.board.l3 = '';
+  chip('AI 隊友', CFG.elder ? '我們慢慢來，球會丟到你手搆得到的地方' : '暖身一下，先從好接的球開始');
+  updBug();
+}
+// 拋物線：從 R 到 P 花 TT 秒（真實重力）
+function lob(R, P, TT, t0) {
+  const v = V3((P.x - R.x) / TT, (P.y - R.y + 0.5 * 9.81 * TT * TT) / TT, (P.z - R.z) / TT);
+  return { R: R.clone(), v, TT, t0 };
+}
+function lobAt(L, t, out = V3()) {
+  const tau = t - L.t0;
+  out.set(L.R.x + L.v.x * tau, L.R.y + L.v.y * tau - 4.905 * tau * tau, L.R.z + L.v.z * tau);
+  if (out.y < BALL_R) out.y = BALL_R;
+  return out;
+}
+const shoulderMid = (R, out = V3()) => { R.side[1].ua.getWorldPosition(_a); R.side[-1].ua.getWorldPosition(_b); return out.addVectors(_a, _b).multiplyScalar(0.5); };
+const handsMid = (R, out = V3()) => { handPos(R, 1, _a); handPos(R, -1, _b); return out.addVectors(_a, _b).multiplyScalar(0.5); };
+const handsSep = R => { handPos(R, 1, _a); handPos(R, -1, _b); return _a.distanceTo(_b); };
+const CATCH_R = () => (CFG.elder ? 0.3 : 0.2), SEP_MAX = () => (CFG.elder ? 0.46 : 0.34);
+// 隊友決定下一球
+function nextToss() {
+  const r = G.r, L = r.level, base = shoulderMid(mePit, V3());
+  let dx, dy, TT, kind;
+  if (CFG.elder) {
+    const sp = 0.1 + Math.min(L, 8) * 0.03;
+    dx = rnd(-sp, sp); dy = rnd(-0.25, 0.12); TT = 2.2 - Math.min(L, 8) * 0.05; kind = '慢慢拋';
+  } else {
+    const sp = 0.2 + Math.min(L, 12) * 0.05;
+    const roll = Math.random();
+    if (L >= 6 && roll < 0.25) { dx = (Math.random() < 0.5 ? -1 : 1) * rnd(0.85, 1.1); dy = rnd(-0.6, 0.2); TT = 1.0; kind = '偏遠的球，要跨步'; }
+    else if (L >= 3 && roll < 0.5) { dx = rnd(-sp, sp); dy = rnd(0.1, 0.45); TT = 1.75; kind = '高吊球'; }
+    else { dx = rnd(-sp, sp); dy = rnd(-0.9, 0.4) * (sp / 0.8); TT = Math.max(0.65, 1.15 - L * 0.035); kind = L >= 8 ? '快速直傳' : '直線傳球'; }
+  }
+  const P = V3(base.x + dx, Math.max(0.35, base.y + dy), UZ - 0.35);
+  return { P, TT, kind, dx: P.x - base.x, dy: P.y - base.y };
+}
+function rallyLoop(t, dt) {
+  const r = G.r;
+  if (G.state === 'ready' && t - G.t0 > (CFG.elder ? 2.0 : 1.3)) {
+    r.next = nextToss(); r.path = null;
+    G.state = 'toss'; G.t0 = t;
+    const side = r.next.dx < -0.12 ? '你的左邊' : r.next.dx > 0.12 ? '你的右邊' : '正前方';
+    chip(`AI 隊友 · 連續 ${r.streak}`, `${r.next.kind}，往${side}${r.next.dy > 0.15 ? '偏高' : r.next.dy < -0.3 ? '偏低' : ''}`);
+    ring.position.copy(r.next.P); ring.scale.setScalar(CATCH_R() / 0.06);
+  }
+  // 隊友
+  updMate(t, dt);
+  // 你
+  updMeCatch(t, dt);
+  if (G.input === 'sim') simRally(t);
+  // 球
+  if (G.state === 'incoming') {
+    lobAt(r.path, t, ball.position);
+    const tau = t - r.path.t0, TT = r.path.TT;
+    // 落點預告圈：球越近圈越亮、越小
+    ring.material.opacity = clamp(0.35 + tau / TT * 0.6, 0, 0.95);
+    ring.scale.setScalar(CATCH_R() / 0.06 * (1.6 - 0.6 * clamp(tau / TT, 0, 1)));
+    ring.lookAt(camera.position);
+    // 判定窗：球到之前 0.12 秒到之後 0.25 秒（相機有延遲）
+    if (tau > TT - 0.12 && tau < TT + 0.25) {
+      handsMid(mePit, _hm);
+      const e = Math.hypot(_hm.x - r.target.x, _hm.y - r.target.y), sep = handsSep(mePit);
+      if (e < r.best_e) { r.best_e = e; r.best_ex = _hm.x - r.target.x; r.best_ey = _hm.y - r.target.y; r.best_sep = sep; }
+      if (e < CATCH_R() && sep < SEP_MAX()) rallyCaught(t, e);
+    } else if (tau >= TT + 0.25) rallyMiss(t);
+  } else if (G.state === 'hold') {
+    if (t - r.holdT < 0.5 || CFG.elder) handsMid(mePit, ball.position);
+    else handPos(mePit, G.hand === 'R' ? -1 : 1, ball.position);
+    if (CFG.elder && CFG.autoReturn && t - r.holdT > 5) { hint('幫你把球傳回去囉', 1500); rallyRelease(t, 7, 0, 0, true); }
+  } else if (G.state === 'outgoing') {
+    lobAt(r.path, t, ball.position);
+    const tau = t - r.path.t0;
+    if (tau >= r.path.TT) {
+      if (r.mateCatch) { r.throwsOk++; r.streak++; r.level++; r.best = Math.max(r.best, r.streak); sfx.mitt(); G.state = 'ready'; G.t0 = t; G.board.l3 = '隊友接到'; chip('AI 隊友', praise()); updBug(); }
+      else { r.why = '你的球偏太多，隊友沒接到'; rallyMiss(t, true); }
+    }
+  } else if (G.state === 'dead') {
+    // 球落地滾一下
+    if (r.path) { lobAt(r.path, t, ball.position); if (ball.position.y <= BALL_R + 0.001) { r.path.v.multiplyScalar(0.96); } }
+    if (t - G.t0 > 1.8) { G.state = 'ready'; G.t0 = t; r.path = null; }
+  } else if (G.state === 'ready' || G.state === 'toss') {
+    handPos(mate, -1, ball.position);
+  }
+  if (G.state !== 'incoming') ring.material.opacity = Math.max(0, ring.material.opacity - dt * 4);
+  setTrail(ball.position, G.state === 'incoming' || G.state === 'outgoing');
+  setBlob(ball.position);
+}
+function praise() {
+  const s = G.r.streak;
+  if (CFG.elder) return s % 5 === 0 ? `連續 ${s} 球，太厲害了！` : ['接得好！', '很棒，再一球', '手伸得很漂亮', '好球，我們繼續'][s % 4];
+  return s >= 10 && s % 5 === 0 ? `連續 ${s} 球！接下來加快速度` : ['好球！', '漂亮', '再來', '穩！'][s % 4];
+}
+function updMate(t, dt) {
+  const r = G.r;
+  let P, shift = false, k = 1 - Math.pow(0.001, dt);
+  if (G.state === 'toss') {
+    const tau = 0.6 + (t - G.t0) * (CFG.elder ? 0.75 : 1);
+    P = pitcherPose(tau, 0.95, 'R'); shift = true; k = 1;
+    if (tau >= PITCH_RELEASE && !r.path) {
+      const R = handPos(mate, -1, V3());
+      r.target = r.next.P.clone();
+      r.path = lob(R, r.target, r.next.TT, t);
+      r.best_e = 9;
+      G.state = 'incoming'; sfx.release();
+    }
+  } else if (G.state === 'outgoing' && r.path && t - r.path.t0 > r.path.TT - 0.55) {
+    // 伸手去接
+    mate.hips.getWorldPosition(_a);
+    const want = r.path.P.clone().sub(_a);
+    const reach = CFG.elder ? 1.5 : 1.0;
+    const lat = Math.hypot(want.x, want.y - 0.45);
+    if (lat > 0.75) want.multiplyScalar(0.75 / Math.max(lat, 0.75));
+    P = catchPose(FACE_MATE, want, false, t);
+    r.mateCatch = r.mateCatch ?? (Math.hypot(r.path.P.x - _a.x, r.path.P.y - (_a.y + 0.45)) <= reach);
+  } else if ((G.state === 'incoming' || G.state === 'hold') && G.r.path && t - G.r.path.t0 < 0.9) {
+    P = pitcherPose(PITCH_RELEASE + (t - G.r.path.t0), 0.95, 'R'); shift = true; k = 1;
+  } else P = catchPose(FACE_MATE, null, false, t);
+  solve(mate, P, k);
+  if (shift) { const hm = V3().addVectors(P[23], P[24]).multiplyScalar(0.5); mate.root.position.set(hm.x, 0, PZ + hm.z); }
+  else mate.root.position.lerp(V3(0, mate.root.position.y, PZ), 1 - Math.pow(0.01, dt));
+  plant(mate, 0, 1);
+}
+// 你的替身：相機（原地伸手、左右跨步會跟著移動）／滑鼠／自動測試
+function updMeCatch(t, dt) {
+  const r = G.r, seated = CFG.elder;
+  let P = null, k = 1;
+  mePit.hips.getWorldPosition(_a);
+  const d = G.delivery;
+  if (d) {
+    const tau = d.tau0 + (t - d.t0);
+    if (seated) {
+      // 坐著往前推
+      const u = clamp((t - d.t0) / 0.5, 0, 1);
+      P = catchPose(FACE_ME, V3(0, 0.3 + u * 0.15, -0.2 - u * 0.45), true, t);
+      if (u >= 1 && G.state === 'hold') { rallyRelease(t, d.v, d.ex, d.ey); G.delivery = null; }
+    } else {
+      P = pitcherPose(tau, d.slot, G.hand).map(p => p && V3(-p.x, p.y, -p.z));
+      if (d.sim) thrower.push({ t, P });
+      if (d.mouse && tau >= PITCH_RELEASE && G.state === 'hold') rallyRelease(t, d.v, d.ex, d.ey);
+      if (tau > 3.0) G.delivery = null;
+    }
+  }
+  const fr = tracker.frame;
+  if (!P && G.input === 'camera' && fr && T() - fr.t < 0.6) {
+    P = fr.Pf.slice(); k = thrower.speed > 2 ? 0.92 : 1 - Math.pow(0.0005, dt);
+    // 左右跨步：用髖部在畫面上的位置換算成公尺
+    const N = fr.norm, hx = (N[23].x + N[24].x) / 2, sw = Math.abs(N[11].x - N[12].x) || 0.1;
+    const shiftT = clamp(-(hx - 0.5) / sw * 0.38 * 1.3, -1.2, 1.2);
+    r.shift += (shiftT - r.shift) * (1 - Math.pow(0.002, dt));
+    if (seated || Math.min(fr.vis[27], fr.vis[28]) < 0.5) {
+      const D = catchPose(FACE_ME, null, seated, t), off = V3().addVectors(P[23], P[24]).multiplyScalar(0.5);
+      for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().add(off);
+    }
+  }
+  if (!P) {
+    let hands = null;
+    if (G.input === 'mouse') hands = G.mouseHands.clone().sub(_a);
+    else if (G.input === 'sim' && G.simHands) hands = G.simHands.clone().sub(_a);
+    P = catchPose(FACE_ME, hands, seated, t);
+    k = 1 - Math.pow(0.0002, dt);
+  }
+  solve(mePit, P, k);
+  if (seated) { mePit.root.position.set(r.shift * 0.5, 0.5 - HIP_H, UZ); stool.position.x = mePit.root.position.x; }
+  else { mePit.root.position.x = r.shift; mePit.root.position.z = UZ; plant(mePit, 0, 1); }
+}
+function rallyCaught(t, e) {
+  const r = G.r;
+  r.catches++; r.streak++; r.level++; r.best = Math.max(r.best, r.streak);
+  if (r.best > BEST.streak) { BEST.streak = r.best; save(); }
+  r.log.push({ dx: r.next.dx, dy: r.next.dy, ok: true, err: e });
+  G.state = 'hold'; r.holdT = t; r.mateCatch = null;
+  sfx.mitt(); sfx.cheer(0.25, 1);
+  banner('接到了！', `連續 ${r.streak} 球`, GOOD, 1300);
+  G.board.l3 = '接到';
+  hitCard('接到了 <em>· 雙手接球</em>', [['離球心', Math.round(e * 100) + ' cm', true], ['連續', r.streak + ' 球', true], ['這一球', r.next.kind, false, true]], CFG.elder ? '把球往前推回去給隊友' : '接到了！投回去給隊友');
+  chip('AI 隊友', CFG.elder ? '好！往前推給我' : '好接！投回來');
+  if (G.input === 'mouse') $('mpGo').disabled = false;
+  updBug();
+}
+function rallyMiss(t, mine) {
+  const r = G.r;
+  if (!mine) {
+    r.misses++;
+    let why;
+    if (r.best_e > 0.7) why = '手沒伸到球那邊';
+    else if (r.best_sep > SEP_MAX() && r.best_e < CATCH_R() * 1.6) why = '雙手要合起來接';
+    else {
+      const parts = [];
+      if (Math.abs(r.best_ex) > 0.06) parts.push(r.best_ex > 0 ? `手偏右 ${Math.round(r.best_ex * 100)} cm` : `手偏左 ${Math.round(-r.best_ex * 100)} cm`);
+      if (Math.abs(r.best_ey) > 0.06) parts.push(r.best_ey > 0 ? `手偏高 ${Math.round(r.best_ey * 100)} cm` : `手偏低 ${Math.round(-r.best_ey * 100)} cm`);
+      why = parts.join('、') || '差一點點';
+    }
+    r.why = why;
+    r.log.push({ dx: r.next.dx, dy: r.next.dy, ok: false, err: r.best_e });
+    hitCard('沒接到', [['離球心', (r.best_e > 2 ? '–' : Math.round(r.best_e * 100) + ' cm'), true], ['原因', why]], '看黃色圈圈，雙手提早合起來放進圈裡');
+  }
+  banner(mine ? '隊友沒接到' : '沒接到', r.why, BAD, 1600);
+  sfx.groan();
+  G.board.l3 = mine ? '傳偏了' : '漏接';
+  r.streak = 0; r.level = Math.max(0, r.level - 4);
+  G.state = 'dead'; G.t0 = t;
+  // 球繼續往後掉
+  if (r.path) { const p = lobAt(r.path, t, V3()); r.path = { R: p, v: r.path.v.clone().setY(Math.min(0, r.path.v.y - 9.81 * (t - r.path.t0))), TT: 9, t0: t }; }
+  chip('AI 隊友', CFG.elder ? '沒關係，再來一次' : '沒關係，重新開始算');
+  updBug();
+}
+// 你投回去：v 球速(m/s)、ex/ey 偏差(m)
+function rallyRelease(t, v, ex, ey, auto = false) {
+  const r = G.r;
+  if (G.state !== 'hold') return;
+  r.throws++;
+  mate.hips.getWorldPosition(_a);
+  const P = V3(_a.x + ex, _a.y + 0.45 + ey, PZ + 0.35);
+  const R = auto ? handsMid(mePit, V3()) : ball.position.clone();
+  const TT = clamp(R.distanceTo(P) / v, 0.6, 2.6);
+  r.path = lob(R, P, TT, t); r.path.P = P;
+  r.mateCatch = null;
+  G.state = 'outgoing';
+  sfx.release();
+  $('mpGo').disabled = true;
+  if (!auto) hitCard('投回去 <em>· ' + (Math.hypot(ex, ey) < (CFG.elder ? 1.5 : 1.0) ? '準！' : '偏了') + '</em>', [['球速', Math.round(v * 3.6) + ' km/h', true], ['偏差', Math.round(Math.hypot(ex, ey) * 100) + ' cm', true]], '');
+}
+// 相機偵測到投球
+function rallyThrow(ev) {
+  if (G.state !== 'hold' || T() - G.r.holdT < 0.35) return;
+  const base = G.ctrlBase[ev.hand] || (G.ctrlBase[ev.hand] = { dx: ev.dx, dy: ev.dy, n: 0 });
+  const g = CFG.elder ? 1.2 : 1.8;
+  const ex = base.n ? clamp((ev.dx - base.dx) * g, -3, 3) : gauss() * 0.25, ey = base.n ? clamp((ev.dy - base.dy) * g, -2, 2) : gauss() * 0.2;
+  base.dx += (ev.dx - base.dx) * 0.3; base.dy += (ev.dy - base.dy) * 0.3; base.n++;
+  const v = clamp(ev.vPeak * 1.5, CFG.elder ? 4 : 7, 28);
+  rallyRelease(T(), v, ex + gauss() * 0.12, ey + gauss() * 0.1);
+}
+function rallyMouseThrow() {
+  if (G.state !== 'hold') return;
+  const n = meterVal(), t = T();
+  const ex = n * 1.4, ey = gauss() * 0.15;
+  if (CFG.elder) { G.delivery = { t0: t, tau0: 0, v: 7, ex: ex * 0.6, ey }; return; }
+  G.delivery = { t0: t, tau0: 0.7, slot: 0.95, mouse: true, v: 16, ex, ey };
+}
+function simRally(t) {
+  const r = G.r;
+  if (G.state === 'incoming') {
+    const tau = t - r.path.t0;
+    if (!r.simErr) r.simErr = Math.random() < 0.15 ? V3(rnd(-0.4, 0.4), rnd(-0.3, 0.3), 0) : V3(gauss() * 0.06, gauss() * 0.05, 0);
+    const want = r.target.clone().add(r.simErr);
+    const rest = shoulderMid(mePit, V3()).add(V3(0, -0.35, -0.3));
+    G.simHands = rest.lerp(want, clamp((tau - 0.25) / (r.path.TT * 0.6), 0, 1));
+  } else { r.simErr = null; if (G.state !== 'hold') G.simHands = null; }
+  if (G.state === 'hold' && !G.delivery && t - r.holdT > 0.9) {
+    if (CFG.elder) G.delivery = { t0: t, tau0: 0, v: 7, ex: gauss() * 0.4, ey: gauss() * 0.2 };
+    else G.delivery = { t0: t, tau0: 0.3, slot: 0.95, sim: true };
+  }
+}
+function endRally() {
+  const r = G.r, L = r.log;
+  const ok = L.filter(x => x.ok);
+  $('sumTitle').textContent = `最佳連續 ${r.best} 球`;
+  $('sumSub').textContent = `傳接球${CFG.elder ? ' · 長輩模式' : ''} · ${L.length} 次接球機會`;
+  const side = s => { const a = L.filter(x => (s < 0 ? x.dx < -0.12 : s > 0 ? x.dx > 0.12 : Math.abs(x.dx) <= 0.12)); return a.length ? Math.round(a.filter(x => x.ok).length / a.length * 100) + '%' : '–'; };
+  const stats = [['最佳連續', r.best], ['接到', r.catches], ['漏接', r.misses], ['接球成功率', L.length ? Math.round(ok.length / L.length * 100) + '%' : '–'], ['左側成功率', side(-1)], ['正前方', side(0)], ['右側成功率', side(1)], ['投回成功率', r.throws ? Math.round(r.throwsOk / r.throws * 100) + '%' : '–']];
+  $('sumStats').innerHTML = stats.map(([k, v]) => `<div><small>${k}</small><b class="num">${v}</b></div>`).join('');
+  $('sumL').textContent = '接球位置（從你背後看，綠 = 接到）'; $('sumR').textContent = '各區接球成功率';
+  drawReach(L); drawReachBars(L);
+  const tips = [];
+  const rate = (f) => { const a = L.filter(f); return a.length >= 2 ? a.filter(x => x.ok).length / a.length : null; };
+  const lr = rate(x => x.dx < -0.12), rr = rate(x => x.dx > 0.12), hi = rate(x => x.dy > 0.1), lo = rate(x => x.dy < -0.3);
+  if (lr !== null && rr !== null && Math.abs(lr - rr) >= 0.25) tips.push(`${lr < rr ? '左' : '右'}側的球接球成功率比較低（${Math.round(Math.min(lr, rr) * 100)}%），可以多練往那一側伸手、跨步。`);
+  if (lo !== null && lo < 0.5) tips.push('低的球比較常漏接，膝蓋彎一點、手往下伸。');
+  if (hi !== null && hi < 0.5) tips.push('高的球比較常漏接，雙手往上舉高一點再合起來。');
+  const sepMiss = L.filter(x => !x.ok).length;
+  if (r.throws >= 3 && r.throwsOk / r.throws < 0.6) tips.push('投回去的球常常偏掉，試著每次用一樣的動作、對準隊友胸口。');
+  if (!tips.length) tips.push(L.length < 3 ? '多接幾球，就能看到你的接球分析。' : '各個方向都接得不錯！');
+  showSummary(tips);
+}
+function drawReach(L) {
+  const cv = $('spray'), x = cv.getContext('2d'), w = cv.width, h = cv.height;
+  x.clearRect(0, 0, w, h);
+  const X = dx => w / 2 + dx / 1.3 * (w / 2 - 20), Y = dy => h * 0.42 - dy / 1.1 * (h * 0.42);
+  // 身體輪廓（從背後看）
+  x.fillStyle = 'rgba(255,255,255,.12)';
+  x.beginPath(); x.arc(X(0), Y(0.3), 18, 0, 7); x.fill();
+  x.fillRect(X(-0.2), Y(0.05), X(0.2) - X(-0.2), Y(-0.55) - Y(0.05));
+  x.fillRect(X(-0.14), Y(-0.55), X(0.14) - X(-0.14), Y(-1.4) - Y(-0.55));
+  x.strokeStyle = 'rgba(255,255,255,.25)'; x.setLineDash([6, 6]);
+  x.beginPath(); x.ellipse(X(0), Y(-0.1), X(0.75) - X(0), Y(-0.1) - Y(0.6), 0, 0, 7); x.stroke(); x.setLineDash([]);
+  for (const p of L) { x.fillStyle = p.ok ? '#3ddc84' : '#ff4d5e'; x.beginPath(); x.arc(X(p.dx), Y(p.dy), 7, 0, 7); x.fill(); }
+  x.fillStyle = '#9fb0cc'; x.font = '600 15px "Noto Sans TC"'; x.textAlign = 'center';
+  x.fillText('← 你的左邊　　你的右邊 →', w / 2, h - 8);
+}
+function drawReachBars(L) {
+  const cv = $('heat'), x = cv.getContext('2d'), w = cv.width, h = cv.height;
+  x.clearRect(0, 0, w, h);
+  const Z = [['左高', p => p.dx < -0.12 && p.dy > -0.25], ['左低', p => p.dx < -0.12 && p.dy <= -0.25], ['中間', p => Math.abs(p.dx) <= 0.12], ['右高', p => p.dx > 0.12 && p.dy > -0.25], ['右低', p => p.dx > 0.12 && p.dy <= -0.25]];
+  const bw = (w - 40) / Z.length;
+  Z.forEach(([name, f], i) => {
+    const a = L.filter(f), rate = a.length ? a.filter(p => p.ok).length / a.length : null;
+    const X = 20 + i * bw + 8, H = (h - 90) * (rate ?? 0), Y = h - 60 - H;
+    x.fillStyle = rate === null ? 'rgba(255,255,255,.08)' : rate >= 0.7 ? '#3ddc84' : rate >= 0.4 ? '#ffd23f' : '#ff4d5e';
+    x.fillRect(X, rate === null ? h - 64 : Y, bw - 16, rate === null ? 4 : H);
+    x.fillStyle = '#fff'; x.font = '800 22px "Barlow Condensed"'; x.textAlign = 'center';
+    x.fillText(rate === null ? '–' : Math.round(rate * 100) + '%', X + (bw - 16) / 2, (rate === null ? h - 64 : Y) - 8);
+    x.font = '700 15px "Noto Sans TC"'; x.fillText(name, X + (bw - 16) / 2, h - 36);
+    x.font = '400 13px "Noto Sans TC"'; x.fillStyle = '#9fb0cc'; x.fillText(`${a.length} 球`, X + (bw - 16) / 2, h - 16);
+  });
+}
+
 /* ================= 主迴圈 ================= */
 let prev = T(), statusT = 0, slotT = 0;
 function loop() {
@@ -1004,6 +1363,14 @@ function loop() {
     renderer.render(scene, camera); return;
   }
   if (G.state === 'replay') { updReplay(t, dt); fade(dt); renderer.render(scene, camera); return; }
+  if (G.role === 'catch') {
+    rallyLoop(t, dt); updActors(t, dt); updCamera(t, dt); fade(dt);
+    ST.zone.visible = false; mouseBar.visible = false; aim.visible = false;
+    if (G.input === 'mouse') $('mpNeedle').style.left = (50 + meterVal() * 46) + '%';
+    if (t - statusT > 0.25) { statusT = t; updStatus(); }
+    if (G.input === 'camera' && CFG.pip) drawPip($('pipCv'), video, tracker.frame, thrower.state === 'throw');
+    renderer.render(scene, camera); return;
+  }
   if (G.pending && t >= G.pending.at) { const p = G.pending; G.pending = null; p.run(); }
   if (G.input === 'sim' && G.sim && t >= G.sim.at) { cannedSwing(G.sim.barrel, true, G.sim.at); G.sim = null; }
   if (G.input === 'sim' && G.role === 'pitch') simPitch(t);
@@ -1031,7 +1398,7 @@ function loop() {
   renderer.render(scene, camera);
 }
 function fade(dt) {
-  if (G.state !== 'pitch' && G.state !== 'pitchEnd') ring.material.opacity = Math.max(0, ring.material.opacity - dt * 4);
+  if (G.state !== 'pitch' && G.state !== 'pitchEnd' && G.role !== 'catch') ring.material.opacity = Math.max(0, ring.material.opacity - dt * 4);
   burst.material.opacity = Math.max(0, burst.material.opacity - dt * 3.5); const s = 0.6 + (1 - burst.material.opacity) * 0.9; burst.scale.set(s, s, 1);
 }
 
@@ -1040,6 +1407,7 @@ const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 function endGame() {
   if (G.state === 'menu') return;
   const duel = G.mode === 'duel';
+  if (G.role === 'catch') { G.state = 'summary'; hideCard(); hideAI(); ball.visible = false; blob.visible = false; ring.material.opacity = 0; endRally(); return; }
   if (G.rep) { recorder.restore(G.rep.saved); G.rep = null; $('replayTag').classList.add('hide'); }
   G.state = 'summary';
   hideCard(); hideAI(); $('pitchTag').classList.add('off');
@@ -1192,6 +1560,7 @@ function renderBests() {
   if (BEST.runs) b.push(`單局最多 ${BEST.runs} 分`);
   if (BEST.kmh) b.push(`最快球速 ${BEST.kmh} km/h`);
   if (BEST.kRuns !== null && BEST.kRuns !== undefined) b.push(`投球最少失 ${BEST.kRuns} 分`);
+  if (BEST.streak) b.push(`傳接最多連續 ${BEST.streak} 球`);
   $('bests').textContent = b.length ? '個人紀錄：' + b.join(' · ') : '';
 }
 
@@ -1203,11 +1572,19 @@ function seg(id, key, onSet) {
   sync();
 }
 function menuSync() {
-  const pit = CFG.role === 'pitch';
-  $('grpPractice').classList.toggle('hide', CFG.mode !== 'practice' || pit);
-  $('grpSide').classList.toggle('hide', pit);
-  $('grpHand').classList.toggle('hide', !pit);
+  const pit = CFG.role === 'pitch', rally = CFG.role === 'catch';
+  $('grpPractice').classList.toggle('hide', CFG.mode !== 'practice' || CFG.role !== 'bat');
+  $('grpSide').classList.toggle('hide', CFG.role !== 'bat');
+  $('grpHand').classList.toggle('hide', !pit && !(rally && !CFG.elder));
   $('grpBatSwing').classList.toggle('hide', !pit || CFG.mode !== 'practice');
+  $('grpMode').classList.toggle('hide', rally); $('grpDiff').classList.toggle('hide', rally);
+  $('grpElder').classList.toggle('hide', !rally);
+  if (rally) {
+    $('menuLead').textContent = 'AI 隊友丟球給你，雙手合起來接住再投回去，看能連續幾球。黃色圈圈會先告訴你球會到哪裡。';
+    const how = CFG.elder ? ['坐在椅子上面向螢幕', '離鏡頭 1.5–2 公尺，上半身入鏡', '雙手合起來接，往前推就是投回去'] : ['面向螢幕站好', '離鏡頭 2–3 公尺，讓全身入鏡', '雙手合起來接，接到再投回去'];
+    document.querySelectorAll('.how div span').forEach((s, i) => { s.textContent = how[i]; });
+    return;
+  }
   $('mPractice').firstChild.textContent = pit ? '投球練習' : '打擊練習';
   $('mPracticeSub').textContent = pit ? '無限投，看球速、控球、轉速' : '無限球、可指定球種';
   $('mDuelSub').textContent = pit ? 'AI 打者輪番上場，三出局看你失幾分' : '三出局，看你能拿幾分';
@@ -1218,9 +1595,11 @@ function menuSync() {
   document.querySelectorAll('.how div span').forEach((s, i) => { s.textContent = how[i]; });
 }
 seg('segRole', 'role', menuSync);
+chk0('cElder', 'elder', menuSync); chk0('cAuto', 'autoReturn');
 seg('segMode', 'mode', menuSync);
 seg('segDiff', 'diff'); seg('segSide', 'side'); seg('segHand', 'hand'); seg('segType', 'ptype'); seg('segReplay', 'replay');
 menuSync();
+function chk0(id, key, f) { const e = $(id); e.checked = !!CFG[key]; e.onchange = () => { CFG[key] = e.checked; save(); f && f(); }; }
 const chk = (id, key, f) => { const e = $(id); e.checked = !!CFG[key]; e.onchange = () => { CFG[key] = e.checked; save(); f && f(); }; f && f(); };
 chk('onlyZone', 'onlyZone'); chk('cAssist', 'assist'); chk('batSwing', 'batSwing');
 chk('cSound', 'sound', () => { audio.on = CFG.sound; });
@@ -1253,7 +1632,7 @@ $('goCam').onclick = async () => {
 };
 // 滑鼠投球面板
 $('mpTypes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMType(b.dataset.v); });
-$('mpGo').onclick = () => { unlock(); mouseThrow(); };
+$('mpGo').onclick = () => { unlock(); G.role === 'catch' ? rallyMouseThrow() : mouseThrow(); };
 // 點好球帶改目標（投球）
 $('zoneSvg').addEventListener('pointerdown', e => {
   if (G.role !== 'pitch' || !['ready', 'set'].includes(G.state)) return;
@@ -1279,8 +1658,9 @@ if (QS.has('sim')) {
   if (QS.get('role')) CFG.role = QS.get('role');
   if (QS.get('side')) CFG.side = QS.get('side');
   if (QS.get('hand')) CFG.hand = QS.get('hand');
+  if (QS.has('elder')) CFG.elder = true;
   audio.voice = false;
   startGame('sim');
 }
-window.__G = G; window.__D = detector; window.__TH = thrower;
+window.__G = G; window.__D = detector; window.__TH = thrower; window.__cam = camera;
 loop();

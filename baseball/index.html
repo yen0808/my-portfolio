@@ -237,9 +237,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <div class="card">
     <h1>替身<span>打擊場</span></h1>
     <p id="menuLead">對著鏡頭揮棒，替身機器人幫你上場打擊。AI 投手會記住你的弱點來配球。</p>
-    <div class="grp"><label>你要</label><div class="seg" id="segRole"><button data-v="bat" class="on">打擊<small>AI 投、你揮棒</small></button><button data-v="pitch">投球<small>你投、AI 打</small></button></div></div>
-    <div class="grp"><label>模式</label><div class="seg" id="segMode"><button data-v="practice" class="on" id="mPractice">打擊練習<small id="mPracticeSub">無限球、可指定球種</small></button><button data-v="duel">一局對決<small id="mDuelSub">三出局，看你能拿幾分</small></button></div></div>
-    <div class="grp"><label>難度</label><div class="seg" id="segDiff"><button data-v="easy">新手</button><button data-v="normal" class="on">普通</button><button data-v="pro">職業</button></div></div>
+    <div class="grp"><label>你要</label><div class="seg" id="segRole"><button data-v="bat" class="on">打擊<small>AI 投、你揮棒</small></button><button data-v="pitch">投球<small>你投、AI 打</small></button><button data-v="catch">傳接球<small>接住再投回去</small></button></div></div>
+    <div class="grp" id="grpElder"><label class="tg"><input type="checkbox" id="cElder"> 長輩模式（坐著玩、球很慢、只丟到手搆得到的地方）</label><label class="tg"><input type="checkbox" id="cAuto" checked> 長輩模式接到後 5 秒自動傳回</label></div>
+    <div class="grp" id="grpMode"><label>模式</label><div class="seg" id="segMode"><button data-v="practice" class="on" id="mPractice">打擊練習<small id="mPracticeSub">無限球、可指定球種</small></button><button data-v="duel">一局對決<small id="mDuelSub">三出局，看你能拿幾分</small></button></div></div>
+    <div class="grp" id="grpDiff"><label>難度</label><div class="seg" id="segDiff"><button data-v="easy">新手</button><button data-v="normal" class="on">普通</button><button data-v="pro">職業</button></div></div>
     <div class="grp" id="grpHand"><label>投球手</label><div class="seg" id="segHand"><button data-v="R" class="on">右投</button><button data-v="L">左投</button></div></div>
     <div class="grp" id="grpBatSwing"><label class="tg"><input type="checkbox" id="batSwing" checked> AI 打者會揮棒（關掉就只練控球）</label></div>
     <div class="grp" id="grpSide"><label>打擊方向</label><div class="seg" id="segSide"><button data-v="auto" class="on">自動偵測</button><button data-v="R">右打</button><button data-v="L">左打</button></div></div>

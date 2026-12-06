@@ -404,3 +404,27 @@ export function makeBat() {
   const grp = new THREE.Group(); grp.add(m);
   return grp;
 }
+
+// 接球／拿球姿勢：facing 面向；hands = 雙手目標（相對髖部中心，場景座標；null = 手放胸前）；seated = 坐著
+export function catchPose(facing, hands, seated = false, t = 0) {
+  const B = new Frame(V3(), facing);
+  const P = new Array(33).fill(null);
+  const set = (i, a, b, c) => { P[i] = B.p(a, b, c); };
+  const br = Math.sin(t * 1.6) * 0.006;
+  set(23, 0, 0, 0.1); set(24, 0, 0, -0.1);
+  set(11, 0.03, 0.5 + br, 0.19); set(12, 0.03, 0.5 + br, -0.19);
+  set(7, 0.02, 0.69 + br, 0.07); set(8, 0.02, 0.69 + br, -0.07);
+  for (const s of [1, -1]) {
+    const L = LM[s];
+    if (seated) { set(L.kn, 0.42, -0.02, s * 0.13); set(L.an, 0.45, -0.45, s * 0.14); set(L.hl, 0.4, -0.49, s * 0.14); set(L.ft, 0.58, -0.5, s * 0.15); }
+    else { set(L.kn, 0.04, -0.44, s * 0.12); set(L.an, 0, -0.88, s * 0.14); set(L.hl, -0.05, -0.92, s * 0.14); set(L.ft, 0.14, -0.93, s * 0.15); }
+  }
+  if (hands) {
+    // 雙手並攏，左右各偏一點（手套對手套）
+    P[15] = hands.clone().addScaledVector(B.L, 0.07);
+    P[16] = hands.clone().addScaledVector(B.L, -0.07);
+  } else { set(15, 0.28, 0.22, 0.05); set(16, 0.28, 0.22, -0.05); }
+  P[13] = elbow(P[11], P[15], B.L.clone().multiplyScalar(0.5).addScaledVector(UP, -0.3));
+  P[14] = elbow(P[12], P[16], B.L.clone().multiplyScalar(-0.5).addScaledVector(UP, -0.3));
+  return P;
+}
