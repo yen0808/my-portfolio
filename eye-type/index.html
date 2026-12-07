@@ -78,7 +78,8 @@ button{font:inherit;color:inherit}
   padding-left:max(var(--gap),env(safe-area-inset-left));padding-right:max(var(--gap),env(safe-area-inset-right))}
 #topbar{grid-column:1/3;display:grid;gap:var(--gap);grid-template-columns:clamp(140px,15vw,190px) 1fr clamp(130px,14vw,180px) clamp(120px,12vw,160px)}
 #grid{display:grid;gap:var(--gap);min-height:0;min-width:0}
-#side{display:grid;gap:var(--gap);grid-template-rows:repeat(4,1fr);min-height:0}
+#grid{grid-column:1;grid-row:2}
+#side,#sideType{grid-column:2;grid-row:2;display:grid;gap:var(--gap);grid-template-rows:repeat(4,1fr);min-height:0}
 .gk{position:relative;overflow:hidden;border-radius:18px;background:var(--key);border:3px solid var(--key-b);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;
   font-size:clamp(22px,3vw,40px);font-weight:700;line-height:1.25;padding:8px;cursor:pointer;
@@ -89,6 +90,15 @@ button{font:inherit;color:inherit}
 .gk .ic{font-size:1.15em;line-height:1}
 .gk .sub{font-size:.42em;font-weight:500;color:var(--muted)}
 .gk.long{font-size:clamp(19px,2.4vw,32px)}
+.gk.zy{font-size:clamp(22px,2.8vw,40px);letter-spacing:0;font-weight:800;white-space:nowrap}
+.gk.big{font-size:clamp(44px,6.5vw,84px)}
+.gk.cand{font-size:clamp(42px,6vw,78px);border-color:color-mix(in srgb,var(--accent) 55%,var(--key-b));background:color-mix(in srgb,var(--accent) 10%,var(--key))}
+.gk.punct{font-size:clamp(44px,6vw,78px)}
+.cand-ph{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:18px;border-radius:18px;border:2px dashed var(--key-b)}
+.out-text .pend{color:var(--accent);margin-left:6px}
+.out-text .caret{color:var(--accent);font-weight:400;animation:blinkc 1s step-end infinite}
+.out-text .ph{color:var(--muted);font-weight:600;font-size:.6em}
+@keyframes blinkc{50%{opacity:0}}
 .gk.hover{border-color:var(--accent);transform:scale(1.025)}
 .gk.fire{animation:fire .35s}
 @keyframes fire{0%{background:var(--accent)}100%{background:var(--key)}}
@@ -239,6 +249,12 @@ button{font:inherit;color:inherit}
       <div class="gk yes" data-act="say" data-say="是">是</div>
       <div class="gk no" data-act="say" data-say="不是">不是</div>
       <div class="gk" data-act="say" data-say="等一下">等一下</div>
+      <div class="gk" data-act="pause" data-dwell="2"><div class="ic">⏸</div><div>暫停</div><div class="sub">注視 2 秒</div></div>
+    </div>
+    <div id="sideType" style="display:none">
+      <div class="gk" data-act="tyBack" data-repeat="1" id="k-tyback"><div class="ic">⌫</div><div class="lb">刪字</div></div>
+      <div class="gk" data-act="tyPunct"><div class="ic">，。</div><div>標點</div></div>
+      <div class="gk back" data-act="tyExit"><div class="ic">↩</div><div>離開打字</div></div>
       <div class="gk" data-act="pause" data-dwell="2"><div class="ic">⏸</div><div>暫停</div><div class="sub">注視 2 秒</div></div>
     </div>
   </div>
@@ -596,7 +612,7 @@ function gazeStep(x, y, now, dt){
     const delay = !el ? 350 : (G.hover ? 150 : 60);
     if (now - G.candT >= delay || (G.hover && G.prog <= 0 && el)){
       // 只鎖「畫面切換當下視線正停著的那一鍵」；視線已移到別鍵就不鎖
-      G.mustLeave = (el && G.renderPt && pickTarget(G.renderPt[0], G.renderPt[1]) === el) ? el : null;
+      G.mustLeave = (el && !el.dataset.repeat && G.renderPt && pickTarget(G.renderPt[0], G.renderPt[1]) === el) ? el : null;
       if (el) G.renderPt = null;
       setHover(el);
     }
@@ -607,7 +623,7 @@ function gazeStep(x, y, now, dt){
   if (G.hover){
     G.prog = Math.max(0, G.prog);
     G.hover.style.setProperty('--p', Math.min(1, G.prog));
-    if (G.prog >= 1){ const e = G.hover; G.prog = 0; e.style.setProperty('--p', 0); G.lastSel = now; G.mustLeave = e; select(e, 'gaze'); }
+    if (G.prog >= 1){ const e = G.hover; G.prog = 0; e.style.setProperty('--p', 0); G.lastSel = now; G.mustLeave = e.dataset.repeat ? null : e; select(e, 'gaze'); }
   }
 }
 function layerEls(){
@@ -661,7 +677,12 @@ function phrasesOf(catId){
   return list;
 }
 function itemsFor(p){
-  if (p.type === 'home') return [{label:'常用', icon:'⭐', act:'freq'}].concat(CATS.map(c => ({label:c.name, icon:c.icon, act:'cat', id:c.id, red:c.red})));
+  if (p.type === 'home'){
+    // 3×3 時「打字」佔原本「常用」的位置（常用句可從打字頁進入）；4×3 時兩個都放
+    const [c, r] = gridDims(), head = [{label:'打字', icon:'⌨️', act:'type'}];
+    if (c*r >= 11) head.push({label:'常用', icon:'⭐', act:'freq'});
+    return head.concat(CATS.map(c => ({label:c.name, icon:c.icon, act:'cat', id:c.id, red:c.red})));
+  }
   if (p.type === 'cat') return phrasesOf(p.id).map(i => ({label:i.t, act:'phrase', text:i.t, red:i.red, go:i.go}));
   if (p.type === 'pain') return PARTS.map(x => ({label:x, act:'phrase', text:`我的${x}很痛`}));
   if (p.type === 'freq'){
@@ -674,23 +695,27 @@ function itemsFor(p){
 }
 function pageTitle(p){
   if (p.type === 'home') return '首頁';
-  if (p.type === 'freq') return '常用';
+  if (p.type === 'freq') return p.from === 'type' ? '常用句（從打字進入）' : '常用';
   if (p.type === 'pain') return '哪裡痛？';
   const c = CATS.find(x => x.id === p.id); return c ? c.name : '';
 }
 function keyEl(it){
   const k = document.createElement('div');
-  k.className = 'gk' + (it.red ? ' red' : '') + (it.cls ? ' '+it.cls : '') + ((it.label||'').length > 6 ? ' long' : '');
+  k.className = 'gk' + (it.red ? ' red' : '') + (it.cls ? ' '+it.cls : '') + ((it.label||'').length > 6 && !it.cls ? ' long' : '');
   k.dataset.act = it.act;
   if (it.id) k.dataset.id = it.id;
   if (it.text) k.dataset.text = it.text;
   if (it.red) k.dataset.red = '1';
   if (it.go) k.dataset.go = it.go;
-  k.innerHTML = (it.icon ? `<div class="ic">${it.icon}</div>` : '') + `<div>${esc(it.label)}</div>`;
+  k.innerHTML = (it.icon ? `<div class="ic">${it.icon}</div>` : '') + `<div>${esc(it.label)}</div>` + (it.sub ? `<div class="sub">${esc(it.sub)}</div>` : '');
   bindKey(k);
   return k;
 }
 function renderGrid(){
+  const typing = page.type === 'type';
+  $('side').style.display = typing ? 'none' : '';
+  $('sideType').style.display = typing ? '' : 'none';
+  if (typing) return renderTyping();
   const [c, r] = gridDims(), grid = $('grid');
   grid.style.gridTemplateColumns = `repeat(${c},1fr)`;
   grid.style.gridTemplateRows = `repeat(${r},1fr)`;
@@ -710,6 +735,167 @@ function renderGrid(){
   requestAnimationFrame(refreshTargets);
 }
 function goPage(p){ page = p; pageEnterT = performance.now(); renderGrid(); }
+
+/* ---------- 自由打字：注音兩段式＋本地詞庫 ----------
+   流程：聲母組 → 聲母 →（韻母組）→ 韻母 → 選字；免選聲調。
+   第一列 4 格是候選字：選了聲母就先猜字，打完一字就預測下一字。
+   字典由 McBopomofo 資料（MIT）產生，見 zhuyin.json／THIRD_PARTY_NOTICES.md。 */
+const INITIALS = 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ';
+const INI_GROUPS = [['ㄅ','ㄆ','ㄇ','ㄈ'],['ㄉ','ㄊ','ㄋ','ㄌ'],['ㄍ','ㄎ','ㄏ'],['ㄐ','ㄑ','ㄒ'],['ㄓ','ㄔ','ㄕ','ㄖ'],['ㄗ','ㄘ','ㄙ']];
+const FIN_ORDER = ['','ㄚ','ㄛ','ㄜ','ㄝ','ㄞ','ㄟ','ㄠ','ㄡ','ㄢ','ㄣ','ㄤ','ㄥ','ㄦ','ㄧ','ㄧㄚ','ㄧㄛ','ㄧㄝ','ㄧㄞ','ㄧㄠ','ㄧㄡ','ㄧㄢ','ㄧㄣ','ㄧㄤ','ㄧㄥ',
+  'ㄨ','ㄨㄚ','ㄨㄛ','ㄨㄞ','ㄨㄟ','ㄨㄢ','ㄨㄣ','ㄨㄤ','ㄨㄥ','ㄩ','ㄩㄝ','ㄩㄢ','ㄩㄣ','ㄩㄥ'];
+const FIN_GROUPS = [
+  {label:'ㄚ ㄛ ㄜ ㄝ', has:f => /^[ㄚㄛㄜㄝ]$/.test(f)},
+  {label:'ㄞ ㄟ ㄠ ㄡ', has:f => /^[ㄞㄟㄠㄡ]$/.test(f)},
+  {label:'ㄢ ㄣ ㄤ ㄥ ㄦ', has:f => /^[ㄢㄣㄤㄥㄦ]$/.test(f)},
+  {label:'ㄧ…', has:f => f[0] === 'ㄧ'},
+  {label:'ㄨ…', has:f => f[0] === 'ㄨ'},
+  {label:'ㄩ…', has:f => f[0] === 'ㄩ'},
+  {label:'單獨聲母', has:f => f === ''}
+];
+const PUNCT = [['，','逗號'],['。','句號'],['？','問號'],['！','驚嘆號'],['、','頓號'],['　','空格']];
+const TY = { text:'', ini:null, fin:null, stage:'A', grp:null, fgrp:null, pi:0, stack:[] };
+let ZD = null, ZDload = null, RANK = null, FINS = null;
+function loadDict(){
+  if (ZD) return Promise.resolve(ZD);
+  if (!ZDload) ZDload = fetch('zhuyin.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => {
+    RANK = new Map([...j.rank].map((c, i) => [c, i])); FINS = {};
+    for (const k of Object.keys(j.syl)){
+      const ini = INITIALS.includes(k[0]) ? k[0] : '', fin = ini ? k.slice(1) : k;
+      (FINS[ini] = FINS[ini] || new Set()).add(fin);
+    }
+    ZD = j; return j;
+  }).catch(e => { ZDload = null; throw e; });
+  return ZDload;
+}
+let CARE_BI = null;   // 句卡裡的照護用語（例如「口渴」「抽痰」），新聞語料裡少見，另外加分
+function careBi(){
+  if (CARE_BI) return CARE_BI;
+  CARE_BI = new Set();
+  const texts = CATS.flatMap(c => c.items.map(i => i.t)).concat(PARTS.map(x => `我的${x}很痛`), S().custom.map(x => x.t));
+  for (const t of texts){ const a = [...t]; for (let i=0; i<a.length-1; i++) CARE_BI.add(a[i] + a[i+1]); }
+  return CARE_BI;
+}
+function tyP(){ db.usage.ty = db.usage.ty || {uni:{}, bi:{}}; return db.usage.ty; }
+function lastHan(){ const a = [...TY.text]; const c = a[a.length-1] || ''; return /\p{Script=Han}/u.test(c) ? c : ''; }
+function tyScore(ch, prev){
+  let s = -Math.log((RANK.has(ch) ? RANK.get(ch) : 9000) + 10);
+  const P = tyP();
+  if (prev){
+    const b = ZD.bi[prev]; if (b){ const j = b.indexOf(ch); if (j >= 0) s += 3 - j*0.12; }
+    const pb = P.bi[prev+ch]; if (pb) s += 3 + Math.log(1 + pb);
+    if (careBi().has(prev+ch)) s += 3.5;
+  }
+  const pu = P.uni[ch]; if (pu) s += 0.6*Math.log(1 + pu);
+  return s;
+}
+function rankChars(list, prev){ return [...new Set(list)].map(c => [tyScore(c, prev), c]).sort((a,b) => b[0]-a[0]).map(x => x[1]); }
+function finalsFor(ini){ if (!FINS) return []; const set = FINS[ini] || new Set(); return FIN_ORDER.filter(f => set.has(f)); }
+function tyCands(){
+  if (!ZD) return [];
+  const prev = lastHan();
+  if (TY.stage === 'P') return [];
+  if (TY.ini !== null && TY.fin !== null) return rankChars([...(ZD.syl[TY.ini+TY.fin] || '')], prev).slice(0, 4);
+  if (TY.ini !== null){
+    const pool = []; for (const f of finalsFor(TY.ini)) pool.push(...[...(ZD.syl[TY.ini+f] || '')].slice(0, 12));
+    return rankChars(pool, prev).slice(0, 4);
+  }
+  const P = tyP(); let pool = [];
+  if (prev){
+    pool = Object.keys(P.bi).filter(k => k[0] === prev).map(k => [...k][1]);
+    for (const k of careBi()) if (k[0] === prev) pool.push([...k][1]);
+    pool.push(...(ZD.bi[prev] || ''));
+  }
+  else { pool = Object.keys(P.uni).sort((a,b) => P.uni[b]-P.uni[a]).slice(0, 8); pool.push(...'我你請幫要想不'); }
+  return rankChars(pool, prev).slice(0, 4);
+}
+function tyStageItems(){
+  const it = [];
+  if (TY.stage === 'A'){
+    INI_GROUPS.forEach((g, i) => it.push({label:g.join(' '), act:'tyGrp', id:String(i), cls:'zy'}));
+    it.push({label:'無聲母', sub:'ㄚ ㄛ ㄜ ㄧ ㄨ ㄩ…', act:'tyIni', text:'', cls:'zy'});
+    it.push({label:'常用句', icon:'⭐', act:'tyFreq'});
+  } else if (TY.stage === 'B'){
+    INI_GROUPS[TY.grp].forEach(c => it.push({label:c, act:'tyIni', text:c, cls:'zy big'}));
+  } else if (TY.stage === 'C'){
+    const fins = finalsFor(TY.ini);
+    FIN_GROUPS.forEach((g, i) => { if (fins.some(g.has)) it.push({label: i === 6 ? `只有 ${TY.ini}` : g.label, act:'tyFgrp', id:String(i), cls:'zy'}); });
+  } else if (TY.stage === 'D'){
+    let fins = finalsFor(TY.ini);
+    if (TY.fgrp !== null) fins = fins.filter(FIN_GROUPS[TY.fgrp].has);
+    fins.forEach(f => it.push({label: f === '' ? `${TY.ini}（單獨）` : (TY.ini + f), act:'tyFin', text:f, cls:'zy'}));
+  } else if (TY.stage === 'E'){
+    const top = new Set(tyCands());   // 第一列已經有的字不重複
+    rankChars([...(ZD.syl[TY.ini+TY.fin] || '')], lastHan()).filter(c => !top.has(c)).forEach(c => it.push({label:c, act:'tyChar', text:c, cls:'zy big'}));
+  } else if (TY.stage === 'P'){
+    PUNCT.forEach(([p, n]) => it.push({label: p === '　' ? '空格' : p, sub:n, act:'tyP', text:p, cls: p === '　' ? 'zy' : 'punct'}));
+  }
+  return it;
+}
+function tyPickIni(ini){
+  if (!ZD){ TY.stack.pop(); toast('字典還在載入，請稍等'); return; }
+  TY.ini = ini; TY.fin = null; TY.fgrp = null; TY.pi = 0;
+  const fins = finalsFor(ini);
+  TY.stage = fins.length <= 8 ? 'D' : 'C';
+  renderTyping();
+}
+function tyPickFgrp(i){
+  TY.fgrp = i; TY.pi = 0;
+  const fins = finalsFor(TY.ini).filter(FIN_GROUPS[i].has);
+  if (fins.length === 1){ TY.fin = fins[0]; TY.stage = 'E'; } else TY.stage = 'D';
+  renderTyping();
+}
+function tyPush(){ TY.stack.push({ini:TY.ini, fin:TY.fin, stage:TY.stage, grp:TY.grp, fgrp:TY.fgrp, pi:TY.pi}); }
+function tyReset(){ Object.assign(TY, {ini:null, fin:null, stage:'A', grp:null, fgrp:null, pi:0, stack:[]}); }
+function tyBackStep(){
+  if (TY.stack.length){ Object.assign(TY, TY.stack.pop()); }
+  else { const a = [...TY.text]; a.pop(); TY.text = a.join(''); }
+  renderTyping();
+}
+function tyCommit(ch){
+  if (!ch) return;
+  const prev = lastHan(), P = tyP();
+  TY.text += ch;
+  P.uni[ch] = (P.uni[ch] || 0) + 1;
+  if (prev) P.bi[prev+ch] = (P.bi[prev+ch] || 0) + 1;
+  const keys = Object.keys(P.bi);
+  if (keys.length > 4000) keys.sort((a,b) => P.bi[a]-P.bi[b]).slice(0, 1000).forEach(k => delete P.bi[k]);
+  save(); tyReset(); renderTyping();
+}
+function tyShowOut(){
+  const pend = (TY.ini || '') + (TY.fin || '');
+  const a = [...TY.text], shown = a.length > 26 ? '…' + a.slice(-26).join('') : TY.text;
+  $('outText').classList.remove('acked'); $('ackBtn').style.display = 'none';
+  $('outText').innerHTML = (TY.text || pend ? esc(shown) : '<span class="ph">用眼睛選注音，打出想說的話</span>') +
+    (pend ? `<span class="pend">${esc(pend)}</span>` : '') + '<span class="caret">▏</span>';
+}
+function tyStageTitle(){
+  return {A:'選聲母', B:'選聲母', C:'選韻母', D:'選韻母', E:'選字', P:'標點'}[TY.stage] || '';
+}
+function renderTyping(){
+  const grid = $('grid');
+  grid.style.gridTemplateColumns = 'repeat(4,1fr)';
+  grid.style.gridTemplateRows = '0.85fr 1fr 1fr';
+  grid.innerHTML = '';
+  const ph = t => { const d = document.createElement('div'); d.className = 'cand-ph'; d.textContent = t; return d; };
+  if (!ZD){
+    for (let i=0; i<4; i++) grid.appendChild(ph(i ? '' : '載入字典中…'));
+  } else {
+    const cands = tyCands();
+    for (let i=0; i<4; i++) grid.appendChild(cands[i] ? keyEl({label:cands[i], act:'tyChar', text:cands[i], cls:'cand'}) : ph(i === 0 && !cands.length ? '候選字' : ''));
+  }
+  const items = ZD || TY.stage === 'A' || TY.stage === 'B' || TY.stage === 'P' ? tyStageItems() : [];
+  let per = 8, pages = 1;
+  if (items.length > 8){ per = 7; pages = Math.ceil(items.length / 7); }
+  const pi = TY.pi % pages, shown = items.slice(pi*per, pi*per + per);
+  shown.forEach(it => grid.appendChild(keyEl(it)));
+  for (let i=shown.length; i<per; i++){ const b = document.createElement('div'); b.className = 'blank'; grid.appendChild(b); }
+  if (pages > 1) grid.appendChild(keyEl({label:`下一頁 ${pi+1}/${pages}`, act:'tyNext', icon:'➡', cls:'back'}));
+  $('crumb').textContent = '打字｜' + tyStageTitle();
+  $('k-tyback').querySelector('.lb').textContent = TY.stack.length ? '退一步' : '刪字';
+  tyShowOut();
+  resetGaze(); requestAnimationFrame(refreshTargets);
+}
 function setOutput(t){ $('outText').textContent = t; $('outText').classList.remove('acked'); $('ackBtn').style.display = t ? 'block' : 'none'; }
 function say(t, {red=false, record=true, force=false}={}){
   lastSaid = t; setOutput(t);
@@ -735,6 +921,18 @@ function activate(el){
   switch (a){
     case 'cat': goPage({type:'cat', id:el.dataset.id}); break;
     case 'freq': goPage({type:'freq'}); break;
+    case 'type': goPage({type:'type'}); if (!ZD) loadDict().then(() => { if (page.type === 'type') renderTyping(); }).catch(() => toast('字典載入失敗，請確認網路後再試')); break;
+    case 'tyFreq': goPage({type:'freq', from:'type'}); break;
+    case 'tyGrp': tyPush(); TY.grp = +el.dataset.id; TY.stage = 'B'; TY.pi = 0; renderTyping(); break;
+    case 'tyIni': tyPush(); tyPickIni(el.dataset.text || ''); break;
+    case 'tyFgrp': tyPush(); tyPickFgrp(+el.dataset.id); break;
+    case 'tyFin': tyPush(); TY.fin = el.dataset.text || ''; TY.stage = 'E'; TY.pi = 0; renderTyping(); break;
+    case 'tyChar': tyCommit(el.dataset.text); break;
+    case 'tyNext': TY.pi++; renderTyping(); break;
+    case 'tyPunct': tyPush(); TY.stage = 'P'; TY.pi = 0; renderTyping(); break;
+    case 'tyP': TY.text += el.dataset.text; tyReset(); renderTyping(); break;
+    case 'tyBack': tyBackStep(); break;
+    case 'tyExit': goPage({type:'home'}); break;
     case 'phrase': {
       say(el.dataset.text, {red: el.dataset.red === '1'});
       if (el.dataset.go === 'pain') goPage({type:'pain'});
@@ -742,15 +940,21 @@ function activate(el){
     }
     case 'back':
       if (performance.now() - pageEnterT < 3000) noteError();
-      goPage(page.type === 'pain' ? {type:'cat', id:'uncomf'} : {type:'home'}); break;
+      goPage(page.type === 'pain' ? {type:'cat', id:'uncomf'} : page.from === 'type' ? {type:'type'} : {type:'home'}); break;
     case 'next': page.pi = (page.pi || 0) + 1; renderGrid(); break;
     case 'say': say(el.dataset.say, {record:false, force:true}); break;
     case 'pause': setPaused(true); break;
     case 'resume': setPaused(false); break;
-    case 'speak': speak($('outText').textContent || lastSaid); break;
+    case 'speak': {
+      if (page.type === 'type'){
+        const t = TY.text.trim();
+        if (t){ say(t, {force:true}); tyShowOut(); } else speak(lastSaid);
+      } else speak($('outText').textContent || lastSaid);
+      break;
+    }
     case 'clear': {
       const lb = el.querySelector('.lb');
-      if (performance.now() - clearArmed < 3500){ clearArmed = 0; setOutput(''); lb.textContent = '清除'; }
+      if (performance.now() - clearArmed < 3500){ clearArmed = 0; lb.textContent = '清除'; if (page.type === 'type'){ TY.text = ''; tyReset(); renderTyping(); } else setOutput(''); }
       else { clearArmed = performance.now(); lb.textContent = '確定清除？'; setTimeout(() => { if (performance.now() - clearArmed >= 3400) lb.textContent = '清除'; }, 3500); }
       break;
     }
