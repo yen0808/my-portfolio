@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>雙鏡動作分析</title>
+<meta name="description" content="兩支手機同時拍正面與側面，即時看角度、錄完自動分析坐站與深蹲，產生可列印的報告。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='7' r='3' fill='%23fff'/%3E%3Cpath d='M16 11v8l-5 7M16 19l6 2 0 6' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="label">MOTION LAB · DUAL CAMERA</div>
+    <h1>雙鏡動作分析</h1>
+  </div>
+  <div class="top-actions">
+    <button class="btn sm" id="historyBtn" type="button">歷史紀錄</button>
+  </div>
+</header>
+
+<!-- ① 設定 -->
+<main id="setup" class="page">
+  <p class="lead">正面一支手機（就是這台）、側面一支手機，一起拍全身。錄的時候即時看角度，錄完自動對齊兩台的時間、精算角度，產生報告。</p>
+
+  <section class="block">
+    <div class="label">測驗項目</div>
+    <div class="seg three" role="group" aria-label="測驗項目" id="testSeg">
+      <button class="btn" type="button" data-test="sts">坐站轉位</button>
+      <button class="btn on" type="button" data-test="sts5">五次坐站</button>
+      <button class="btn" type="button" data-test="squat">深蹲</button>
+    </div>
+    <ul class="tips" id="testTips"></ul>
+  </section>
+
+  <section class="block">
+    <div class="label">擺位</div>
+    <div class="layout">
+      <svg viewBox="0 0 260 130" aria-label="俯視擺位示意：正面手機在受測者前方，側拍手機在受測者正側面" role="img">
+        <rect x="0.5" y="0.5" width="259" height="129" rx="8" fill="#fff" stroke="#e4e4e7"/>
+        <text x="12" y="20" font-size="10" fill="#a1a1aa">俯視圖</text>
+        <rect x="70" y="72" width="44" height="34" rx="4" fill="#f4f4f5" stroke="#d4d4d8"/>
+        <text x="92" y="120" text-anchor="middle" font-size="10" fill="#71717a">椅子</text>
+        <circle cx="92" cy="78" r="9" fill="#18181b"/>
+        <path d="M85 70 L99 70" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
+        <path d="M92 62 L92 36" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <rect x="76" y="14" width="32" height="20" rx="3" fill="#18181b"/>
+        <text x="92" y="28" text-anchor="middle" font-size="10" fill="#fff">正面</text>
+        <text x="116" y="50" font-size="10" fill="#71717a">2.5–3 m</text>
+        <path d="M108 80 L192 80" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <rect x="194" y="70" width="32" height="20" rx="3" fill="#2563eb"/>
+        <text x="210" y="84" text-anchor="middle" font-size="10" fill="#fff">側拍</text>
+        <text x="150" y="98" text-anchor="middle" font-size="10" fill="#71717a">正側面 2.5–3 m</text>
+      </svg>
+      <p class="cap-line">兩台都要拍到頭頂到腳跟、鏡頭約在髖部高度、保持水平；兩台大約成直角。</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="label">個案代號（選填，只存在這台裝置）</div>
+    <input id="labelInput" class="text" maxlength="24" placeholder="例如：A-012">
+  </section>
+
+  <section class="block">
+    <div class="label">這台用哪個鏡頭</div>
+    <div class="seg" role="group" aria-label="鏡頭">
+      <button class="btn on" type="button" data-cam="environment">後鏡頭（較清楚）</button>
+      <button class="btn" type="button" data-cam="user">前鏡頭</button>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="label">側拍手機（建議）</div>
+    <div class="pair-row">
+      <button class="btn" id="pairBtn" type="button">加一台側拍手機</button>
+      <span class="pair-state" id="pairState">沒有側拍時只用正面，前後方向的項目會標成「無法判斷」</span>
+    </div>
+  </section>
+
+  <button class="btn primary big" id="camBtn" type="button">開啟鏡頭</button>
+  <button class="btn ghost" id="demoBtn" type="button">沒有兩支手機？先看示範報告</button>
+  <p class="note">影像與關節點都只在你的裝置上處理與保存，兩台手機之間點對點直接傳，不經過任何伺服器（連線時 PeerJS 公用伺服器只負責牽線）。分析結果是「提示該看哪裡」的參考，不是診斷。</p>
+</main>
+
+<!-- ② 即時畫面 -->
+<main id="live" class="page" hidden>
+  <div class="stage" id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="side-pip" id="sidePip" hidden>
+      <video id="sideVideo" playsinline muted autoplay></video>
+      <canvas id="sideCanvas"></canvas>
+      <div class="cap" id="sideCap">側拍</div>
+    </div>
+    <div class="badge" id="badge"></div>
+    <div class="rec-dot" id="recDot" hidden>● REC <span id="recTime">0.0</span></div>
+    <div class="countdown" id="countdown" hidden></div>
+    <div class="loading" id="loading">載入中…</div>
+  </div>
+
+  <div class="hud">
+    <div class="hud-cell"><span class="k">次數</span><b id="hCount">0</b></div>
+    <div class="hud-cell"><span class="k">膝角</span><b id="hKnee">—</b></div>
+    <div class="hud-cell"><span class="k">髖角</span><b id="hHip">—</b></div>
+    <div class="hud-cell"><span class="k">軀幹前傾</span><b id="hTrunk">—</b></div>
+  </div>
+  <p class="hud-src" id="hSrc">角度來源：—</p>
+
+  <div class="controls">
+    <button class="btn rec" id="recBtn" type="button" disabled>開始錄製</button>
+    <button class="btn" id="pairBtn2" type="button">側拍</button>
+    <button class="btn" id="backBtn" type="button">結束</button>
+  </div>
+  <label class="check"><input type="checkbox" id="autoStop" checked> 五次坐站：第 5 次站直後自動停止</label>
+  <p class="note" id="liveTip">按「開始錄製」後會倒數 3 秒，聽到長嗶聲才開始動作。即時數字是給你現場看的，正式數值以錄完後的報告為準。</p>
+</main>
+
+<!-- ③ 分析中 -->
+<main id="busy" class="page" hidden>
+  <div class="busy"><div class="spin"></div><b id="busyText">分析中…</b><span>對齊兩台時間、濾波、找出每一下</span></div>
+</main>
+
+<!-- ④ 報告 -->
+<main id="report" class="page report" hidden></main>
+
+<!-- 連線視窗 -->
+<dialog id="pairDialog" class="dlg">
+  <h2>加一台側拍手機</h2>
+  <p class="sub">用另一支手機掃描，或在瀏覽器打開下面的網址</p>
+  <div class="qr" id="qr"></div>
+  <div class="code-line">代碼 <b id="pairCode">——</b></div>
+  <a class="link" id="pairLink" target="_blank" rel="noopener"></a>
+  <p class="state" id="pairDlgState">準備連線…</p>
+  <ul class="tips">
+    <li><b>兩支手機最好連同一個 Wi-Fi</b><span>行動網路有時候連不上</span></li>
+    <li><b>側拍放在受測者正側面</b><span>和正面這台大約成直角，全身入鏡</span></li>
+  </ul>
+  <div class="dlg-actions">
+    <button class="btn" id="pairDrop" type="button">中斷側拍</button>
+    <button class="btn primary" id="pairClose" type="button">好</button>
+  </div>
+</dialog>
+
+<!-- 歷史紀錄 -->
+<dialog id="historyDialog" class="dlg">
+  <h2>歷史紀錄</h2>
+  <p class="sub">只存在這台裝置的瀏覽器裡，最多保留 12 筆</p>
+  <ul class="hist" id="histList"></ul>
+  <div class="dlg-actions"><button class="btn primary" id="histClose" type="button">關閉</button></div>
+</dialog>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
