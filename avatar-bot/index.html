@@ -545,6 +545,7 @@ new GLTFLoader().load('avatar_robot.glb', g => {
   robotMeshes.forEach(m => { m.visible = false; });
 }, undefined, e => console.warn('robot model failed to load, keeping the placeholder robot', e));
 
+if (new URLSearchParams(location.search).has('debug')) window.__bot = { B, root, THREE };   // tests read the rig
 const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hd = V3(), _hW = new Map();
 function syncAvatar(dt) {
   if (!avatar.ready || !avatar.on) return;
@@ -685,17 +686,41 @@ const SPINE_W = [{ x: 0.45, y: 0.15, z: 0.35 }, { x: 0.3, y: 0.4, z: 0.35 }, { x
 const PELVIS_SHARE = 0.4; // part of the trunk lean taken by the pelvis (hip flexion); the rest bends the spine
 const spineWorld = Wh => B.spine.reduce((q, n) => q.multiply(n.quaternion), Wh.clone());
 const headBank = makeBank(3, 1.2, 0.8);
-const headCal = { sum: 0, n: 0, p0: 0 };
-const resetHeadCal = () => Object.assign(headCal, { sum: 0, n: 0, p0: 0 });
+const headCal = { sum: 0, n: 0, p0: 0, edSum: 0, ed: 1 };
+const resetHeadCal = () => Object.assign(headCal, { sum: 0, n: 0, p0: 0, edSum: 0, ed: 1 });
+let trackSince = 0;
 let lastSeen = -1e9, legsOn = false, handsOn = { 1: false, [-1]: false };
 const status = { body: 'none', hands: 0 };
+
+// A camera in front sees depth poorly: in a squat the thighs point toward the lens and MediaPipe's 3D points often
+// keep them far too upright, so the robot barely bends. The picture still shows it — the thigh looks shorter — so the
+// missing forward/back part is put back from that foreshortening (only when it says "more bent" than the 3D points).
+const legLen = { 1: { th: 0, sh: 0 }, [-1]: { th: 0, sh: 0 } };
+const legHold = { 1: false, [-1]: false };
+function legDepthFix(P, N, a, b, s, key, fwd, dt, scale) {
+  const v = P[b].clone().sub(P[a]);
+  if (!scale) return v;
+  const Lw = v.length();
+  const li = Math.hypot((N[b].x - N[a].x) * pipAspect, N[b].y - N[a].y) / scale;   // length seen on the picture (m)
+  const st = legLen[s];
+  st[key] = Math.max(st[key] - 0.006 * dt, Lw, Math.min(li, Lw * 1.25));             // slowly forgetting max = straight length
+  const L = st[key];
+  if (L < 0.2) return v;
+  const aImg = Math.acos(clamp(li / L, 0, 1));
+  const aEff = aImg * smooth((aImg - 0.3) / 0.35);                                    // ignore small noise near straight
+  const xy = Math.hypot(v.x, v.y), aW = Math.atan2(Math.abs(v.z), xy);
+  if (aEff <= aW || xy < 1e-4) return v;
+  const sign = Math.abs(v.z) > 0.04 ? Math.sign(v.z) : fwd;
+  const f = (L * Math.cos(aEff)) / xy;
+  return V3(v.x * f, v.y * f, sign * L * Math.sin(aEff));
+}
 
 function solve(frame, dt, now) {
   const k = 1 - Math.pow(0.0004, dt); // frame-rate independent smoothing (~0.12 s)
   const kIdle = 1 - Math.pow(0.05, dt);
   const P = frame && frame.pose ? toThree(frame.pose.world, poseBank, dt) : null;
   const lm = frame && frame.pose ? frame.pose.world : null;
-  if (P && now - lastSeen > 2) resetHeadCal(); // person (re)entered: relearn neutral head position
+  if (P && now - lastSeen > 2) { resetHeadCal(); trackSince = now; } // person (re)entered: relearn neutral head position
   if (P) lastSeen = now;
   const tracking = !!P;
   // the coach robot copies exact demo angles, so no amplification there
@@ -718,6 +743,7 @@ function solve(frame, dt, now) {
       if (hipVis > 0.5) upPel.applyAxisAngle(leanAx, la * (exact ? 0.35 : PELVIS_SHARE));
     }
     const chestQ = basisQ(P[12].clone().sub(P[11]), upAmp);
+    const chestTrueQ = basisQ(P[12].clone().sub(P[11]), upRaw);   // your real (unamplified) chest, for the head
     const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), upPel)
       : basisQ(V3(P[12].x - P[11].x, 0, P[12].z - P[11].z), Y); // seated: pelvis upright, follows shoulder yaw
     B.hips.quaternion.slerp(hipsQ, k);
@@ -730,7 +756,8 @@ function solve(frame, dt, now) {
       n.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(e.x * w.x, e.y * w.y, e.z * w.z, 'YXZ')), k);
     });
     // head: angles read from the camera image (nose vs. ears), which reacts far more than the 3D ear points,
-    // then made relative to the chest and amplified
+    // then made relative to your real chest, amplified, and put on the robot's chest. (Measuring against the robot's
+    // amplified chest made the head tip up whenever you leaned forward, e.g. in a squat.)
     const N = frame.pose.norm;
     if ((N[0].visibility ?? 1) > 0.4 && Math.max(N[7].visibility ?? 1, N[8].visibility ?? 1) > 0.2) {
       const [nose, eL, eR] = [0, 7, 8].map((i, j) => ({ x: headBank[j * 3].f(N[i].x * pipAspect, dt), y: headBank[j * 3 + 1].f(N[i].y, dt) }));
@@ -742,11 +769,19 @@ function solve(frame, dt, now) {
       const yaw = Math.atan(1.5 * along / ed);
       const face = ed / Math.max(Math.cos(yaw), 0.35);                    // ear distance as if facing the camera
       let pitch = Math.asin(clamp(down / face / 0.674, -1, 1)) - 0.149;
-      if (headCal.n < 36) { headCal.sum += pitch; headCal.n++; headCal.p0 = headCal.sum / headCal.n; } // learn your neutral nod
+      // camera below (or above) your face sees it tilted up (or down): undo that from where the face sits in the picture
+      if (!demo) pitch += (0.5 - my) * (MOBILE ? 1.0 : 0.72);
+      // learn your neutral nod — only once you've been in view a moment and face the camera; relearn after moving
+      // much closer / farther (ear spacing changes), e.g. stepping back from the keyboard
+      if (headCal.n >= 36 && Math.abs(Math.log(ed / headCal.ed)) > 0.4) resetHeadCal();
+      if (headCal.n < 36 && now - trackSince > 0.8 && Math.abs(yaw) < 0.35) {
+        headCal.sum += pitch; headCal.edSum += ed; headCal.n++;
+        headCal.p0 = headCal.sum / headCal.n; headCal.ed = headCal.edSum / headCal.n;
+      }
       pitch -= headCal.p0;
       const roll = Math.atan2(-uy, -ux);
       const headQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-      const he = new THREE.Euler().setFromQuaternion(spineWorld(Wh).invert().multiply(headQ), 'YXZ');
+      const he = new THREE.Euler().setFromQuaternion(chestTrueQ.clone().invert().multiply(headQ), 'YXZ');
       he.set(clamp(he.x * gH, -1.0, 1.0), clamp(he.y * gH, -1.5, 1.5), clamp(he.z * gH, -0.8, 0.8), 'YXZ');
       const hf = new THREE.Quaternion().setFromEuler(he);
       B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
@@ -765,6 +800,12 @@ function solve(frame, dt, now) {
 
   // ---- arms + hands ----
   let legCount = 0, handCount = 0;
+  let imgScale = 0;
+  if (P && !exact && frame.pose.norm) {
+    const N = frame.pose.norm, wx = P[12].x - P[11].x, wy = P[12].y - P[11].y;
+    const wXY = Math.hypot(wx, wy);
+    if (wXY > 0.2) imgScale = Math.hypot((N[12].x - N[11].x) * pipAspect, N[12].y - N[11].y) / wXY;  // skip when turned sideways
+  }
   for (const s of SIDES) {
     const S = B[s], L = PL[s];
     // hand orientation target: hand model if present, else pose knuckles
@@ -819,12 +860,17 @@ function solve(frame, dt, now) {
       });
     });
 
-    // legs
-    const legVis = P ? Math.min(vis(lm, L.hip), vis(lm, L.kn), vis(lm, L.an)) : 0;
-    if (P && legVis > 0.55) {
+    // legs: a joint counts as seen if either the 3D or the picture result says so; once tracked, a leg stays
+    // tracked down to a lower confidence (squatting often dips it for a moment and the legs used to snap straight)
+    const lv = i => Math.max(vis(lm, i), frame.pose.norm[i].visibility ?? 0);
+    const legVis = P ? Math.min(lv(L.hip), lv(L.kn), lv(L.an)) : 0;
+    legHold[s] = legVis > (legHold[s] ? 0.3 : 0.5);
+    if (P && legHold[s]) {
       legCount++;
-      const Wt = aimHinge(S.th, Wh, P[L.kn].clone().sub(P[L.hip]), P[L.an].clone().sub(P[L.kn]), V3(0, 0, -1), k);
-      const Ws = aim(S.sh, Wt, P[L.an].clone().sub(P[L.kn]), k);
+      const thD = legDepthFix(P, frame.pose.norm, L.hip, L.kn, s, 'th', 1, dt, imgScale);
+      const shD = legDepthFix(P, frame.pose.norm, L.kn, L.an, s, 'sh', -1, dt, imgScale);
+      const Wt = aimHinge(S.th, Wh, thD, shD, V3(0, 0, -1), k);
+      const Ws = aim(S.sh, Wt, shD, k);
       if (vis(lm, L.ft) > 0.4) aim(S.ft, Ws, P[L.ft].clone().sub(P[L.an]), k); else settle(S.ft, Ws, null, kIdle);
     } else {
       // keep legs standing straight in world space even if hips tilt
@@ -906,6 +952,7 @@ function detect(now) {
 }
 
 /* ================= demo (synthetic landmarks, no camera) ================= */
+const FLATZ = new URLSearchParams(location.search).has('flatz');
 function demoFrame(t) {
   const P = new Array(33);
   const yaw = 0.35 * Math.sin(t * 0.55);
@@ -976,8 +1023,9 @@ function demoFrame(t) {
   const drop = (0.42 + 0.42) - (P[28].y < P[27].y ? -P[28].y : -P[27].y); // hip lowers when squatting
   const sway = Math.sin(t * 0.35) * 0.12;
   const toMP = v => { const r = v.clone().applyQuaternion(yawQ); return { x: -r.x, y: -r.y, z: -r.z, visibility: 0.99 }; };
-  const toNorm = v => { const r = v.clone().applyQuaternion(yawQ); return { x: 0.5 - r.x * 0.32 - sway, y: 0.42 - r.y * 0.32 + drop * 0.32, z: 0 }; };
+  const toNorm = v => { const r = v.clone().applyQuaternion(yawQ); return { x: 0.5 - r.x * 0.32 / pipAspect - sway, y: 0.42 - r.y * 0.32 + drop * 0.32, z: 0 }; };   // x in picture-width units
   const world = P.map(toMP), norm = P.map(toNorm);
+  if (FLATZ) world.forEach(p => { p.z *= 0.2; });   // ?flatz: mimic a front camera that misses most of the depth
   const handsOut = {};
   if (fingerOn) for (const s of SIDES) handsOut[s] = { world: handPts[s].map(toMP), norm: handPts[s].map(toNorm) };
   return { pose: { world, norm }, hands: handsOut };
