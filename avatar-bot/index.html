@@ -468,6 +468,8 @@ for (const s of SIDES) {
     const k = V3().crossVectors(ax, V3(0, -1, 0)).normalize();
     const curl = fi === 0 ? [0.25, 0.2, 0.15] : [0.3, 0.35, 0.25];
     segs.forEach((n, j) => { n.userData.relax = new THREE.Quaternion().setFromAxisAngle(k, curl[j]); n.quaternion.copy(n.userData.relax); });
+    const grip = fi === 0 ? [0.35, 0.35, 0.25] : [0.95, 1.05, 0.6];   // fingers wrapped over the other hand
+    segs.forEach((n, j) => { n.userData.grip = new THREE.Quaternion().setFromAxisAngle(k, grip[j]); });
     if (fi === 0) segs[0].userData.relax.premultiply(new THREE.Quaternion().setFromAxisAngle(ax, -0.5 * s)); // thumb opens forward
     return segs;
   });
@@ -715,6 +717,49 @@ function legDepthFix(P, N, a, b, s, key, fwd, dt, scale) {
   return V3(v.x * f, v.y * f, sign * L * Math.sin(aEff));
 }
 
+// Your arms and the robot's have different proportions (its shoulders are wider), and each joint only copies a
+// direction — so hands that touch in real life end up apart on the robot. When your wrists are close, move the
+// robot's two wrists to their common middle, spaced like yours, with a two-bone IK; the hands keep their world
+// orientation and elbows keep bending the same way.
+let handContact = 0;
+const _wp = o => o.getWorldPosition(V3());
+function reachTogether(sepReal, w) {
+  root.updateMatrixWorld(true);
+  const W1 = _wp(B[1].hand), W2 = _wp(B[-1].hand);
+  const mid = W1.clone().add(W2).multiplyScalar(0.5);
+  const sep = sepReal.clone();
+  if (sep.length() < 0.045) sep.setLength(0.045);   // keep the palms from sinking into each other
+  for (const s of SIDES) {
+    const S = B[s];
+    const T = mid.clone().addScaledVector(sep, s * 0.5);
+    const Sp = _wp(S.ua), E = _wp(S.fa), Wc = _wp(S.hand);
+    const handW = S.hand.getWorldQuaternion(new THREE.Quaternion());
+    const toT = T.clone().sub(Sp);
+    const d = clamp(toT.length(), Math.abs(UA - FA) + 0.01, UA + FA - 0.005);
+    const dir = toT.normalize();
+    let pole = E.clone().sub(Sp); pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() < 1e-6) pole.set(0, -1, -0.3); pole.normalize();
+    const a = Math.acos(clamp((UA * UA + d * d - FA * FA) / (2 * UA * d), -1, 1));
+    const E2 = Sp.clone().addScaledVector(dir, UA * Math.cos(a)).addScaledVector(pole, UA * Math.sin(a));
+    const W2t = Sp.clone().addScaledVector(dir, d);
+    // upper arm: swing from the old elbow direction to the new one (in world space), blended by w
+    const qU = new THREE.Quaternion().setFromUnitVectors(E.clone().sub(Sp).normalize(), E2.clone().sub(Sp).normalize());
+    const uaW = S.ua.getWorldQuaternion(new THREE.Quaternion());
+    const uaParent = S.ua.parent.getWorldQuaternion(new THREE.Quaternion());
+    S.ua.quaternion.slerp(uaParent.clone().invert().multiply(qU.multiply(uaW)), w);
+    S.ua.updateMatrixWorld(true);
+    // forearm: point from the (new) elbow to the target wrist
+    const E3 = _wp(S.fa), W3 = _wp(S.hand);
+    const qF = new THREE.Quaternion().setFromUnitVectors(W3.clone().sub(E3).normalize(), W2t.clone().sub(E3).normalize());
+    const faW = S.fa.getWorldQuaternion(new THREE.Quaternion());
+    const faParent = S.ua.getWorldQuaternion(new THREE.Quaternion());
+    S.fa.quaternion.slerp(faParent.clone().invert().multiply(qF.multiply(faW)), w);
+    S.fa.updateMatrixWorld(true);
+    // hand keeps the orientation it had
+    S.hand.quaternion.copy(S.fa.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(handW));
+  }
+}
+
 function solve(frame, dt, now) {
   const k = 1 - Math.pow(0.0004, dt); // frame-rate independent smoothing (~0.12 s)
   const kIdle = 1 - Math.pow(0.05, dt);
@@ -800,6 +845,10 @@ function solve(frame, dt, now) {
 
   // ---- arms + hands ----
   let legCount = 0, handCount = 0;
+  // hands together (palms pressed, fingers interlaced): how close your two wrists are
+  let contact = 0;
+  if (P && !exact && Math.min(vis(lm, 15), vis(lm, 16)) > 0.3) contact = smooth((0.24 - P[15].distanceTo(P[16])) / 0.1);
+  handContact += (contact - handContact) * Math.min(1, dt * 8);
   let imgScale = 0;
   if (P && !exact && frame.pose.norm) {
     const N = frame.pose.norm, wx = P[12].x - P[11].x, wy = P[12].y - P[11].y;
@@ -847,7 +896,7 @@ function solve(frame, dt, now) {
       const loc = Wfa.clone().invert().multiply(tq);
       const tw = twistAbout(loc, S.fa.userData.rest);
       const swing = loc.multiply(tw.invert());
-      S.hand.quaternion.slerp(amp(swing, gHa, 1.45), k);
+      S.hand.quaternion.slerp(amp(swing, gHa + (1 - gHa) * handContact, 1.45), k);   // no extra bend while hands touch, so palms stay facing
     } else S.hand.quaternion.slerp(QI, kIdle);
     const Wha = Wfa.clone().multiply(S.hand.quaternion);
     S.fingers.forEach((segs, fi) => {
@@ -856,7 +905,7 @@ function solve(frame, dt, now) {
         if (Hp) {
           const ids = FINGERS[fi].lm;
           pw = aim(n, pw, Hp[ids[j + 1]].clone().sub(Hp[ids[j]]), Math.min(1, k * 1.3), HAND_GAIN, fi === 0 ? 1.3 : 1.75);
-        } else pw = settle(n, pw, n.userData.relax, kIdle);
+        } else pw = settle(n, pw, handContact > 0.5 && P ? n.userData.grip : n.userData.relax, kIdle);
       });
     });
 
@@ -880,6 +929,7 @@ function solve(frame, dt, now) {
     }
   }
   legsOn = legCount === 2;
+  if (P && handContact > 0.01) reachTogether(P[16].clone().sub(P[15]), handContact);
 
   // ---- root: ground the feet & follow sideways movement ----
   root.updateMatrixWorld(true);
@@ -952,7 +1002,7 @@ function detect(now) {
 }
 
 /* ================= demo (synthetic landmarks, no camera) ================= */
-const FLATZ = new URLSearchParams(location.search).has('flatz');
+const FLATZ = new URLSearchParams(location.search).has('flatz'), CLASP = new URLSearchParams(location.search).has('clasp');
 function demoFrame(t) {
   const P = new Array(33);
   const yaw = 0.35 * Math.sin(t * 0.55);
@@ -1010,6 +1060,19 @@ function demoFrame(t) {
     });
     handPts[s] = H.map(v => v.add(P[L.wr]));
   }
+  if (CLASP) {   // ?clasp: wrists together in front of the chest (like palms pressed / fingers interlaced), hands not tracked
+    for (const s of SIDES) {
+      const L = PL[s], Sh = P[L.sh], Tw = V3(s * 0.025, 0.24, 0.3);
+      const dd = Tw.clone().sub(Sh), dl = dd.length(), dn = dd.clone().normalize();
+      const ca = clamp((0.28 * 0.28 + dl * dl - 0.26 * 0.26) / (2 * 0.28 * dl), -1, 1), sa = Math.sqrt(1 - ca * ca);
+      const pole = V3(s * 0.3, -1, 0); pole.addScaledVector(dn, -pole.dot(dn)).normalize();
+      P[L.el] = Sh.clone().addScaledVector(dn, 0.28 * ca).addScaledVector(pole, 0.28 * sa);
+      P[L.wr] = Tw.clone();
+      P[L.ix] = Tw.clone().add(V3(0, 0.08, -0.02)); P[L.pk] = Tw.clone().add(V3(0, 0.07, 0.02));   // thumbs toward the chest
+      P[s === 1 ? 22 : 21] = Tw.clone().add(V3(0, 0.03, 0.04));
+      delete handPts[s];
+    }
+  }
   const th = sq * 1.05, kn = th - sq * 1.9;
   for (const s of SIDES) {
     const L = PL[s];
@@ -1027,7 +1090,7 @@ function demoFrame(t) {
   const world = P.map(toMP), norm = P.map(toNorm);
   if (FLATZ) world.forEach(p => { p.z *= 0.2; });   // ?flatz: mimic a front camera that misses most of the depth
   const handsOut = {};
-  if (fingerOn) for (const s of SIDES) handsOut[s] = { world: handPts[s].map(toMP), norm: handPts[s].map(toNorm) };
+  if (fingerOn) for (const s of SIDES) if (handPts[s]) handsOut[s] = { world: handPts[s].map(toMP), norm: handPts[s].map(toNorm) };
   return { pose: { world, norm }, hands: handsOut };
 }
 
