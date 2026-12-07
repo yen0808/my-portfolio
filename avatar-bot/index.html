@@ -46,7 +46,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .tools button:active{background:rgba(255,255,255,.14)}
 .tools button.on svg{stroke:var(--acc)}
 .tools button:disabled{opacity:.35}
-@media (max-width:420px){.tools button{width:52px}.tools .rec{width:64px}}
+@media (max-width:420px){.tools button{width:47px;font-size:11px}.tools .rec{width:60px}}
 .tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tools .rec{width:76px}
 .rec i{width:46px;height:46px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center}
@@ -80,6 +80,37 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   .card h1{font-size:34px}.legend{grid-template-columns:1fr 1fr}.legend div{font-size:13px;padding:8px 10px}
   #pip{width:min(24vw,220px)}
 }
+/* ---------- dual camera (side phone) ---------- */
+#sidePip{position:fixed;z-index:5;top:0;right:calc(env(safe-area-inset-right) + 10px);width:min(26vw,150px);aspect-ratio:3/4;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#111;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+#sidePip[hidden],#sideShow[hidden]{display:none}
+#sidePip video,#sidePip canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#sidePip span{position:absolute;left:0;right:0;bottom:0;padding:3px 8px;font-size:11px;font-weight:700;background:linear-gradient(transparent,rgba(0,0,0,.6));pointer-events:none}
+#sidePip button{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:8px;background:rgba(0,0,0,.5);font-size:16px;line-height:26px}
+#sideShow{position:fixed;z-index:5;right:calc(env(safe-area-inset-right) + 10px);font-size:12px;padding:4px 12px;border-radius:99px;background:var(--glass);border:1px solid var(--line)}
+.dual-dlg{width:min(380px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;border:1px solid var(--line);border-radius:22px;padding:20px;background:#0e121b;color:#fff;font:15px/1.5 "Noto Sans TC",system-ui,sans-serif}
+.dual-dlg::backdrop{background:rgba(5,6,9,.6);backdrop-filter:blur(4px)}
+.dual-dlg h2{margin:0 0 6px;font-size:22px;font-weight:900}
+.dual-sub{margin:0 0 12px;font-size:13px;color:#c3cad6;line-height:1.6}
+.dual-qr{width:190px;aspect-ratio:1;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden}
+.dual-qr svg{display:block;width:100%;height:100%}
+.dual-code{text-align:center;margin-top:10px}
+.dual-code span{display:block;font-size:12px;color:#9aa3b2}
+.dual-code b{display:block;font-size:26px;letter-spacing:.2em;margin:2px 0}
+.dual-code a{font-size:12px;color:#9aa3b2;word-break:break-all}
+.dual-lbl{margin:14px 0 6px;font-size:13px;font-weight:700;color:#c3cad6}
+.dual-side{display:grid;grid-template-columns:1fr 1fr}
+.dual-side button{justify-content:center}
+.dual-state{margin:12px 0 0;font-size:13px;border-left:3px solid var(--acc);padding:2px 0 2px 10px;line-height:1.6}
+.dual-row{display:flex;gap:8px;margin-top:14px}
+.dual-row button{flex:1;height:44px;border-radius:14px;background:rgba(255,255,255,.1);font-weight:700;font-size:14px;white-space:nowrap}
+.dual-row .go{height:44px;font-size:15px;border-radius:14px}
+.dual-fine{margin:12px 0 0;font-size:11px;color:#9aa3b2;line-height:1.6}
+.dualSetup{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dualSetup button{height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:14px}
+.dualSetup button.on{background:var(--acc);color:#04121c;font-weight:700;border-color:transparent}
+#dualSetupTxt{font-size:13px;color:#9aa3b2}
+#cDual{display:block;font-size:13px;color:#ffd23f}#cDual.ok{color:#3ddc84}#cDual:empty{display:none}
+.d3tag{font-size:12px;font-weight:700;color:#1f9bd1;border:1px solid #9fd8ef;border-radius:99px;padding:1px 8px;margin-left:8px;vertical-align:middle;white-space:nowrap}
 /* ---------- coach mode ---------- */
 body.coach .bottom,body.coach .top{display:none!important}
 body.coach #pip{width:min(38vw,440px)}
@@ -167,15 +198,18 @@ body.coach #pip{width:min(38vw,440px)}
   <div class="panel pill"><b>替身機器人</b></div>
   <div class="panel pill"><span class="dot" id="bodyDot"></span><span id="bodyTxt">等待開始</span></div>
   <div class="panel pill" id="handPill"><span class="dot" id="handDot"></span><span id="handTxt">手指：關</span></div>
+  <div class="panel pill hide" id="dualPill"><span class="dot" id="dualDot"></span><span id="dualTxt"></span></div>
 </div>
 
 <div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span></div>
+<div id="sidePip" hidden><video id="sideVideo" playsinline muted autoplay></video><canvas id="sideCanvas"></canvas><span id="sideCap">側拍</span><button id="sideHide" type="button" aria-label="收合側拍畫面">×</button></div>
+<button id="sideShow" type="button" hidden>顯示側拍</button>
 
 <div id="recPill" class="hide">REC <span id="recTime">0:00</span></div>
 <div id="count" class="hide"></div>
 
 <div id="coachHud" class="hide">
-  <div class="cTop panel"><b id="cName"></b><span id="cSet"></span><span id="cDet"></span></div>
+  <div class="cTop panel"><b id="cName"></b><span id="cSet"></span><span id="cDet"></span><span id="cDual"></span></div>
   <div class="cLeft"><div id="cBig"></div><div id="cSide"></div></div>
   <div id="cBanner" class="panel hide"><h3 id="cBanTitle"></h3><p id="cBanSub"></p><div id="cBanCount"></div></div>
   <div id="cDots"></div>
@@ -189,6 +223,7 @@ body.coach #pip{width:min(38vw,440px)}
     <button id="pipBtn" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1.5"/></svg>小畫面</button>
     <button id="handBtn" class="on"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 12v-2a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4 14.5a1.5 1.5 0 0 1 2.4-1.8L8 15"/></svg>手指</button>
     <button id="recBtn" class="rec" aria-label="錄影"><i></i></button>
+    <button id="dualBtn" class="hide" aria-label="側拍手機"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/><path d="M2 9v6M22 9v6"/></svg>側拍</button>
     <button id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>視角</button>
     <button id="colorBtn"><span id="swatch"></span>配色</button>
     <button id="bodyBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M7 11l5-1.5 5 1.5M9 21l3-6 3 6"/></svg><span id="bodyLbl">真人</span></button>
@@ -219,6 +254,7 @@ body.coach #pip{width:min(38vw,440px)}
     <div class="field"><span>長輩</span><select id="elderSel"></select><input id="elderNew" class="hide" placeholder="輸入長輩名字" maxlength="20"></div>
     <div class="field"><span>節奏</span><div class="seg" id="tempoSeg"><button data-v="slow">慢（5 秒一下）</button><button data-v="mid">中（3.5 秒一下）</button></div></div>
     <div class="field"><span>組間休息</span><div class="seg" id="restSeg"><button data-v="10">10 秒</button><button data-v="20">20 秒</button><button data-v="30">30 秒</button><button data-v="60">60 秒</button></div></div>
+    <div class="field hide" id="dualField"><span>側拍手機</span><div class="dualSetup"><button id="dualSetupBtn" type="button">連線側拍手機（選用）</button><span id="dualSetupTxt">沒連就用單鏡頭；連了前後方向的動作（伸膝、抬膝、前彎、坐到站、微蹲）會改用 3D 評分</span></div></div>
     <div class="field"><span>語音口令</span><div class="seg" id="voiceSeg"><button data-v="1" class="on">開</button><button data-v="0">關</button></div></div>
     <div id="exList"></div>
     <div id="setupMsg"></div>
@@ -227,6 +263,25 @@ body.coach #pip{width:min(38vw,440px)}
 </section>
 
 <section class="layer hide" id="report"><div class="rep" id="reportBody"></div></section>
+
+<dialog id="dualDlg" class="dual-dlg" aria-labelledby="dualTitle">
+  <h2 id="dualTitle">加一台側拍手機</h2>
+  <p class="dual-sub">正面鏡頭看不清楚前後方向（手往前抬、踢腳、前彎、站起來），從側面再拍一台就能補上。另一支手機掃這個 QR code：</p>
+  <div class="dual-qr" id="dualQr"></div>
+  <div class="dual-code"><span>或在側拍手機輸入代碼</span><b id="dualCode">——</b><a id="dualLink" target="_blank" rel="noopener"></a></div>
+  <div class="dual-lbl">側拍手機放在你的</div>
+  <div class="seg dual-side" role="group" aria-label="側拍位置">
+    <button type="button" data-side="L">左手邊</button>
+    <button type="button" data-side="R">右手邊</button>
+  </div>
+  <p class="dual-state" id="dualState">準備連線…</p>
+  <div class="dual-row">
+    <button id="dualRealign" type="button">重新對齊</button>
+    <button id="dualStop" type="button">中斷（回單鏡頭）</button>
+  </div>
+  <div class="dual-row"><button class="go" id="dualClose" type="button">好了</button></div>
+  <p class="dual-fine">側拍手機的關節點和一個縮小的畫面會點對點直接傳到這台，不會上傳到任何伺服器；PeerJS 公用伺服器只負責讓兩台找到對方。兩台在同一個 Wi‑Fi 最順。</p>
+</dialog>
 
 <section class="layer hide" id="result">
   <div class="card">
@@ -839,9 +894,10 @@ function detect(now) {
   if (!camOn || video.readyState < 2 || video.currentTime === lastVT) return lastFrame;
   lastVT = video.currentTime;
   const ts = performance.now();
-  const pr = pose.detectForVideo(video, ts);
+  let pr = pose.detectForVideo(video, ts);
+  if (dual) pr = dual.fuse(pr);   // side phone connected: fuse its landmarks (better front/back depth)
   const fr = { pose: null, hands: null };
-  if (pr.worldLandmarks && pr.worldLandmarks.length) fr.pose = { world: pr.worldLandmarks[0], norm: pr.landmarks[0] };
+  if (pr.worldLandmarks && pr.worldLandmarks.length) fr.pose = { world: pr.worldLandmarks[0], norm: pr.landmarks[0], fused: !!pr.fused };
   if (fingerOn && hands && (!MOBILE || frameNo % 2 === 0)) {
     fr.hands = matchHands(hands.detectForVideo(video, ts), fr.pose && fr.pose.norm);
   } else if (fingerOn && lastFrame) fr.hands = lastFrame.hands;
@@ -1060,6 +1116,33 @@ $('viewBtn').onclick = () => { frameView(true); resetHeadCal(); if (camOn) hint(
 let accIdx = 0;
 $('colorBtn').onclick = () => { accIdx = (accIdx + 1) % ACCENTS.length; setAccent(ACCENTS[accIdx]); };
 
+/* ================= dual camera: optional side phone (single camera keeps working without it) ================= */
+let dual = null;
+const DUAL_TIP = $('dualSetupTxt').textContent;
+if (window.RTCPeerConnection && !/[?&]nodual/.test(location.search)) {
+  import('./dualcam.js').then(({ createDualCam }) => {
+    dual = createDualCam({
+      isCameraOn: () => camOn,
+      buttons: [$('dualBtn'), $('dualSetupBtn')],
+      el: {
+        dialog: $('dualDlg'), qr: $('dualQr'), code: $('dualCode'), link: $('dualLink'), state: $('dualState'),
+        sideBtns: [...document.querySelectorAll('#dualDlg [data-side]')], realign: $('dualRealign'), disconnect: $('dualStop'), close: $('dualClose'),
+        sidePip: $('sidePip'), sideVideo: $('sideVideo'), sideCanvas: $('sideCanvas'), sideCap: $('sideCap'),
+        sideHide: $('sideHide'), sideShow: $('sideShow'), anchor: pip,
+      },
+      onStatus: st => {
+        $('dualPill').classList.toggle('hide', !st.text);
+        $('dualDot').className = 'dot ' + st.cls; $('dualTxt').textContent = st.text;
+        $('cDual').textContent = st.connected ? '● ' + st.short : ''; $('cDual').className = st.cls;
+        $('dualSetupBtn').textContent = st.connected ? '側拍手機：已連線' : '連線側拍手機（選用）';
+        $('dualSetupTxt').textContent = st.connected ? st.text : DUAL_TIP;
+      },
+    });
+    window.__dual = dual;
+    $('dualBtn').classList.remove('hide'); $('dualField').classList.remove('hide');
+  }).catch(e => console.warn('side camera unavailable', e));
+}
+
 let shownBody = '', shownHands = -1;
 function updateStatus() {
   const bodyKey = (C.active ? 'c' : '') + status.body;
@@ -1195,8 +1278,17 @@ function geo(frame, dt) {
   const W = toThree(frame.pose.world, coachBank, dt);
   const N = frame.pose.norm.map((p, i) => ({ x: coachNBank[i * 2].f(p.x * pipAspect, dt), y: coachNBank[i * 2 + 1].f(p.y, dt) }));
   const v = frame.pose.norm.map(p => p.visibility ?? 1);
-  return { W, N, v };
+  return { W, N, v, d3: !!frame.pose.fused };
 }
+// 3D joint angles from world landmarks — trustworthy only when the side phone is fused in (front/back depth)
+const vec = (G, a, b) => G.W[b].clone().sub(G.W[a]);
+const G3 = {
+  shW: G => G.W[11].distanceTo(G.W[12]),
+  knee: (G, s) => { const L = PL[s]; return 180 - vec(G, L.kn, L.hip).angleTo(vec(G, L.kn, L.an)) * D; },          // knee flexion, 0 = straight
+  thigh: (G, s) => { const L = PL[s]; return Math.asin(clamp(vec(G, L.hip, L.kn).normalize().y, -1, 1)) * D; },     // thigh elevation above horizontal
+  hip: (G, s) => { const L = PL[s]; const tr = G.W[11].clone().add(G.W[12]).sub(G.W[23]).sub(G.W[24]); return tr.angleTo(vec(G, L.hip, L.kn)) * D; }, // trunk–thigh angle, 180 = upright
+  avg: (f, G) => (f(G, 1) + f(G, -1)) / 2,
+};
 const G_ = {
   shW: G => dist2(G.N[11], G.N[12]),
   torso: G => dist2(mid(G.N[11], G.N[12]), mid(G.N[23], G.N[24])),
@@ -1225,6 +1317,11 @@ function captureBase(samples) {
   }
   B0.shinAvg = (B0.shin[1] + B0.shin[-1]) / 2;
   B0.legLen = avg(G => (G.N[27].y + G.N[28].y) / 2 - G_.hip(G).y);
+  // 3D baselines (used when the side phone is fused)
+  B0.d3 = samples.filter(G => G.d3).length / samples.length;
+  B0.shW3 = avg(G3.shW); B0.knee3 = {}; B0.thigh3 = {};
+  for (const s of SIDES) { B0.knee3[s] = avg(G => G3.knee(G, s)); B0.thigh3[s] = avg(G => G3.thigh(G, s)); }
+  B0.kneeAvg3 = avg(G => G3.avg(G3.knee, G)); B0.hipAvg3 = avg(G => G3.avg(G3.hip, G));
   return B0;
 }
 
@@ -1233,19 +1330,20 @@ function captureBase(samples) {
 const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
 const EX = [
   { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s),
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true,
     robot: p => bothArms(SIT(), { flex: lerp(0.06, 2.6, p), abd: lerp(0.02, 0.12, p), elbow: lerp(1.0, 0.08, Math.min(1, p * 1.6)), pro: lerp(1.5, 0, Math.min(1, p * 1.6)) }) },
   { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s),
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true,
     robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
   { id: 'chest_open', cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
     need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
+    val3: (G, s, B0) => G.W[15].distanceTo(G.W[16]) / B0.shW3,
     robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.08, 1.3, p), elbow: 0.1, pro: 0 }) },
   { id: 'curl', cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
-    need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s),
+    need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s), w3: true,
     robot: p => bothArms(SIT(), { flex: 0.08, abd: 0.12, elbow: lerp(0.12, 2.25, p), pro: -1.45 }) },
   { id: 'trunk_rot', cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
-    need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist),
+    need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist), w3: true,
     robot: (p, s) => Object.assign(crossArms(SIT()), { rot: s * 0.6 * p }) },
   { id: 'side_bend', cat: 'trunk', name: '坐姿側彎', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面', tip: '坐直，身體往一側彎，手往地板方向滑',
     need: [11, 12, 23, 24], comps: ['sag'], val: (G, s, B0) => -s * (G_.lat(G) - B0.lat),
@@ -1253,19 +1351,25 @@ const EX = [
   { id: 'forward_reach', cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
     need: [11, 12, 23, 24], comps: ['lat'],
     val: (G, s, B0) => Math.max(Math.acos(clamp(G_.torso(G) / B0.torso, 0, 1)) * D, Math.abs(G_.sag(G) - B0.sag)),
+    val3: (G, s, B0) => Math.abs(G_.sag(G) - B0.sag),   // trunk flexion straight from 3D
     robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.06, 1.3, p), abd: 0.02, elbow: lerp(1.0, 0.2, p), pro: 1.5 }), { flex: 0.6 * p }) },   // arm angles are relative to the trunk: hands slide along the thighs to the knees
   { id: 'knee_ext', cat: 'lower', name: '坐姿伸膝', pos: 'sit', mode: 'alt', unit: '°', def: 60, start: 0, cam: '正面，拍到腳', tip: '坐著把小腿往前踢直，停一下再放下',
     need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.acos(clamp((G.N[PL[s].an].y - G.N[PL[s].kn].y) / B0.shin[s], 0, 1)) * D,
+    val3: (G, s, B0) => B0.knee3[s] - G3.knee(G, s),   // knee extension = drop in knee flexion
     robot: (p, s) => { const o = SIT(); o.leg[s].knee = lerp(1.57, 0.12, p); return o; } },
   { id: 'march', cat: 'lower', name: '坐姿抬膝', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面，拍到腳', tip: '坐著把膝蓋往上抬，像原地踏步',
     need: [25, 26, 27, 28], comps: ['sag'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
+    val3: (G, s, B0) => G3.thigh(G, s) - B0.thigh3[s],   // extra hip flexion = thigh rising
     robot: (p, s) => { const o = SIT(); o.leg[s].hip = o.leg[s].knee = lerp(1.57, 2.0, p); return o; } },   // shin stays vertical, foot lifts straight up
   { id: 'sit_stand', cat: 'stand', name: '坐到站', pos: 'sit', mode: 'single', unit: '%', def: 100, start: 0, cam: '斜前方，全身入鏡', tip: '身體前傾、雙手抱胸，站起來再慢慢坐下',
     need: [23, 24, 25, 26], comps: ['handKnee', 'hipShift'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
+    // 3D: half knee extension progress, half hip extension progress (100% = knees straight and trunk upright over the thighs)
+    val3: (G, s, B0) => 50 * ((B0.kneeAvg3 - G3.avg(G3.knee, G)) / Math.max(B0.kneeAvg3 - 5, 20) + (G3.avg(G3.hip, G) - B0.hipAvg3) / Math.max(175 - B0.hipAvg3, 20)),
     robot: p => { const o = crossArms(SIT()); o.anchor = 0.42; const e = smooth(p);
       for (const s of SIDES) { o.leg[s].hip = o.leg[s].knee = lerp(1.57, 0, e); o.leg[s].abd = lerp(0.12, 0.05, e); } o.flex = 0.6 * Math.sin(Math.PI * Math.min(1, p * 1.15)); return o; } },
   { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '雙手往前平舉保持平衡（或扶椅背），屁股往後坐、膝蓋微彎，再站直',
     need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
+    val3: (G, s, B0) => G3.avg(G3.knee, G) - B0.kneeAvg3,   // knee flexion straight from 3D
     robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 1.3, p), abd: 0.08, elbow: 0.1, pro: lerp(0, 1.5, p) }); o.anchor = 0; for (const s of SIDES) { o.leg[s].hip = 0.8 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.4 * p; return o; } },
   { id: 'side_leg', cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
     need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: (G, s, B0) => -s * (G_.legAng(G, s) - B0.legAng[s]),
@@ -1284,11 +1388,14 @@ const COMP = {
   lat: (G, B0) => Math.abs(G_.lat(G) - B0.lat) > 12,
   sag: (G, B0) => Math.abs(G_.sag(G) - B0.sag) > 15,
   pelvisRot: (G, B0) => Math.abs(wrap(G_.yaw(G, 24, 23) - B0.hipYaw)) > 15,
-  handKnee: (G, B0) => SIDES.some(t => dist2(G.N[PL[t].wr], G.N[PL[t].kn]) / B0.shW < 0.45),
+  handKnee: (G, B0) => SIDES.some(t => use3(G, B0) ? G.W[PL[t].wr].distanceTo(G.W[PL[t].kn]) / B0.shW3 < 0.45 : dist2(G.N[PL[t].wr], G.N[PL[t].kn]) / B0.shW < 0.45),
   hipShift: (G, B0) => Math.abs(G_.hip(G).x - B0.hipX) / B0.shW > 0.25,
   valgus: G => dist2(G.N[25], G.N[26]) / Math.max(dist2(G.N[27], G.N[28]), 1e-3) < 0.75,
 };
 const W_SCORE = { rom: 0.4, q: 0.25, t: 0.2, sym: 0.15 };
+// 3D values only when this frame is fused AND the set's resting baseline was captured with the side phone
+const use3 = (G, B0) => G.d3 && B0.d3 > 0.5;
+const benefits3 = e => !!(e.val3 || e.w3);
 
 /* ---------- storage ---------- */
 function loadStore() { try { return JSON.parse(localStorage.getItem(COACH_KEY)) || { elders: {}, last: '' }; } catch (e) { return { elders: {}, last: '' }; } }
@@ -1307,7 +1414,7 @@ function say(t, cut = true) {
 }
 
 /* ---------- session engine ---------- */
-const C = { active: false, sim: /[?&]sim/.test(location.search), speed: +((location.search.match(/speed=(\d+)/) || [])[1] || 1) }; // ?sim = simulated elder for testing
+const C = { active: false, sim: /[?&]sim/.test(location.search), simDual: /[?&]dual(&|$)/.test(location.search), speed: +((location.search.match(/speed=(\d+)/) || [])[1] || 1) }; // ?sim = simulated elder for testing (&dual = pretend the side phone is fused)
 const repCurve = (u, bal) => bal ? (u < bal.r ? smooth(u / bal.r) : u < 1 - bal.r ? 1 : smooth((1 - u) / bal.r)) : (u < 0.4 ? smooth(u / 0.4) : u < 0.6 ? 1 : smooth((1 - u) / 0.4));
 
 function startCoach(plan) {
@@ -1325,7 +1432,7 @@ function enterPhase(ph) {
   if (ph === 'demo') {
     C.set = 0; C.demoReps = (e.mode === 'alt' || e.mode === 'balance') ? 2 : 1;
     C.dur = C.demoReps * (e.mode === 'balance' ? 5 : 5) + 1.2;
-    banner(`先看機器人做一次`, `${e.tip}｜鏡頭建議：${e.cam}`);
+    banner(`先看機器人做一次`, `${e.tip}｜鏡頭建議：${e.cam}${dual && dual.connected ? '；側拍手機放在旁邊拍到全身' : ''}`);
     say(`下一個動作，${e.name}。先看機器人做一次。`);
   } else if (ph === 'ready') {
     C.dur = 3.2; C.baseSamples = [];
@@ -1379,6 +1486,11 @@ function robotFrame() {
 }
 // simulated elder for testing (?sim): follows the robot 0.5 s late at ~85% amplitude
 function simLive() {
+  const f = simPose();
+  if (C.simDual) f.pose.fused = true;
+  return f;
+}
+function simPose() {
   const it = C.items[C.ei], e = EXM[it.id];
   if (C.ph !== 'set') return puppet(e.robot(0, 1));
   const tt = C.ct - C.t0 - 0.5, i = Math.floor(tt / C.T);
@@ -1437,17 +1549,18 @@ function repWindow(i) {
 function progOf(e, it, v) { return (v - e.start) / (it.target - e.start); }
 function sample(G, e, it, s, dt) {
   const B0 = C.base, ok = e.need.every(i => G.v[i] > 0.5);
-  const o = { t: C.ct, ok, side: s };
+  const d3 = use3(G, B0), val = d3 && e.val3 ? e.val3 : e.val;
+  const o = { t: C.ct, ok, side: s, d3: d3 && benefits3(e) };
   if (e.mode === 'balance') {
     const L = PL[s];
     o.lift = (B0.ankleY[s] - G.N[L.an].y) / Math.abs(B0.legLen) > 0.06;
     o.hipX = G_.hip(G).x / B0.shW; o.dt = dt;
     o.prog = o.lift ? 1 : 0;
   } else if (e.mode === 'both') {
-    o.vR = e.val(G, 1, B0); o.vL = e.val(G, -1, B0); o.v = (o.vR + o.vL) / 2;
+    o.vR = val(G, 1, B0); o.vL = val(G, -1, B0); o.v = (o.vR + o.vL) / 2;
   } else if (e.mode === 'alt') {
-    o.vs = { 1: e.val(G, 1, B0), [-1]: e.val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
-  } else o.v = e.val(G, 1, B0);
+    o.vs = { 1: val(G, 1, B0), [-1]: val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
+  } else o.v = val(G, 1, B0);
   if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
   o.comps = e.comps.filter(c => COMP[c](G, B0, e.mode === 'alt' ? s : 0));
   return o;
@@ -1459,6 +1572,7 @@ function evalRep(i) {
   const okW = W.filter(x => x.ok);
   const r = { set: C.set + 1, rep: i + 1, side: s };
   if (W.length === 0 || okW.length / W.length < 0.5) return Object.assign(r, { status: '資料不足', score: null });
+  r.d3 = +(okW.filter(x => x.d3).length / okW.length).toFixed(2);   // share of this rep measured with the side phone
   // compensation: flagged when present ≥ 6 frames while actually moving
   const cnt = {};
   okW.forEach(x => { if ((x.prog ?? 0) > 0.3 || c_any(e)) for (const c of x.comps) cnt[c] = (cnt[c] || 0) + 1; });
@@ -1544,6 +1658,7 @@ function summarize(it, res) {
     avgVal: avg(moved.map(r => r.val)), bestVal: moved.length ? Math.max(...moved.map(r => r.val)) : null,
     score: avg(valid.map(r => r.score)),
     sub: {}, comps: {},
+    d3: avg(valid.map(r => r.d3 || 0)),
   };
   for (const k of ['rom', 'q', 't', 'sym', 'sway']) { const a = valid.filter(r => r.s && r.s[k] != null).map(r => r.s[k]); if (a.length) sm.sub[k] = Math.round(avg(a) * 100); }
   valid.forEach(r => (r.comps || []).forEach(c => sm.comps[c] = (sm.comps[c] || 0) + 1));
@@ -1562,7 +1677,7 @@ function buildSession() {
   const ses = { date: new Date().toISOString(), elder: C.plan.elder, tempo: C.plan.tempo, ex, score: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null };
   if (!C.sim && ex.length) {
     const st = loadStore(), er = elderRec(st, ses.elder);
-    er.sessions.push({ date: ses.date, score: ses.score, ex: Object.fromEntries(ex.map(x => [x.id, { avgVal: x.sum.avgVal, score: x.sum.score, done: x.sum.done, total: x.sum.total }])) });
+    er.sessions.push({ date: ses.date, score: ses.score, ex: Object.fromEntries(ex.map(x => [x.id, { avgVal: x.sum.avgVal, score: x.sum.score, done: x.sum.done, total: x.sum.total, d3: x.sum.d3 }])) });
     if (er.sessions.length > 40) er.sessions.splice(0, er.sessions.length - 40);
     er.lastReport = ses;
     saveStore(st);
@@ -1596,9 +1711,9 @@ function showReport(ses) {
   lastSession = ses;
   const st = loadStore(), hist = (st.elders[ses.elder] || { sessions: [] }).sessions;
   const d = new Date(ses.date);
-  let h = `<header><div><h2>運動教練報告</h2><p>${esc(ses.elder)}・${d.toLocaleDateString('zh-TW')} ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}・節奏${ses.tempo === 'slow' ? '慢' : '中'}${C.sim ? '・<b>模擬資料</b>' : ''}</p></div>
+  let h = `<header><div><h2>運動教練報告</h2><p>${esc(ses.elder)}・${d.toLocaleDateString('zh-TW')} ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}・節奏${ses.tempo === 'slow' ? '慢' : '中'}${C.sim ? `・<b>模擬資料${C.simDual ? '（模擬雙鏡頭）' : ''}</b>` : ''}</p></div>
     <div class="total"><b>${ses.score ?? '—'}</b><span>總分</span></div></header>
-    <p class="legend2">分數 = 活動幅度 40%＋動作品質 25%＋跟上節奏 20%（慢 1 秒內滿分）＋左右對稱 15%（雙側動作）；單腳站 = 撐住時間 50%＋晃動 30%＋代償 20%。</p>`;
+    <p class="legend2">分數 = 活動幅度 40%＋動作品質 25%＋跟上節奏 20%（慢 1 秒內滿分）＋左右對稱 15%（雙側動作）；單腳站 = 撐住時間 50%＋晃動 30%＋代償 20%。${ses.ex.some(x => x.sum.d3 >= 0.5) ? '標「雙鏡頭 3D」的動作有側拍手機輔助，前後方向（伸膝、抬膝、前彎、坐到站、微蹲的角度）改用 3D 關節角度計算，和單鏡頭的數值不完全相同，看趨勢時請留意。' : ''}</p>`;
   for (const x of ses.ex) {
     const e = EXM[x.id], s = x.sum;
     const subs = [['rom', e.mode === 'balance' ? '撐住時間' : '活動幅度'], ['q', '動作品質'], ['t', '跟上節奏'], ['sym', '左右對稱'], ['sway', '穩定度']].filter(([k]) => s.sub[k] != null)
@@ -1606,7 +1721,7 @@ function showReport(ses) {
     const comps = Object.entries(s.comps).map(([c, n]) => `${COMP_NAME[c]} ${n} 次`).join('、') || '無';
     const side = s.sideR != null || s.sideL != null ? `右 ${fmt(s.sideR, x.unit)}／左 ${fmt(s.sideL, x.unit)}` : '—';
     const trend = spark(hist.map(hs => hs.ex[x.id] && hs.ex[x.id].avgVal));
-    h += `<section class="exr"><div class="exh"><h3>${esc(x.name)}</h3><span class="sc">${s.score != null ? Math.round(s.score) : '—'}<small> 分</small></span></div>
+    h += `<section class="exr"><div class="exh"><h3>${esc(x.name)}${s.d3 >= 0.5 ? `<span class="d3tag">雙鏡頭 3D ${Math.round(s.d3 * 100)}%</span>` : ''}</h3><span class="sc">${s.score != null ? Math.round(s.score) : '—'}<small> 分</small></span></div>
       <div class="kv">
         <div><span>完成</span><b>${s.done} / ${s.total}</b><small>${s.partial ? `未完成 ${s.partial}` : ''}${s.missed ? `・漏做 ${s.missed}` : ''}${s.nodata ? `・資料不足 ${s.nodata}` : ''}</small></div>
         <div><span>${e.mode === 'balance' ? '平均撐住' : '平均幅度'}</span><b>${fmt(s.avgVal, x.unit)}</b><small>目標 ${fmt(x.target, x.unit)}</small></div>
@@ -1628,9 +1743,9 @@ function showReport(ses) {
   $('rPrint').onclick = () => window.print();
   $('rClose').onclick = () => { $('report').classList.add('hide'); openSetup(); };
   $('rCsv').onclick = () => {
-    const rows = [['長輩', '日期', '動作', '組', '下', '側', '狀態', '數值', '單位', '右', '左', '延遲秒', '幅度分', '品質分', '節奏分', '對稱分', '代償', '分數']];
+    const rows = [['長輩', '日期', '動作', '組', '下', '側', '狀態', '數值', '單位', '右', '左', '延遲秒', '幅度分', '品質分', '節奏分', '對稱分', '代償', '分數', '雙鏡頭']];
     for (const x of ses.ex) for (const r of x.results) rows.push([ses.elder, ses.date.slice(0, 16), x.name, r.set, r.rep, r.side ? SIDE_NAME[r.side] : '', r.status, r.val ?? '', x.unit, r.valR ?? '', r.valL ?? '', r.lag ?? '',
-      r.s ? Math.round(r.s.rom * 100) : '', r.s ? Math.round(r.s.q * 100) : '', r.s && r.s.t != null ? Math.round(r.s.t * 100) : '', r.s && r.s.sym != null ? Math.round(r.s.sym * 100) : '', (r.comps || []).map(c => COMP_NAME[c]).join('/'), r.score ?? '']);
+      r.s ? Math.round(r.s.rom * 100) : '', r.s ? Math.round(r.s.q * 100) : '', r.s && r.s.t != null ? Math.round(r.s.t * 100) : '', r.s && r.s.sym != null ? Math.round(r.s.sym * 100) : '', (r.comps || []).map(c => COMP_NAME[c]).join('/'), r.score ?? '', r.d3 != null ? Math.round(r.d3 * 100) + '%' : '']);
     const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = `運動教練_${ses.elder}_${ses.date.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
@@ -1745,7 +1860,7 @@ function loop() {
 }
 // debug: __avatar.preview('arms_up', 1, 1) freezes the robot in an exercise pose (used for checking demos)
 let previewFrame = null;
-window.__avatar = { B, root, status, camera, controls, C, EX, loadStore, puppet, PL,
+window.__avatar = { B, root, status, camera, controls, C, EX, loadStore, puppet, PL, geo, G3, captureBase,
   preview: (id, p, s = 1) => { const e = EXM[id]; previewFrame = id ? puppet(e.robot(p, s)) : null; chair.visible = !!id && e.pos === 'sit'; chair.position.set(0, 0, -0.06); } };
 loop();
 </script>
