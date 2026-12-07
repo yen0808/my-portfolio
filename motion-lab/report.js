@@ -2,6 +2,7 @@
 import { TESTS, LM } from './analyze.js';
 import { drawPose, drawAngle, fitBox, BONES } from './draw.js';
 import { toBody, KEY_JOINTS, QC as QC3D } from './stereo.js';
+import { buildExport, exportFileName } from './export.js';
 
 const STATUS = { ok: '符合', adjust: '可調整', unknown: '無法判斷', note: '紀錄' };
 const COLORS = { knee: '#257de0', hip: '#f47230', trunk: '#00b894' };
@@ -40,7 +41,9 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
       <div class="rp-meta">${d.toLocaleString('zh-TW', { hour12: false })}・錄影 ${f1(R.duration)} 秒・${esc(sideTxt)}${syncTxt ? '<br>' + esc(syncTxt) : ''}${session.demo ? '<br><b>這是模擬資料產生的示範報告</b>' : ''}</div>
     </div>
     <div class="rp-actions">
-      <button class="btn sm primary" type="button" data-act="print">列印／存成 PDF</button>
+      <button class="btn sm primary" type="button" data-act="export">下載分析資料</button>
+      <button class="btn sm" type="button" data-act="share" hidden>分享分析資料</button>
+      <button class="btn sm" type="button" data-act="print">列印／存成 PDF</button>
       ${video ? '<button class="btn sm" type="button" data-act="dl">下載正面影片</button>' : ''}
       <button class="btn sm" type="button" data-act="dls" hidden>下載側拍影片</button>
       <button class="btn sm" type="button" data-act="again">再錄一次</button>
@@ -48,6 +51,19 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     </div>`;
   root.appendChild(head);
   head.querySelector('[data-act=print]').onclick = () => window.print();
+  // 分析資料（JSON）：附到 Claude 對話裡請 Claude 分析
+  const exportFile = () => new File([JSON.stringify(buildExport(session, R))], exportFileName(R, session), { type: 'application/json' });
+  head.querySelector('[data-act=export]').onclick = () => {
+    const f = exportFile(), a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const btnShare = head.querySelector('[data-act=share]');
+  try {
+    if (navigator.canShare?.({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] })) {
+      btnShare.hidden = false;
+      btnShare.onclick = async () => { try { await navigator.share({ files: [exportFile()], title: '動作分析資料' }); } catch (e) { if (e?.name !== 'AbortError') alert('這支手機不能直接分享檔案，請改用「下載分析資料」'); } };
+    }
+  } catch {}
   head.querySelector('[data-act=again]').onclick = () => { cleanup(); onAgain?.(); };
   head.querySelector('[data-act=home]').onclick = () => { cleanup(); onHome?.(); };
   const download = (blob, tag) => {
@@ -64,14 +80,14 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const hl = R.headline;
   hero.innerHTML = `<div>${hl ? `<div class="num-label">${esc(hl.label)}</div><div class="num">${esc(hl.value)}<small>${esc(hl.unit)}</small></div>` : '<div class="num-label">沒有偵測到完整動作</div>'}</div>
     <div><div class="counts">${['ok', 'adjust', 'unknown', 'note'].filter((k) => counts[k]).map((k) => `<span class="pill ${k}">${STATUS[k]} ${counts[k]}</span>`).join('')}</div>
-    <p class="method" style="margin:8px 0 0">「可調整」是提示可以再看看的地方；門檻是參考值，不是診斷切點，判讀請以治療師的臨床觀察為準。</p></div>`;
+    <p class="method" style="margin:8px 0 0">${R.test === 'free' ? '自由錄影只記錄角度與骨架，不做自動評估。' : '「可調整」是提示可以再看看的地方；門檻是參考值，不是診斷切點，判讀請以治療師的臨床觀察為準。'}</p></div>`;
   root.appendChild(hero);
 
   // ── 3D 狀態 ──
   if (want3) {
     const b = h('div', 'rp-3d ' + (is3 ? 'ok' : 'warn'));
     b.innerHTML = is3
-      ? `<b>角度是雙鏡 3D 量測值</b>：兩台手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。標「3D」的數值是量測值，誤差範圍見下方「3D 品質」。`
+      ? `<b>角度是雙鏡 3D 量測值</b>：兩台手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。${R.test === 'free' ? '' : '標「3D」的數值是量測值，'}誤差範圍見下方「3D 品質」。`
       : `<b>這次沒有採用 3D，角度是 2D 觀察值</b>：${esc(S3.why || '沒有雙鏡校正資料')}`;
     root.appendChild(b);
   }
@@ -79,6 +95,14 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   // ── 評估結論 ──
   const secItems = h('section', 'rp-sec');
   secItems.innerHTML = '<h3>評估結論</h3>';
+  if (R.test === 'free') {
+    secItems.innerHTML = `<h3>怎麼分析</h3><div class="free-how">
+      <p>自由錄影不做自動評估。要分析時：</p>
+      <ol><li>按上方的「下載分析資料」${navigator.canShare ? '（或「分享分析資料」）' : ''}，存下 JSON 檔。</li>
+      <li>在 Claude 對話裡附上這個檔案，打字說想看什麼，例如「右手伸到高處拿東西時，肩膀有沒有聳肩代償？」</li>
+      <li>需要的話也可以另外下載影片一起附上。</li></ol>
+      <p class="method">檔案裡有每一格的 ${is3 ? '3D 身體座標、' : ''}兩台手機的 2D 關節點、已算好的角度和${want3 ? '校正品質' : '時間對齊資訊'}；不含影像。個案代號建議不要用真實姓名。</p></div>`;
+  }
   const ul = h('ul', 'items');
   const order = { adjust: 0, unknown: 2, ok: 1, note: 3 };
   [...R.items].sort((a, b) => (order[a.status] - order[b.status])).forEach((it) => {
@@ -91,7 +115,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     li.querySelector('.jump')?.addEventListener('click', () => { seek(it.t); player.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     ul.appendChild(li);
   });
-  secItems.appendChild(ul);
+  if (R.test !== 'free') secItems.appendChild(ul);
   root.appendChild(secItems);
 
   // ── 播放器 ──

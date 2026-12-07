@@ -27,6 +27,7 @@ export const LM = {
 const LEG = { L: { sh: 11, hip: 23, kn: 25, an: 27, he: 29, to: 31 }, R: { sh: 12, hip: 24, kn: 26, an: 28, he: 30, to: 32 } };
 
 export const TESTS = {
+  free: { name: '自由錄影', short: '自由錄影' },
   sts: { name: '坐站轉位', short: '坐站' },
   sts5: { name: '五次坐站測試', short: '五次坐站' },
   squat: { name: '深蹲', short: '深蹲' },
@@ -356,7 +357,9 @@ export function analyze(session) {
   const ctx = { N, tSec, ser, test, S, F, near, sideView, sideOK, s3, goT: session.goT != null ? (session.goT - rec0) / 1000 : null };
   const items = createItems(ctx);
   let kf = [], ph = [], reps = [], headline = null;
-  if (test === 'squat') ({ kf, ph, reps, headline } = assessSquat(ctx, items));
+  // 自由錄影：不偵測事件、不自動評估，只留角度與骨架（要分析時下載資料請 Claude 看）
+  if (test === 'free') headline = { label: '自由錄影', value: r1((t1 - t0) / 1000), unit: '秒', status: 'note' };
+  else if (test === 'squat') ({ kf, ph, reps, headline } = assessSquat(ctx, items));
   else ({ kf, ph, reps, headline } = assessTransfer(ctx, items, test === 'sts5'));
 
   return {

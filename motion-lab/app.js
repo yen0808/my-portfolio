@@ -23,14 +23,14 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
 const st = {
-  test: 'sts5', facing: 'environment', label: '', mode: '2d', stereo: null,
+  test: 'free', facing: 'environment', label: '', mode: '2d', stereo: null,
   page: 'setup',
   stream: null, pose: null, raf: 0, lastVT: -1, running: false,
   rec: null,                              // 錄製中的資料
   counter: createRepCounter(), torsoHist: [],
   lastSide: null, sideNearVotes: [],
 };
-try { st.test = localStorage.getItem('motlab.test') || 'sts5'; st.mode = localStorage.getItem('motlab.mode') === '3d' ? '3d' : '2d'; } catch {}
+try { st.test = localStorage.getItem('motlab.test') || 'free'; st.mode = localStorage.getItem('motlab.mode') === '3d' ? '3d' : '2d'; } catch {}
 
 // ───────────── 頁面切換 ─────────────
 function show(page) {
@@ -41,6 +41,7 @@ function show(page) {
 
 // ───────────── 設定頁 ─────────────
 const TIPS = {
+  free: [['什麼動作都可以錄', '不計次、不自動評估；最長 3 分鐘'], ['錄完按「下載分析資料」', '把檔案附到 Claude 對話裡，打字說想看什麼，再請 Claude 分析'], ['聽到長嗶聲再開始動作', '這聲嗶用來對齊兩支影片；全身都要入鏡']],
   sts: [['椅子不要有輪子、靠牆放好', '一般高度約 43–46 公分；腳可以平放地面'], ['可以只做 1–3 次', '會分析每次的前傾、離座、站直與坐下控制'], ['手的位置照平常的方式', '是否用手撐會在報告中標出來']],
   sts5: [['標準做法：雙手交叉抱胸、坐到背靠椅背', '聽到長嗶聲開始，盡快站起坐下 5 次，每次都要站直'], ['計時從口令算到第 5 次站直', '開啟自動停止時，第 5 次站直後會自己結束'], ['旁邊要有人保護', '有跌倒風險的長輩，請治療師站在側邊防護（不要擋到側拍）']],
   squat: [['雙腳與肩同寬、腳尖微朝外', '可以做 3–5 下，速度平穩'], ['正面看膝蓋內夾與左右對稱', '側拍看深度、軀幹與小腿角度、腳跟有沒有離地'], ['穿貼身一點的褲子', '寬褲管會讓膝蓋位置抓不準']],
@@ -343,8 +344,8 @@ function live(w, now) {
   }
   const cnt = st.counter.push(hipH, now);
   if (st.rec) {
-    $('hCount').textContent = cnt.count;
-    if (cnt.justStood) beep(880, 0.06, 0.15);
+    $('hCount').textContent = st.test === 'free' ? '–' : cnt.count;
+    if (cnt.justStood && st.test !== 'free') beep(880, 0.06, 0.15);
     // 五次坐站：第 5 次站直後 1 秒自動停止
     if (st.test === 'sts5' && $('autoStop').checked && st.rec.go && cnt.count >= 5 && cnt.state === 'high' && now - cnt.lastUp > 1000) stopRecording();
   } else $('hCount').textContent = '–';
