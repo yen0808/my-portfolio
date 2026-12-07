@@ -2,6 +2,8 @@
 // 時間對齊：主機定時送 ping（主機時間），這裡回 pong 附上本機時間，主機據此估兩台的時鐘差
 import { PEER_PREFIX, loadPeer } from './peerlink.js';
 import { FILE_META, sendBlob } from './filexfer.js';
+import { createBoardDetector, drawCorners } from './cbcam.js';
+import { getIntrinsics } from './intrstore.js';
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${lite ? 'lite' : 'full'}/float16/1/pose_landmarker_${lite ? 'lite' : 'full'}.task`;
@@ -16,6 +18,8 @@ let pose = null, stream = null, running = false, raf = 0, lastTime = -1;
 let peer = null, conn = null, mediaCall = null, retryTimer = 0, seq = 0, lastNone = 0, wake = null;
 let netState = 'idle', seen = false;
 let recorder = null, recChunks = [], recId = null, recS0 = null, sending = false;
+// 雙鏡校正：主機要求時改成偵測棋盤格（不跑骨架）
+let calibOn = false, calibSeen = 0, det = null, lastCb = null, camTimer = 0, lastCamKey = '';
 
 // ── 代碼 ──
 let code = location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -25,7 +29,28 @@ $('codeInput').addEventListener('input', (e) => { code = e.target.value.toLowerC
 document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
   facing = b.dataset.cam;
   document.querySelectorAll('[data-cam]').forEach((x) => x.classList.toggle('on', x === b));
+  renderIntr();
 }));
+
+// 鏡頭校正狀態（3D 模式要用）
+function renderIntr() {
+  const link = $('intrLink');
+  link.href = `./calib.html?from=side&facing=${facing}${code ? '&code=' + code : ''}`;
+  const w = video.videoWidth, h = video.videoHeight;
+  const it = w ? getIntrinsics(facing, w, h) : null;
+  const any = !w && Object.keys(JSON.parse(localStorage.getItem('motlab.intr.v1') || '{}')).some((k) => k.startsWith(facing + '|'));
+  $('intrState').textContent = it ? `已完成（${w > h ? '橫拿' : '直拿'}・誤差 ${(+it.rms).toFixed(2)} px）`
+    : any ? '已有校正資料（開始側拍後會確認方向是否相符）'
+      : w ? `這個拿法（${w > h ? '橫拿' : '直拿'}）還沒校正` : '還沒校正';
+  $('intrState').className = it || any ? 'ok' : 'warn';
+}
+function sendCam() {
+  if (!conn?.open || !video.videoWidth) return;
+  const w = video.videoWidth, h = video.videoHeight;
+  conn.send({ t: 'cam', w, h, facing, intr: getIntrinsics(facing, w, h) });
+  const key = `${w}x${h}`;
+  if (key !== lastCamKey) { lastCamKey = key; renderIntr(); }
+}
 
 function status(text, hint = '', cls = '') {
   const s = $('status');
@@ -38,6 +63,7 @@ function refreshStatus() {
   if (netState === 'connecting') status('連線主機中…', '', 'warn');
   else if (netState === 'missing') status('找不到主機', '確認代碼，並讓主機的連線視窗保持開著', 'warn');
   else if (netState === 'error') status('連線中斷', '幾秒後自動重連', 'warn');
+  else if (calibOn) status('雙鏡校正中', lastCb?.corners ? '看到棋盤格了' : '還沒看到棋盤格：整張都要入鏡', lastCb?.corners ? 'ok' : 'warn');
   else if (!seen) status('已連線', '還沒看到人：從頭頂到腳跟都要入鏡', 'warn');
   else status('側拍中', '可以把這支手機放著了', 'ok');
 }
@@ -64,9 +90,10 @@ async function connect() {
     }
     const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false });
     conn = c;
-    c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); });
+    c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); sendCam(); clearInterval(camTimer); camTimer = setInterval(sendCam, 3000); });
     c.on('data', (m) => {
       if (m?.t === 'ping') c.send({ t: 'pong', h: m.h, s: performance.now() });
+      else if (m?.t === 'calib') { const was = calibOn; calibOn = !!m.on; calibSeen = performance.now(); if (calibOn && !was) { det = det || createBoardDetector(); sendCam(); } refreshStatus(); }
       else if (m?.t === 'rec') { $('rec').hidden = !m.on; if (m.on) startLocalRec(m.id); else stopLocalRec(m.id); }
     });
     c.on('close', () => { if (conn !== c) return; conn = null; $('rec').hidden = true; if (netState === 'open') netState = 'error'; refreshStatus(); retry(); });
@@ -132,6 +159,7 @@ async function start() {
   try { if (!pose) { status('載入偵測模型中…'); await loadPose(); } }
   catch (e) { console.error(e); status('模型載入失敗', '請檢查網路後重新整理', 'warn'); stopStream(); $('startBtn').disabled = false; return; }
   running = true;
+  renderIntr();
   $('setup').hidden = true; $('codeField').hidden = true; $('stopBtn').hidden = false;
   keepAwake();
   connect();
@@ -196,7 +224,7 @@ function offerSave(blob) {
 
 function stopStream() { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
 function stop() {
-  running = false;
+  running = false; calibOn = false; clearInterval(camTimer);
   cancelAnimationFrame(raf); clearTimeout(retryTimer);
   mediaCall?.close(); mediaCall = null;
   conn?.close(); conn = null; peer?.destroy(); peer = null; netState = 'idle';
@@ -212,6 +240,9 @@ function loop() {
   if (video.readyState < 2 || video.currentTime === lastTime) return;
   lastTime = video.currentTime;
   const now = performance.now();
+  // 主機每 1.5 秒會再送一次校正指令；超過 5 秒沒收到就當作結束
+  if (calibOn && now - calibSeen > 5000) { calibOn = false; refreshStatus(); }
+  if (calibOn) { calibStep(now); return; }
   const r = pose.detectForVideo(video, now);
   const pl = r.landmarks?.[0], pw = r.worldLandmarks?.[0];
   const was = seen;
@@ -234,6 +265,21 @@ function loop() {
     }
   }
   draw(pl);
+}
+
+function calibStep(now) {
+  const w = canvas.width = video.videoWidth || 720, h = canvas.height = video.videoHeight || 1280;
+  ctx.clearRect(0, 0, w, h);
+  if (lastCb?.corners && now - lastCb.t < 600) drawCorners(ctx, lastCb.corners, lastCb.w, lastCb.h, { ox: 0, oy: 0, w, h }, { lw: Math.max(3, w / 200) });
+  if (det.busy) return;
+  const p = det.grab(video, now);
+  if (!p) return;
+  p.then((r) => {
+    const had = !!lastCb?.corners;
+    lastCb = r;
+    if (had !== !!r.corners) refreshStatus();
+    if (calibOn && conn?.open) conn.send({ t: 'cb', s: +r.t.toFixed(1), c: r.corners ? Array.from(r.corners, (v) => Math.round(v * 100) / 100) : null, w: r.w, h: r.h });
+  }).catch((e) => console.warn(e));
 }
 
 function draw(pl) {
@@ -261,3 +307,4 @@ document.addEventListener('visibilitychange', () => {
 $('startBtn').addEventListener('click', start);
 $('stopBtn').addEventListener('click', stop);
 status(code ? '準備好了' : '請輸入代碼', code ? '按「開始側拍」' : '', '');
+renderIntr();

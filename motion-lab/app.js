@@ -8,6 +8,10 @@ import { renderReport } from './report.js';
 import { saveRecord, listRecords, getRecord, deleteRecord } from './store.js';
 import { FILE_META, receiveBlobs } from './filexfer.js';
 import { decodeAudio, sideVideoBase, GO_FREQ, GO_DUR } from './sync.js';
+import { createBoardDetector, computeStereo, drawCorners } from './cbcam.js';
+import { getIntrinsics, allIntrinsics, squareMm, setSquareMm } from './intrstore.js';
+import { scaleIntrinsics, BOARD } from './calib.js';
+import { upFromOrientation } from './stereo.js';
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${lite ? 'lite' : 'full'}/float16/1/pose_landmarker_${lite ? 'lite' : 'full'}.task`;
@@ -19,14 +23,14 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
 const st = {
-  test: 'sts5', facing: 'environment', label: '',
+  test: 'sts5', facing: 'environment', label: '', mode: '2d', stereo: null,
   page: 'setup',
   stream: null, pose: null, raf: 0, lastVT: -1, running: false,
   rec: null,                              // 錄製中的資料
   counter: createRepCounter(), torsoHist: [],
   lastSide: null, sideNearVotes: [],
 };
-try { st.test = localStorage.getItem('motlab.test') || 'sts5'; } catch {}
+try { st.test = localStorage.getItem('motlab.test') || 'sts5'; st.mode = localStorage.getItem('motlab.mode') === '3d' ? '3d' : '2d'; } catch {}
 
 // ───────────── 頁面切換 ─────────────
 function show(page) {
@@ -53,8 +57,35 @@ document.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('clic
 document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
   st.facing = b.dataset.cam;
   document.querySelectorAll('[data-cam]').forEach((x) => x.classList.toggle('on', x === b));
+  renderMode();
 }));
 renderTips();
+
+// ───────────── 2D／3D 模式 ─────────────
+function renderMode() {
+  const is3 = st.mode === '3d';
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === st.mode));
+  $('layout2d').hidden = is3; $('layout3d').hidden = !is3; $('s3Setup').hidden = !is3;
+  $('modeLine').textContent = is3
+    ? '兩台的關節點用三角定位算出真正的 3D 角度（膝、髖、軀幹、膝內夾）。需要先校正：每支手機一次、每次架設一次。'
+    : '側拍看前後方向（膝、髖、軀幹前傾），正面看左右（膝內夾、對稱）。不用校正，但角度是畫面上的投影，側拍要擺正。';
+  $('pairTipB').textContent = is3 ? '側拍放在受測者斜前方' : '側拍放在受測者正側面';
+  $('pairTipS').textContent = is3 ? '和正面這台夾角約 45–60°，全身入鏡' : '和正面這台大約成直角，全身入鏡';
+  $('s3Btn').hidden = !is3; $('controls').classList.toggle('four', is3);
+  $('s3State').hidden = !is3;
+  const mine = Object.entries(allIntrinsics()).filter(([k]) => k.startsWith(st.facing + '|'));
+  $('intrState').textContent = mine.length
+    ? `這台（${st.facing === 'user' ? '前鏡頭' : '後鏡頭'}）已校正：${mine.map(([k, v]) => `${k.split('|')[1].replace('x', '×')}・誤差 ${(+v.rms).toFixed(2)} px`).join('；')}。側拍手機請在它自己的頁面上校正。`
+    : `這台（${st.facing === 'user' ? '前鏡頭' : '後鏡頭'}）還沒做鏡頭校正。側拍手機也要在它自己的頁面上做一次。`;
+  $('intrLink').href = `./calib.html?facing=${st.facing}`;
+  updateS3State();
+}
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+  st.mode = b.dataset.mode; try { localStorage.setItem('motlab.mode', st.mode); } catch {}
+  renderMode();
+}));
+$('squareInput').value = squareMm();
+$('squareInput').addEventListener('change', () => { const v = +$('squareInput').value; if (v >= 10 && v <= 200) { setSquareMm(v); st.stereo = null; updateS3State(); } else $('squareInput').value = squareMm(); });
 
 // ───────────── 側拍連線（主機端）─────────────
 const peerSt = { peer: null, conn: null, code: null, starting: null, latest: null, lastSeq: -1, clock: [], pingTimer: 0, call: null };
@@ -97,7 +128,7 @@ async function ensurePeer() {
 function onConnection(c) {
   if (c.metadata?.kind === FILE_META.kind) { onFileConnection(c); return; }
   if (peerSt.conn) peerSt.conn.close();
-  peerSt.conn = c; peerSt.latest = null; peerSt.lastSeq = -1; peerSt.clock = []; st.sideNearVotes = [];
+  peerSt.conn = c; peerSt.latest = null; peerSt.lastSeq = -1; peerSt.clock = []; st.sideNearVotes = []; peerSt.cam = null;
   c.on('open', () => {
     updatePair();
     clearInterval(peerSt.pingTimer);
@@ -114,6 +145,8 @@ function onConnection(c) {
       peerSt.latest = { w: m.w, n: m.n, a: m.a || 0.5625, s: m.s, recv: now };
       if (st.rec && Number.isFinite(m.s)) { const r = st.rec.side; r.s.push(m.s); r.recv.push(now); r.w.push(m.w); r.n.push(m.n); if (m.a) r.aspect = m.a; }
     } else if (m.t === 'none') peerSt.latest = null;
+    else if (m.t === 'cam' && m.w > 0 && m.h > 0) { peerSt.cam = { w: m.w, h: m.h, facing: m.facing, intr: m.intr || null, recv: now }; }
+    else if (m.t === 'cb' && Number.isFinite(m.s)) onSideBoard(m, now);
     else if (m.t === 'recstart' && m.id) { sideRecs[m.id] = { ...(sideRecs[m.id] || {}), s0: m.s }; }
     else if (m.t === 'recfail' && m.id) { sideRecs[m.id] = { ...(sideRecs[m.id] || {}), fail: m.why || '側拍沒有錄到影片' }; sideFileEvent(m.id); }
     else if (m.t === 'pong' && Number.isFinite(m.h) && Number.isFinite(m.s)) {
@@ -228,10 +261,12 @@ async function startCamera() {
   st.running = true; st.counter.reset(); st.torsoHist = [];
   $('recBtn').disabled = false;
   updatePair();
+  updateS3State();
   keepAwake();
   loop();
 }
 function stopCamera() {
+  if (s3.on || !$('calibPanel').hidden) closeCalib();
   st.running = false; cancelAnimationFrame(st.raf);
   st.stream?.getTracks().forEach((t) => t.stop()); st.stream = null; $('video').srcObject = null;
   wake?.release().catch(() => {}); wake = null;
@@ -249,6 +284,7 @@ function loop() {
   if (v.readyState < 2 || v.currentTime === st.lastVT) return;
   st.lastVT = v.currentTime;
   const now = performance.now();
+  if (s3.on) { calibFrame(v, now); drawSidePip(); return; }
   const r = st.pose.detectForVideo(v, now);
   const pl = r.landmarks?.[0], pw = r.worldLandmarks?.[0];
   let w = null, n = null;
@@ -315,7 +351,7 @@ function live(w, now) {
 
   let s = null, src = '';
   const L = peerSt.latest;
-  if (L && sideFresh()) {
+  if (L && sideFresh() && st.mode !== '3d') {
     st.sideNearVotes.push(L.w); if (st.sideNearVotes.length > 60) st.sideNearVotes.shift();
     s = sideFrame(L.n, L.w, L.a, nearSide(st.sideNearVotes));
     src = `側拍（${nearSide(st.sideNearVotes) === 'L' ? '左' : '右'}腿）`;
@@ -324,10 +360,215 @@ function live(w, now) {
   if (s && s.vis > 0.4) { $('hKnee').textContent = deg(s.knee); $('hHip').textContent = deg(s.hip); $('hTrunk').textContent = deg(s.trunk); }
   else if (f) {
     $('hKnee').textContent = deg((f.kneeL + f.kneeR) / 2); $('hHip').textContent = deg((f.hipL + f.hipR) / 2); $('hTrunk').textContent = deg(f.trunk);
-    src = '正面推估（前後方向不準，建議加側拍）';
+    src = st.mode === '3d' ? '正面推估（即時用；錄完的報告會用兩台算 3D）' : '正面推估（前後方向不準，建議加側拍）';
   } else { $('hKnee').textContent = $('hHip').textContent = $('hTrunk').textContent = '—'; src = '還沒看到人：請讓全身入鏡'; }
   $('hSrc').textContent = '角度來源：' + src + '・膝角、髖角 180° 為伸直';
 }
+
+// ───────────── 雙鏡校正（每次架設一次）─────────────
+//   兩台同時偵測棋盤格 → 用兩台的時鐘差把側拍的偵測結果內插到主機的時間 → 挑「停穩、位置不同」的 20 組
+//   → 背景執行緒算兩台的相對位置；同時記錄主機手機的重力方向（定義「往上」）
+const S3_TARGET = 20, S3_MIN = 15;
+const s3 = { why: {}, on: false, det: null, host: [], side: [], acc: [], ori: [], timer: 0, resend: 0, computing: false, lastAcc: 0, lastHostSeen: 0, lastSideSeen: 0, intr1: null, intr2: null, size1: null, size2: null };
+
+function currentStereo() {
+  const c = st.stereo, v = $('video');
+  if (!c) return null;
+  if (c.size1?.[0] !== v.videoWidth || c.size1?.[1] !== v.videoHeight) return null;
+  if (peerSt.cam && (c.size2?.[0] !== peerSt.cam.w || c.size2?.[1] !== peerSt.cam.h)) return null;
+  return c;
+}
+function updateS3State() {
+  const el = $('s3State');
+  if (st.mode !== '3d') { el.hidden = true; return; }
+  el.hidden = false;
+  const c = st.stereo;
+  if (!c) { el.className = 's3-state warn'; el.textContent = '3D：這次架設還沒做雙鏡校正（沒做的話報告會改用 2D）'; return; }
+  const v = $('video');
+  if (st.running && !currentStereo()) { el.className = 's3-state warn'; el.textContent = '3D：畫面方向或解析度和校正時不同，請重新做雙鏡校正'; return; }
+  el.className = 's3-state ' + (c.rms <= 1 ? 'ok' : 'warn');
+  el.textContent = `3D：已校正・誤差 ${c.rms.toFixed(2)} px・兩台相距 ${c.baseline.toFixed(2)} m・夾角 ${Math.round(c.axisDeg)}°・${new Date(c.date).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' })}${c.up ? '' : '・沒有重力感測（改用站姿定義垂直）'}`;
+  void v;
+}
+
+async function startStereoCalib() {
+  const v = $('video');
+  if (st.rec) return;
+  const w = v.videoWidth, h = v.videoHeight;
+  const i1 = getIntrinsics(st.facing, w, h);
+  const problems = [];
+  if (!i1) problems.push(`這台手機（${st.facing === 'user' ? '前鏡頭' : '後鏡頭'}、${w > h ? '橫拿' : '直拿'}）還沒做鏡頭校正：回設定頁按「校正這台的鏡頭」`);
+  if (!peerSt.conn?.open) problems.push('還沒連上側拍手機：按「側拍」連線');
+  const cam = peerSt.cam;
+  const i2 = cam?.intr ? scaleIntrinsics(cam.intr, cam.w, cam.h) : null;
+  if (peerSt.conn?.open && !i2) problems.push('側拍手機還沒做鏡頭校正：在側拍手機頁面按「鏡頭校正」（用和現在同一個拿法）');
+  if (problems.length) { showCalibPanel(); $('cbHint').innerHTML = '還不能做雙鏡校正：<br>' + problems.map((p) => '・' + p).join('<br>'); $('cbDone').disabled = true; $('cbDone').textContent = '完成'; return; }
+  // iOS 要使用者按按鈕時才能要重力感測權限
+  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) { console.warn('orientation', e); }
+  Object.assign(s3, { why: {}, on: true, host: [], side: [], acc: [], ori: [], computing: false, lastAcc: 0, intr1: i1, intr2: i2, size1: [w, h], size2: [cam.w, cam.h] });
+  s3.det = s3.det || createBoardDetector();
+  window.addEventListener('deviceorientation', onOri);
+  sendCalib(true);
+  clearInterval(s3.resend); s3.resend = setInterval(() => sendCalib(true), 1500);
+  clearInterval(s3.timer); s3.timer = setInterval(pairUp, 250);
+  showCalibPanel();
+  $('cbRes').hidden = true; $('cbDone').textContent = '完成'; $('cbCancel').textContent = '取消';
+  updateCalibUI('拿著棋盤格站在受測者的位置，朝向兩台手機中間，慢慢移動、每個位置停一下。');
+}
+function showCalibPanel() {
+  $('calibPanel').hidden = false; $('recBtn').disabled = true;
+  $('calibPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function sendCalib(on) { if (peerSt.conn?.open) peerSt.conn.send({ t: 'calib', on }); }
+function onOri(e) { if (Number.isFinite(e.beta) && Number.isFinite(e.gamma)) { s3.ori.push([e.beta, e.gamma]); if (s3.ori.length > 600) s3.ori.shift(); } }
+function endCalibMode() {
+  s3.on = false; clearInterval(s3.timer); clearInterval(s3.resend); sendCalib(false);
+  window.removeEventListener('deviceorientation', onOri);
+}
+function closeCalib() {
+  endCalibMode();
+  $('calibPanel').hidden = true; $('recBtn').disabled = !st.running;
+  updateS3State();
+}
+
+function calibFrame(v, now) {
+  // 只畫棋盤格，不跑骨架
+  const c = $('overlay'), ctx = c.getContext('2d');
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  ctx.clearRect(0, 0, W, H);
+  const last = s3.host[s3.host.length - 1];
+  if (last && now - last.t < 600) drawCorners(ctx, last.c, last.w, last.h, fitBox(W, H, v.videoWidth / v.videoHeight), { lw: 2 * dpr, color: now - s3.lastAcc < 400 ? '#facc15' : '#22c55e' });
+  if (s3.computing || s3.det.busy) return;
+  const p = s3.det.grab(v, now);
+  if (p) p.then((r) => {
+    if (!s3.on || !r.corners) return;
+    s3.lastHostSeen = performance.now();
+    s3.host.push({ t: r.t, c: r.corners, w: r.w, h: r.h, done: false });
+    if (s3.host.length > 240) s3.host.shift();
+  }).catch((e) => console.warn(e));
+}
+function onSideBoard(m, now) {
+  if (!s3.on) return;
+  if (m.c) s3.lastSideSeen = now;
+  s3.side.push({ s: m.s, c: m.c ? Float32Array.from(m.c) : null, w: m.w, h: m.h });
+  if (s3.side.length > 400) s3.side.shift();
+}
+const centered = (a) => { let x = 0, y = 0; const n = a.length / 2; for (let i = 0; i < n; i++) { x += a[i * 2]; y += a[i * 2 + 1]; } return [x / n, y / n]; };
+const shapeDisp = (a, b) => { const [ax, ay] = centered(a), [bx, by] = centered(b); let s = 0; const n = a.length / 2; for (let i = 0; i < n; i++) s += Math.hypot(a[i * 2] - ax - b[i * 2] + bx, a[i * 2 + 1] - ay - b[i * 2 + 1] + by); return s / n; };
+const meanDisp = (a, b) => { let s = 0; const n = a.length / 2; for (let i = 0; i < n; i++) s += Math.hypot(a[i * 2] - b[i * 2], a[i * 2 + 1] - b[i * 2 + 1]); return s / n; };
+function pairUp() {
+  if (!s3.on || s3.computing) return;
+  const ck = clockOffset(peerSt.clock);
+  if (ck && s3.side.length) {
+    const sideT = s3.side.map((d) => d.s - ck.offset);
+    const latest = Math.max(...sideT);
+    const maxV1 = 0.08 * Math.min(...s3.size1) / 720, maxV2 = 0.08 * Math.min(...s3.size2) / 720;   // 像素／毫秒
+    const diag1 = Math.hypot(...s3.size1);
+    for (let k = 0; k < s3.host.length; k++) {
+      const h = s3.host[k];
+      if (h.done || h.t > latest - 30) continue;
+      h.done = true;
+      const prev = s3.host[k - 1];
+      const no = (k) => { s3.why[k] = (s3.why[k] || 0) + 1; };
+      if (!prev || h.t - prev.t > 450) { no('gap'); continue; }
+      if (meanDisp(h.c, prev.c) / (h.t - prev.t) > maxV1) { no('moving'); continue; }
+      // 側拍：找主機時間前後最近的兩次偵測，內插到主機的時間
+      let a = -1, b = -1;
+      for (let j = 0; j < sideT.length; j++) {
+        if (!s3.side[j].c) continue;
+        if (sideT[j] <= h.t && (a < 0 || sideT[j] > sideT[a])) a = j;
+        if (sideT[j] >= h.t && (b < 0 || sideT[j] < sideT[b])) b = j;
+      }
+      let c2 = null;
+      if (a >= 0 && b >= 0 && sideT[b] - sideT[a] < 400) {
+        const A = s3.side[a].c, B = s3.side[b].c, dt = sideT[b] - sideT[a];
+        if (dt > 0 && meanDisp(A, B) / dt > maxV2) { no('sideMoving'); continue; }
+        const f = dt > 0 ? (h.t - sideT[a]) / dt : 0;
+        c2 = A.map((v, i) => v + (B[i] - v) * f);
+      } else {
+        const j = a >= 0 && Math.abs(sideT[a] - h.t) < 40 ? a : b >= 0 && Math.abs(sideT[b] - h.t) < 40 ? b : -1;
+        if (j < 0) { no('noSide'); continue; }
+        c2 = s3.side[j].c;
+      }
+      if (s3.side[a >= 0 ? a : b].w !== s3.size2[0] || s3.side[a >= 0 ? a : b].h !== s3.size2[1]) continue;
+      // 新的一組要和已收的不一樣：位置移動夠多，或棋盤格的傾斜／轉向（扣掉平移後的形狀）不同
+      if (!s3.acc.every((p) => meanDisp(p.c1, h.c) > 0.03 * diag1 || shapeDisp(p.c1, h.c) > 0.012 * diag1 || shapeDisp(p.c2, c2) > 0.012 * Math.hypot(...s3.size2))) { no('dup'); continue; }
+      s3.acc.push({ c1: h.c, c2, t: h.t });
+      s3.lastAcc = performance.now();
+      try { navigator.vibrate?.(25); } catch {}
+    }
+  }
+  const n = s3.acc.length;
+  const now = performance.now(), hostSees = now - s3.lastHostSeen < 700, sideSees = now - s3.lastSideSeen < 900;
+  let hint;
+  if (!ck) hint = '還在對兩台的時鐘，請稍等一下…';
+  else if (!hostSees && !sideSees) hint = '兩台都還沒看到棋盤格：拿到受測者站的位置，整張朝向兩台手機中間。';
+  else if (!sideSees) hint = '側拍還沒看到棋盤格：稍微轉向側拍手機，整張（含白邊）都要入鏡。';
+  else if (!hostSees) hint = '正面還沒看到棋盤格：稍微轉向正面手機。';
+  else if (now - s3.lastAcc < 1200) hint = `收到第 ${n} 組。換個位置：高一點、低一點、左右移一點，或轉個角度再停一下。`;
+  else hint = '兩台都看到了，停住不動一下…（動太快的畫面不會採用）';
+  updateCalibUI(hint);
+  if (n >= S3_TARGET) finishStereoCalib();
+}
+function updateCalibUI(hint) {
+  const n = s3.acc.length, now = performance.now();
+  $('cbCount').textContent = `${n} / ${S3_TARGET}`;
+  $('cbBar').style.width = `${Math.min(100, n / S3_TARGET * 100)}%`;
+  const hs = now - s3.lastHostSeen < 700, ss = now - s3.lastSideSeen < 900;
+  $('cbHost').textContent = `正面：${hs ? '看到棋盤格' : '沒看到'}`; $('cbHost').className = hs ? 'ok' : '';
+  $('cbSide').textContent = `側拍：${ss ? '看到棋盤格' : '沒看到'}`; $('cbSide').className = ss ? 'ok' : '';
+  $('cbDone').disabled = n < S3_MIN || s3.computing;
+  $('cbDone').textContent = n < S3_MIN ? `完成（至少 ${S3_MIN} 組）` : '完成';
+  if (hint) $('cbHint').textContent = hint;
+}
+async function finishStereoCalib() {
+  if (!s3.on || s3.computing || s3.acc.length < S3_MIN) return;
+  s3.computing = true;
+  const pairs = s3.acc.slice(), ori = s3.ori.slice();
+  endCalibMode();
+  $('cbDone').disabled = true;
+  $('cbHint').textContent = `計算中…（${pairs.length} 組）`;
+  const square = squareMm() / 1000;
+  let r;
+  try { r = await computeStereo(pairs, s3.intr1, s3.intr2, square); }
+  catch (e) { console.error(e); r = { error: '計算失敗' }; }
+  s3.computing = false;
+  if (r.error) { $('cbHint').textContent = `${r.error}，請按「重做」再試一次。`; showCalibResult(null); return; }
+  const med = (k) => { const a = ori.map((o) => o[k]).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : NaN; };
+  const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+  const up = ori.length >= 5 ? upFromOrientation(med(0), med(1), angle, st.facing) : null;
+  const sane = r.baseline > 0.3 && r.baseline < 10 && r.axisDeg > 15 && r.axisDeg < 130;
+  const verdict = !sane || r.rms > 2 ? 'fail' : r.rms > 1 ? 'warn' : 'ok';
+  const cal = { intr1: s3.intr1, intr2: s3.intr2, R: r.R, t: r.t, rms: r.rms, n: r.n, dropped: r.dropped, square, up, baseline: r.baseline, axisDeg: r.axisDeg,
+    size1: s3.size1, size2: s3.size2, facing: st.facing, date: new Date().toISOString(), verdict };
+  if (verdict !== 'fail') st.stereo = cal;
+  showCalibResult(cal, sane);
+}
+function showCalibResult(c, sane = true) {
+  const box = $('cbRes');
+  box.hidden = false;
+  $('cbDone').textContent = '好'; $('cbDone').disabled = false; $('cbCancel').textContent = '重做';
+  if (!c) { box.innerHTML = ''; return; }
+  const txt = c.verdict === 'ok' ? ['ok', '通過', '小於 1 像素，可以開始錄 3D 了。']
+    : c.verdict === 'warn' ? ['adjust', '誤差偏高', '在 1–2 像素之間：可以用，但報告的 3D 數值會比較不準；建議重做（動作慢一點、每個位置停穩）。']
+      : ['unknown', '沒有通過', !sane ? '算出來的兩台距離或夾角不合理，可能是兩台看到的棋盤格方向對不上。請確認兩台都用同一張棋盤格、整張入鏡，再重做。' : '誤差大於 2 像素，請重做：慢慢移動、每個位置停穩，並確認手機沒有被碰到。'];
+  box.innerHTML = `<div class="label">雙鏡校正結果</div>
+    <div class="big">${c.rms.toFixed(2)} <small style="font-size:14px;color:var(--sub)">像素</small> <span class="pill ${txt[0]}">${txt[1]}</span></div>
+    <p style="margin:4px 0 0">${txt[2]}</p>
+    <dl><dt>兩台相距</dt><dd>${c.baseline.toFixed(2)} 公尺</dd><dt>鏡頭夾角</dt><dd>${Math.round(c.axisDeg)}°（建議 45–60°）</dd>
+    <dt>使用組數</dt><dd>${c.n} 組${c.dropped ? `（剔除 ${c.dropped} 組）` : ''}</dd>
+    <dt>垂直方向</dt><dd>${c.up ? '主機手機的重力感測' : '沒有重力感測資料，報告會用受測者站直時的身體軸線'}</dd>
+    <dt>棋盤格</dt><dd>每格 ${(c.square * 1000).toFixed(1)} mm</dd></dl>`;
+  $('cbHint').textContent = c.verdict === 'fail' ? '' : '手機現在開始不要再動；被碰到就要重做雙鏡校正。';
+  updateS3State();
+}
+$('s3Btn').addEventListener('click', () => { if (s3.on || !$('calibPanel').hidden) return; startStereoCalib(); });
+$('cbDone').addEventListener('click', () => { if (s3.on) finishStereoCalib(); else closeCalib(); });
+$('cbCancel').addEventListener('click', () => {
+  if ($('cbCancel').textContent === '重做') { closeCalib(); startStereoCalib(); } else closeCalib();
+});
 
 // ───────────── 錄製 ─────────────
 let actx = null;
@@ -355,6 +596,8 @@ function grabThumb(v, t) {
 }
 
 async function startRecording() {
+  if (s3.on || !$('calibPanel').hidden) return;
+  if (st.mode === '3d' && !currentStereo() && !confirm('這次架設還沒做雙鏡校正（或畫面方向改變了），報告會改用 2D 數值。仍要錄嗎？')) return;
   beep(600, 0.01, 0.001);                 // 讓 iOS 先解鎖聲音
   const now = performance.now();
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -362,8 +605,9 @@ async function startRecording() {
     id, start: now, rec0: now, go: false, goT: null, lastThumb: 0, thumbs: [], chunks: [], recorder: null, mime: '',
     live: null,                            // 主機錄下的側拍即時畫面
     sideOn: !!peerSt.conn?.open,
-    front: { t: [], w: [], n: [], aspect: 0.75 },
-    side: { s: [], recv: [], w: [], n: [], aspect: 0.5625 },
+    front: { t: [], w: [], n: [], aspect: 0.75, size: [$('video').videoWidth, $('video').videoHeight] },
+    side: { s: [], recv: [], w: [], n: [], aspect: 0.5625, size: peerSt.cam ? [peerSt.cam.w, peerSt.cam.h] : null },
+    stereo: st.mode === '3d' ? currentStereo() : null,
     clock: [...peerSt.clock],
   };
   st.counter.reset();
@@ -436,8 +680,9 @@ async function stopRecording(reason) {
   show('busy');
   $('busyText').textContent = reason || '分析中…';
   await new Promise((r) => setTimeout(r, 60));
+  if (peerSt.cam && rec.side) rec.side.size = rec.side.size || [peerSt.cam.w, peerSt.cam.h];
   const session = {
-    v: 1, id: rec.id, test: st.test, label: st.label, date: new Date().toISOString(),
+    v: 1, id: rec.id, test: st.test, label: st.label, date: new Date().toISOString(), mode: st.mode, stereo: rec.stereo,
     front: rec.front, side: rec.side.s.length > 20 ? rec.side : null,
     clock, goT: rec.goT, rec0: rec.rec0,
   };
@@ -504,7 +749,7 @@ $('recBtn').addEventListener('click', () => (st.rec ? stopRecording() : startRec
 $('backBtn').addEventListener('click', () => { stopCamera(); show('setup'); updatePair(); });
 $('demoBtn').addEventListener('click', async () => {
   const { makeDemoSession } = await import('./demo.js');
-  const session = makeDemoSession(st.test);
+  const session = makeDemoSession(st.test, { stereo: st.mode === '3d' });
   session.label = '示範資料（模擬）';
   const result = analyze(session);
   await finishReport(session, result, null, [], false);
@@ -544,4 +789,6 @@ async function openHistory() {
 $('historyBtn').addEventListener('click', openHistory);
 $('histClose').addEventListener('click', () => $('historyDialog').close());
 
+renderMode();
 if (params.has('demo')) $('demoBtn').click();
+if (params.has('debug')) window.__motlab = { st, s3, peerSt };

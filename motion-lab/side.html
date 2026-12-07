@@ -45,6 +45,9 @@
   ul.tips span { color: var(--sub); font-size: 13px; }
   .rec { background: #dc2626; color: #fff; border-radius: 6px; padding: 8px 12px; font-size: 14px; margin: 0 0 16px; text-align: center; }
   .rec[hidden] { display: none; }
+  .intr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--sub); }
+  .intr-row b.ok { color: #15803d; font-weight: 500; } .intr-row b.warn { color: #b45309; font-weight: 500; }
+  .btn.sm { font-size: 13px; padding: 7px 12px; text-decoration: none; white-space: nowrap; }
   .note { border-left: 2px solid var(--blue); padding: 2px 0 2px 10px; font-size: 13px; color: var(--sub); line-height: 1.7; margin: 16px 0 0; }
 </style>
 </head>
@@ -52,7 +55,7 @@
 <main>
   <div class="label">MOTION LAB · SIDE CAMERA</div>
   <h1>側拍手機</h1>
-  <p class="sub">從正側面拍全身，幫主機看前後方向的角度</p>
+  <p class="sub">和主機一起拍全身：2D 模式放正側面，3D 模式放斜前方</p>
 
   <div class="status" id="status"><i></i><b>還沒開始</b><span></span></div>
   <div class="rec" id="rec" hidden>● 主機錄製中，請不要移動這支手機</div>
@@ -69,6 +72,7 @@
       <button class="btn" type="button" data-cam="user">前鏡頭</button>
     </div>
     <button class="btn primary" id="startBtn" type="button">開始側拍</button>
+    <div class="intr-row"><span>鏡頭校正（3D 模式要做一次）：<b id="intrState">—</b></span><a class="btn sm" id="intrLink" href="./calib.html?from=side">鏡頭校正</a></div>
   </div>
 
   <div class="view" id="view" hidden>
@@ -78,7 +82,8 @@
   <button class="btn" id="stopBtn" type="button" hidden style="width:100%">停止</button>
 
   <ul class="tips" style="margin-top:16px">
-    <li><b>放在受測者的正側面，約 2.5–3 公尺</b><span>跟正面那台大約成直角；全身都要入鏡，從頭頂到腳跟、連椅子一起</span></li>
+    <li><b>2D 模式：放在受測者的正側面，約 2.5–3 公尺</b><span>跟正面那台大約成直角；全身都要入鏡，從頭頂到腳跟、連椅子一起</span></li>
+    <li><b>3D 模式：放在受測者的斜前方，跟正面那台夾角約 45–60°</b><span>離受測者和正面那台差不多遠；這支手機要先做過一次「鏡頭校正」，架好後由主機發起「3D 校正」</span></li>
     <li><b>用腳架固定、手機保持水平</b><span>鏡頭大約在髖部高度，直放或橫放都可以；錄製開始後就不要再動</span></li>
     <li><b>受測者近側的腿不要被椅腳、桌子擋住</b><span>側拍主要看膝、髖角度和軀幹前傾</span></li>
   </ul>

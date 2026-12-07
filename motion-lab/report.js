@@ -1,6 +1,7 @@
 // 分析報告：評估結論、影片＋骨架同步播放、角度曲線、每一下、關鍵影格；可列印成 PDF
 import { TESTS, LM } from './analyze.js';
-import { drawPose, drawAngle, fitBox } from './draw.js';
+import { drawPose, drawAngle, fitBox, BONES } from './draw.js';
+import { toBody, KEY_JOINTS, QC as QC3D } from './stereo.js';
 
 const STATUS = { ok: '符合', adjust: '可調整', unknown: '無法判斷', note: '紀錄' };
 const COLORS = { knee: '#257de0', hip: '#f47230', trunk: '#00b894' };
@@ -9,6 +10,8 @@ const LEG = { L: [11, 23, 25, 27, 29, 31], R: [12, 24, 26, 28, 30, 32] };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+const f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : '—');
+const cm = (b) => (b && Number.isFinite(b.len) ? `${(b.len * 100).toFixed(1)} cm${b.outlier > 0.02 ? `（${Math.round(b.outlier * 100)}% 畫面偏離）` : ''}` : '—');
 const deg = (v) => (Number.isFinite(v) ? Math.round(v) + '°' : '—');
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
@@ -19,9 +22,12 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const test = TESTS[R.test] || { name: R.test };
   const d = new Date(session.date);
   const near = R.near === 'L' ? '左' : '右';
-  const sideTxt = R.cams === 'dual'
-    ? `正面＋側拍（看${near}腿；側拍角度：${{ side: '正側面', slight: '稍微偏斜', oblique: '太斜，矢狀面項目改為無法判斷' }[R.sideView] || '—'}）`
-    : '只有正面';
+  const S3 = R.stereo || { used: false };
+  const is3 = S3.used;
+  const want3 = session.mode === '3d' || !!session.stereo;
+  const sideTxt = R.cams !== 'dual' ? '只有正面'
+    : is3 ? `正面＋側拍・雙鏡 3D（兩台相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°）`
+      : `正面＋側拍（看${near}腿；側拍角度：${{ side: '正側面', slight: '稍微偏斜', oblique: '太斜，矢狀面項目改為無法判斷' }[R.sideView] || '—'}）`;
   const syncTxt = R.cams !== 'dual' ? '' : R.sync.method.includes('motion')
     ? `兩台時間：先用時鐘校正，再用動作曲線微調 ${Math.round(R.sync.lagMs)} ms（吻合度 ${Math.round((R.sync.corr || 0) * 100)}%）`
     : `兩台時間：只用時鐘校正（動作曲線比對不夠明確${R.sync.corr != null ? `，吻合度 ${Math.round(R.sync.corr * 100)}%` : ''}），誤差約 ±${Math.round((R.sync.rttMs || 100) / 2)} ms`;
@@ -61,6 +67,15 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     <p class="method" style="margin:8px 0 0">「可調整」是提示可以再看看的地方；門檻是參考值，不是診斷切點，判讀請以治療師的臨床觀察為準。</p></div>`;
   root.appendChild(hero);
 
+  // ── 3D 狀態 ──
+  if (want3) {
+    const b = h('div', 'rp-3d ' + (is3 ? 'ok' : 'warn'));
+    b.innerHTML = is3
+      ? `<b>角度是雙鏡 3D 量測值</b>：兩台手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。標「3D」的數值是量測值，誤差範圍見下方「3D 品質」。`
+      : `<b>這次沒有採用 3D，角度是 2D 觀察值</b>：${esc(S3.why || '沒有雙鏡校正資料')}`;
+    root.appendChild(b);
+  }
+
   // ── 評估結論 ──
   const secItems = h('section', 'rp-sec');
   secItems.innerHTML = '<h3>評估結論</h3>';
@@ -69,7 +84,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   [...R.items].sort((a, b) => (order[a.status] - order[b.status])).forEach((it) => {
     const li = h('li');
     li.innerHTML = `<div><span class="pill ${it.status}">${STATUS[it.status]}</span></div>
-      <div class="body"><span class="nm">${esc(it.name)}</span>${it.value ? `<span class="val">${esc(it.value)}</span>` : ''}${it.t != null ? `<button class="jump no-print" type="button">▶ ${f1(it.t)} 秒</button>` : ''}
+      <div class="body"><span class="nm">${esc(it.name)}</span>${it.value ? `<span class="val">${esc(it.value)}</span>` : ''}${it.src && want3 ? `<span class="pill src ${it.src === '3D' ? 'd3' : ''}" title="${it.src === '3D' ? '雙鏡 3D 量測值' : '單鏡 2D 觀察值'}">${it.src === '3D' ? '3D 量測' : '2D 觀察'}</span>` : ''}${it.t != null ? `<button class="jump no-print" type="button">▶ ${f1(it.t)} 秒</button>` : ''}
       ${it.ref ? `<div class="ref">參考：${esc(it.ref)}</div>` : ''}
       ${it.suggest ? `<div class="sug">${esc(it.suggest)}</div>` : ''}
       ${it.why ? `<div class="why">${esc(it.why)}</div>` : ''}</div>`;
@@ -95,7 +110,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const cF = h('canvas'), cS = h('canvas');
   paneF.appendChild(cF); paneS.appendChild(cS);
   paneF.appendChild(h('div', 'cap', video ? '正面影片' : '正面骨架'));
-  paneS.appendChild(h('div', 'cap', R.cams === 'dual' ? `側拍骨架（${near}腿）` : '沒有側拍'));
+  paneS.appendChild(h('div', 'cap', R.cams === 'dual' ? (is3 ? '側拍骨架' : `側拍骨架（${near}腿）`) : '沒有側拍'));
   player.append(paneF, paneS);
   const sideSync = h('p', 'side-sync no-print'), sideStatus = h('p', 'side-status no-print');
   sideStatus.hidden = true;
@@ -105,12 +120,30 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   secPlay.append(player, tr, angles, sideSync, sideStatus);
   root.appendChild(secPlay);
 
+  // ── 3D 骨架（可拖曳旋轉，跟著播放時間）──
+  let view3 = null;
+  if (S3.P && S3.frame) {
+    const sec3 = h('section', 'rp-sec no-print');
+    sec3.innerHTML = `<h3>3D 骨架</h3><p class="method" style="margin:-6px 0 8px">兩台手機三角定位出來的關節點，拖曳可以旋轉。地板格線每格 25 公分；橘色是受測者的右側、藍色是左側。${is3 ? '' : '這次品質不足、沒有採用 3D 數值，僅供檢查。'}</p>`;
+    const wrap = h('div', 'v3');
+    const cv = h('canvas'); cv.setAttribute('aria-label', '3D 骨架，可拖曳旋轉');
+    const btns = h('div', 'v3-btns', '<button class="btn sm" type="button" data-v="front">正面</button><button class="btn sm" type="button" data-v="side">側面</button><button class="btn sm" type="button" data-v="oblique">斜看</button><button class="btn sm" type="button" data-v="top">俯視</button>');
+    wrap.append(cv, btns);
+    sec3.appendChild(wrap);
+    root.appendChild(sec3);
+    view3 = createView3D(cv, S3, R);
+    btns.addEventListener('click', (e) => { const v = e.target.dataset?.v; if (v) view3.preset(v); });
+  }
+
   // ── 角度曲線 ──
   const secChart = h('section', 'rp-sec');
-  secChart.innerHTML = `<h3>角度曲線</h3><div class="legend">${Object.keys(COLORS).map((k) => `<span><i style="background:${COLORS[k]}"></i>${NAMES[k]}</span>`).join('')}<span style="color:var(--sub)">（${R.ser.sagSrc === 'side' ? '側拍' : '正面推估，前後方向僅供參考'}；膝角、髖角 180° 為伸直）</span></div>`;
+  const srcTxt = R.ser.sagSrc === 'stereo' ? '實線：雙鏡 3D 量測值' : R.ser.sagSrc === 'side' ? '側拍 2D' : '正面推估，前後方向僅供參考';
+  secChart.innerHTML = `<h3>角度曲線</h3><div class="legend">${Object.keys(COLORS).map((k) => `<span><i style="background:${COLORS[k]}"></i>${NAMES[k]}</span>`).join('')}<span style="color:var(--sub)">（${srcTxt}；膝角、髖角 180° 為伸直${R.ser.sagSrc === 'stereo' ? '；軀幹前傾為矢狀面角度，往前為正' : ''}）</span></div>`
+    + (R.ser.d2 ? `<label class="check no-print" style="margin:0 0 6px"><input type="checkbox" id="ghost2d"> 顯示 2D 對照（虛線：${R.ser.d2.src === 'side' ? '側拍 2D' : '正面單鏡推估'}）</label>` : '');
   const wrap1 = h('div', 'chart-wrap'), tip = h('div', 'tip'); tip.hidden = true;
   const cw = Math.min(900, (root.clientWidth || 900));
-  const chart = buildChart(R, { keys: ['knee', 'hip', 'trunk'], yMin: 0, yMax: 180, yTicks: [0, 45, 90, 135, 180], unit: '°', height: cw < 600 ? 220 : 260, width: cw });
+  const chart = buildChart(R, { keys: ['knee', 'hip', 'trunk'], yMin: 0, yMax: 180, yTicks: [0, 45, 90, 135, 180], unit: '°', height: cw < 600 ? 220 : 260, width: cw, ghost: R.ser.d2 || null });
+  secChart.querySelector('#ghost2d')?.addEventListener('change', (e) => chart.showGhost(e.target.checked));
   wrap1.append(chart.svg, tip);
   secChart.appendChild(wrap1);
   const sub = h('div', 'legend', `<span style="margin-top:14px"><i style="background:#52525b"></i>重心高度（腳踝到髖的垂直距離 ÷ 軀幹長，越高代表站得越直）</span>`);
@@ -161,9 +194,36 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     root.appendChild(secKf);
   }
 
+  // ── 3D 品質 ──
+  if (want3 && S3.coverage != null) {
+    const sec = h('section', 'rp-sec');
+    const pct = (v) => (Number.isFinite(v) ? Math.round(v * 100) + '%' : '—');
+    const jc = S3.jointCov || {};
+    const pairs = [['肩', 11, 12], ['髖', 23, 24], ['膝', 25, 26], ['踝', 27, 28]];
+    const bs = S3.boneStats || {};
+    const upTxt = { sensor: '正面手機的重力感測', posture: '受測者站直時的腿部軸線（校正時沒有重力感測資料）', camera: '假設正面手機是水平的（沒有重力感測，也找不到站直的畫面）' }[S3.upSrc] || '—';
+    sec.innerHTML = `<h3>3D 品質</h3>
+      <table class="reps q3"><tbody>
+        <tr><th>是否採用 3D</th><td>${is3 ? '採用' : '沒有採用：' + esc(S3.why)}</td></tr>
+        <tr><th>鏡頭校正誤差</th><td>正面 ${f2(S3.rms1)} px・側拍 ${f2(S3.rms2)} px（通過標準 0.5 px 以下）</td></tr>
+        <tr><th>雙鏡校正誤差</th><td>${f2(S3.calibRms)} px（通過標準 1 px 以下）・兩台相距 ${f1(S3.baseline)} 公尺・夾角 ${Math.round(S3.axisDeg)}°</td></tr>
+        <tr><th>垂直方向</th><td>${esc(upTxt)}</td></tr>
+        <tr><th>關節點重投影誤差</th><td>中位數 ${f1(S3.medErr)} px（單點上限 ${f1(S3.thr)} px，超過不採用）</td></tr>
+        <tr><th>主要關節有效比例</th><td>${pct(S3.coverage)}（需要 ${Math.round(QC3D.coverage * 100)}% 以上）</td></tr>
+        ${pairs.map(([n, l, r]) => `<tr><th>　${n}（左／右）</th><td>${pct(jc[l])}／${pct(jc[r])}</td></tr>`).join('')}
+        <tr><th>大腿長（左／右）</th><td>${cm(bs['左大腿'])}／${cm(bs['右大腿'])}</td></tr>
+        <tr><th>小腿長（左／右）</th><td>${cm(bs['左小腿'])}／${cm(bs['右小腿'])}</td></tr>
+        ${S3.swapped ? `<tr><th>側拍左右修正</th><td>${S3.swapped} 格偵測到側拍把左右認反，已自動對調</td></tr>` : ''}
+        <tr><th>誤差範圍</th><td>尚未完成量角器實測驗證。完成驗證後，這裡會列出膝、髖、軀幹角度的實測誤差。</td></tr>
+      </tbody></table>
+      <p class="method" style="margin-top:8px">有效比例的分母是兩台同時有拍到人的時間；骨段長度是整段錄影的中位數，偏離超過 10% 的畫面不採用。</p>`;
+    root.appendChild(sec);
+  }
+
   // ── 方法與出處 ──
   const secM = h('section', 'rp-sec');
   secM.innerHTML = `<h3>方法與限制</h3><div class="method">
+    ${is3 ? '<p>雙鏡 3D：兩支手機先各自做鏡頭校正（棋盤格、Zhang 法，算焦距與變形量），每次架設再一起看棋盤格算出兩台的相對位置。錄完後把兩台同一時間的關節點去除鏡頭變形，用三角定位算出空間座標；兩台可見度都 ≥ 0.6、重投影誤差在上限內的點才採用，5 格以內的缺口內插，再做 6 Hz 零相位濾波。膝、髖是三點夾角（180° 為伸直），軀幹前傾、小腿前傾是投影到受測者矢狀面後和垂直線的夾角，膝蓋內夾是投影到額狀面的角度。</p>' : ''}
     <p>正面與側拍手機各自用 MediaPipe Pose 偵測 33 個關節點。錄完後先校正兩台的時間差，再重新取樣到每秒 30 格、做零相位低通濾波（6 Hz），避免曲線延遲。矢狀面（膝、髖角、軀幹前傾、小腿角度、腳跟、腳的位置）用側拍的 2D 座標；額狀面（膝蓋內夾、左右對稱、用手撐）與重心高度用正面。</p>
     <p>時間對齊：主機每秒和側拍手機對一次時鐘，錄完再用兩台各自看到的重心高度曲線比對微調關節點資料。兩支影片另外用「開始」口令的嗶聲對齊；找不到嗶聲時改用時鐘估計。</p>
     <p>手機姿勢估計的角度誤差約 ±5–10°（側拍正對時較小，偏斜或遮擋時較大）；接近門檻的結果請保守解讀，被遮擋的時段會標成「無法判斷」。</p>
@@ -230,8 +290,9 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     range.value = i; tm.textContent = `${f1(cur)} 秒`;
     drawFront(cF, i); drawSide(cS, i, 0, !!sVid);
     syncSide(!!vid && !vid.paused);
-    chart.cursor(i); chart2.cursor(i);
+    chart.cursor(i); chart2.cursor(i); view3?.draw(i);
     angles.innerHTML = `<span>膝 <b>${deg(R.ser.knee[i])}</b></span><span>髖 <b>${deg(R.ser.hip[i])}</b></span><span>軀幹前傾 <b>${deg(R.ser.trunk[i])}</b></span>`
+      + (R.ser.sagSrc === 'stereo' && Number.isFinite(R.ser.kneeL3[i]) ? `<span>膝 左 <b>${deg(R.ser.kneeL3[i])}</b> 右 <b>${deg(R.ser.kneeR3[i])}</b></span>` : '')
       + `<span>重心高度 <b>${f1(R.ser.hipH[i])}</b></span>${R.test === 'squat' && Number.isFinite(R.ser.fppaL[i]) ? `<span>膝內夾 左 <b>${deg(R.ser.fppaL[i])}</b> 右 <b>${deg(R.ser.fppaR[i])}</b></span>` : ''}`;
   }
   function seek(sec) {
@@ -264,6 +325,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   };
   const ro = new ResizeObserver(() => setTime(cur));
   ro.observe(paneF);
+  view3?.onChange(() => view3.draw(idxAt(cur)));
   function cleanup() { cancelAnimationFrame(raf); ro.disconnect(); vid?.pause(); sVid?.pause(); }
   setTime(TS);
   if (sideVid) setSideVideo(sideVid);
@@ -331,7 +393,7 @@ function nearestThumb(thumbs, hostT) {
 }
 
 // ───────────── 圖表（SVG，單一 y 軸）─────────────
-function buildChart(R, { keys, yMin, yMax, yTicks, unit, height, width, colors = COLORS, labels = true }) {
+function buildChart(R, { keys, yMin, yMax, yTicks, unit, height, width, colors = COLORS, labels = true, ghost = null }) {
   const NS = 'http://www.w3.org/2000/svg';
   // 用實際寬度當 viewBox，手機上字才不會被縮到看不清楚
   const Wd = Math.round(Math.max(340, Math.min(900, width || 900))), Ht = height, ml = 40, mr = labels ? 64 : 12, mt = 14, mb = 26;
@@ -361,6 +423,16 @@ function buildChart(R, { keys, yMin, yMax, yTicks, unit, height, width, colors =
   for (const kf of R.keyframes || []) {
     s += `<line x1="${X(kf.i)}" x2="${X(kf.i)}" y1="${mt}" y2="${Ht - mb}" stroke="#a1a1aa" stroke-dasharray="3 3"/>`;
   }
+  const pathOf = (arr) => {
+    let d = '', pen = false;
+    for (let i = 0; i < N; i++) { const v = arr[i]; if (!Number.isFinite(v)) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${X(i).toFixed(1)},${Y(Math.max(yMin, Math.min(yMax, v))).toFixed(1)}`; pen = true; }
+    return d;
+  };
+  if (ghost) {
+    s += '<g class="ghost" style="display:none">';
+    for (const k of keys) if (ghost[k]) s += `<path d="${pathOf(ghost[k])}" fill="none" stroke="${colors[k]}" stroke-width="1.6" stroke-dasharray="5 4" opacity=".75"/>`;
+    s += '</g>';
+  }
   for (const k of keys) {
     const arr = R.ser[k]; let dpath = '', pen = false, lastI = -1;
     for (let i = 0; i < N; i++) {
@@ -378,6 +450,7 @@ function buildChart(R, { keys, yMin, yMax, yTicks, unit, height, width, colors =
   const api = {
     svg, onPick: null, onHover: null,
     cursor(i) { const x = X(i); cur.setAttribute('x1', x); cur.setAttribute('x2', x); },
+    showGhost(on) { const g = svg.querySelector('.ghost'); if (g) g.style.display = on ? '' : 'none'; },
   };
   const idxFromEvent = (e) => {
     const r = svg.getBoundingClientRect();
@@ -392,5 +465,78 @@ function buildChart(R, { keys, yMin, yMax, yTicks, unit, height, width, colors =
     api.onHover(i, X(i) / Wd * r.width, y / Ht * r.height);
   });
   hit.addEventListener('pointerleave', () => api.onHover?.(null));
+  return api;
+}
+
+// ───────────── 3D 骨架檢視（正交投影，拖曳旋轉）─────────────
+const VIEWS = { front: [0, 8], side: [90, 8], oblique: [-40, 16], top: [0, 80] };
+function createView3D(canvas, S3, R) {
+  let yaw = VIEWS.oblique[0], pitch = VIEWS.oblique[1], cb = null, drag = null, lastI = 0;
+  const { P, valid, frame } = S3;
+  const N = R.N;
+  // 先轉成身體座標，並找出範圍
+  const B = new Float32Array(N * 33 * 3).fill(NaN);
+  for (let g = 0; g < N; g++) for (let k = 0; k < 33; k++) {
+    if (!valid[g * 33 + k]) continue;
+    const o = (g * 33 + k) * 3, q = toBody([P[o], P[o + 1], P[o + 2]], frame);
+    B[o] = q[0]; B[o + 1] = q[1]; B[o + 2] = q[2];
+  }
+  const LEFT = new Set([11, 13, 15, 23, 25, 27, 29, 31]);
+  const api = {
+    preset(v) { [yaw, pitch] = VIEWS[v]; cb?.(); },
+    onChange(f) { cb = f; },
+    draw(i) {
+      lastI = i;
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      const W = Math.round(canvas.clientWidth * dpr) || 600, H = Math.round(canvas.clientHeight * dpr) || 400;
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      const cy = Math.cos(yaw * Math.PI / 180), sy = Math.sin(yaw * Math.PI / 180), cp = Math.cos(pitch * Math.PI / 180), sp = Math.sin(pitch * Math.PI / 180);
+      const sc = Math.min(W, H) * 0.42 / 1.0;
+      const prj = (x, y, z) => { const x1 = x * cy - z * sy, z1 = x * sy + z * cy; return [W / 2 - x1 * sc, H * 0.86 - (y * cp - z1 * sp) * sc + (pitch > 45 ? -H * 0.35 : 0)]; };
+      // 地板
+      ctx.strokeStyle = '#e4e4e7'; ctx.lineWidth = 1 * dpr;
+      for (let k = -4; k <= 4; k++) {
+        const a = prj(k * 0.25, 0, -1), b = prj(k * 0.25, 0, 1), c = prj(-1, 0, k * 0.25), d = prj(1, 0, k * 0.25);
+        ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.moveTo(...c); ctx.lineTo(...d); ctx.stroke();
+      }
+      // 面向
+      ctx.strokeStyle = '#a1a1aa'; ctx.lineWidth = 2 * dpr;
+      const f0 = prj(0, 0, 0.35), f1 = prj(0, 0, 0.75);
+      ctx.beginPath(); ctx.moveTo(...f0); ctx.lineTo(...f1); ctx.stroke();
+      ctx.fillStyle = '#a1a1aa'; ctx.font = `${11 * dpr}px "Noto Sans TC", sans-serif`; ctx.textAlign = 'center';
+      ctx.fillText('前方', f1[0], f1[1] + 14 * dpr);
+      const pt = (k) => { const o = (i * 33 + k) * 3; return Number.isFinite(B[o]) ? [B[o], B[o + 1], B[o + 2]] : null; };
+      ctx.lineCap = 'round';
+      for (const [a, b] of BONES) {
+        const A = pt(a), C = pt(b);
+        if (!A || !C) continue;
+        ctx.strokeStyle = LEFT.has(a) && LEFT.has(b) ? '#257de0' : !LEFT.has(a) && !LEFT.has(b) ? '#f47230' : '#18181b';
+        ctx.lineWidth = 4 * dpr;
+        ctx.beginPath(); ctx.moveTo(...prj(...A)); ctx.lineTo(...prj(...C)); ctx.stroke();
+      }
+      ctx.fillStyle = '#18181b';
+      for (const k of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) { const A = pt(k); if (!A) continue; const [x, y] = prj(...A); ctx.beginPath(); ctx.arc(x, y, 3.2 * dpr, 0, Math.PI * 2); ctx.fill(); }
+      const nose = pt(0);
+      if (nose) { const [x, y] = prj(...nose); ctx.strokeStyle = '#18181b'; ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.arc(x, y, 9 * dpr, 0, Math.PI * 2); ctx.stroke(); }
+      // 膝角
+      ctx.font = `600 ${12 * dpr}px Inter, "Noto Sans TC", sans-serif`; ctx.textAlign = 'left';
+      for (const [k, arr, c] of [[25, R.ser.kneeL3, '#257de0'], [26, R.ser.kneeR3, '#f47230']]) {
+        const A = pt(k); if (!A || !Number.isFinite(arr?.[i])) continue;
+        const [x, y] = prj(...A); ctx.fillStyle = c; ctx.fillText(Math.round(arr[i]) + '°', x + 8 * dpr, y + 4 * dpr);
+      }
+      if (![11, 23, 25, 27].some((k) => pt(k))) { ctx.fillStyle = '#a1a1aa'; ctx.font = `${13 * dpr}px "Noto Sans TC", sans-serif`; ctx.textAlign = 'center'; ctx.fillText('這一格沒有 3D 資料', W / 2, H / 2); }
+    },
+  };
+  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw, pitch }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    yaw = drag.yaw - (e.clientX - drag.x) * 0.5;
+    pitch = Math.max(-10, Math.min(85, drag.pitch + (e.clientY - drag.y) * 0.4));
+    api.draw(lastI);
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
   return api;
 }

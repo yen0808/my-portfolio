@@ -12,7 +12,9 @@
 //
 // 角度慣例沿用 video-pose-analysis 技能：膝角、髖角是「夾角」，180° 為完全伸直。
 
-export const FPS = 30;
+import { FPS, filtfilt, smoothBlock } from './dsp.js';
+import { reconstruct, bodyFrame, angles3D, stereoReady, QC as QC3D, KEY_JOINTS } from './stereo.js';
+export { FPS, filtfilt };
 const DT = 1000 / FPS;
 const MAX_GAP = 260;                 // 毫秒：兩筆資料間隔超過就當作缺資料
 const D = 180 / Math.PI;
@@ -230,54 +232,6 @@ function resample(times, frames, len, grid) {
   return { data: out, valid };
 }
 
-// 二階巴特沃斯低通（雙線性轉換），前後各跑一次＝零相位
-function butter2(fc, fs) {
-  const K = Math.tan(Math.PI * fc / fs), q = Math.SQRT2, n = 1 / (1 + q * K + K * K);
-  const b0 = K * K * n;
-  return { b: [b0, 2 * b0, b0], a: [1, 2 * (K * K - 1) * n, (1 - q * K + K * K) * n] };
-}
-function lfilter(c, x) {
-  const y = new Float64Array(x.length);
-  const [b0, b1, b2] = c.b, [, a1, a2] = c.a;
-  // 以第一點當作穩態初值，減少開頭暫態
-  let x1 = x[0], x2 = x[0], y1 = x[0], y2 = x[0];
-  for (let i = 0; i < x.length; i++) {
-    const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
-  }
-  return y;
-}
-export function filtfilt(x, fc = 6, fs = FPS) {
-  const c = butter2(fc, fs), N = x.length;
-  if (N < 12) return Float64Array.from(x);
-  const pad = Math.min(N - 1, 15);
-  const ext = new Float64Array(N + 2 * pad);
-  for (let i = 0; i < pad; i++) ext[i] = 2 * x[0] - x[pad - i];
-  for (let i = 0; i < N; i++) ext[pad + i] = x[i];
-  for (let i = 0; i < pad; i++) ext[pad + N + i] = 2 * x[N - 1] - x[N - 2 - i];
-  let y = lfilter(c, ext); y.reverse(); y = lfilter(c, y); y.reverse();
-  return y.subarray(pad, pad + N);
-}
-// 只在連續有效段裡濾波（不把缺資料抹進正確段落）
-function smoothBlock(data, valid, len, skipEvery = 0) {
-  const n = valid.length;
-  let i = 0;
-  while (i < n) {
-    if (!valid[i]) { i++; continue; }
-    let j = i; while (j < n && valid[j]) j++;
-    if (j - i >= 12) {
-      for (let k = 0; k < len; k++) {
-        if (skipEvery && k % skipEvery === skipEvery - 1) continue;   // 可見度不濾
-        const col = new Float64Array(j - i);
-        for (let g = i; g < j; g++) col[g - i] = data[g * len + k];
-        const f = filtfilt(col);
-        for (let g = i; g < j; g++) data[g * len + k] = f[g - i];
-      }
-    }
-    i = j;
-  }
-}
-
 // ───────────────────────── 主流程 ─────────────────────────
 export function analyze(session) {
   const { test } = session;
@@ -319,11 +273,11 @@ export function analyze(session) {
     }
     const Sw = resample(sT, sideRaw.w, 132, grid), Sn = resample(sT, sideRaw.n, 66, grid);
     const sValid = Uint8Array.from(Sw.valid, (v, i) => v & Sn.valid[i]);
-    S = { w: Sw.data, n: Sn.data, valid: sValid, aspect: sideRaw.aspect || 0.5625 };
+    S = { w: Sw.data, n: Sn.data, nRaw: Float32Array.from(Sn.data), valid: sValid, aspect: sideRaw.aspect || 0.5625 };
     smoothBlock(S.w, S.valid, 132, 4); smoothBlock(S.n, S.valid, 66);
     sync.coverage = r0(100 * sValid.reduce((a, b) => a + b, 0) / N);
   }
-  const F = { w: Fw.data, n: Fn.data, valid: fValid, aspect: front.aspect || 0.75 };
+  const F = { w: Fw.data, n: Fn.data, nRaw: Float32Array.from(Fn.data), valid: fValid, aspect: front.aspect || 0.75 };
   smoothBlock(F.w, F.valid, 132, 4); smoothBlock(F.n, F.valid, 66);
 
   // ── 逐格序列 ──
@@ -393,10 +347,13 @@ export function analyze(session) {
     ser.heel[g] /= torsoPxMed; ser.footAhead[g] /= torsoPxMed;
   }
 
+  // ── 雙鏡 3D：有校正資料、兩台都看得清楚時，矢狀面與額狀面的角度改用 3D ──
+  const s3 = stereoStep(session, { N, F, S, sideRaw, ser, front });
+
   // 重心高度缺格：短缺口線性補
   fillGaps(ser.hipH, 10);
 
-  const ctx = { N, tSec, ser, test, S, F, near, sideView, sideOK, goT: session.goT != null ? (session.goT - rec0) / 1000 : null };
+  const ctx = { N, tSec, ser, test, S, F, near, sideView, sideOK, s3, goT: session.goT != null ? (session.goT - rec0) / 1000 : null };
   const items = createItems(ctx);
   let kf = [], ph = [], reps = [], headline = null;
   if (test === 'squat') ({ kf, ph, reps, headline } = assessSquat(ctx, items));
@@ -404,7 +361,7 @@ export function analyze(session) {
 
   return {
     test, N, fps: FPS, t: tSec, ser, near, sideView, sideRatio: r1(sideRatio * 100) / 100,
-    sync, items: items.list, keyframes: kf, phases: ph, reps, headline,
+    sync, items: items.list, keyframes: kf, phases: ph, reps, headline, stereo: s3,
     cams: S ? 'dual' : 'front', duration: r1((t1 - t0) / 1000),
     frontW: F.w, frontN: F.n, frontValid: F.valid, frontAspect: F.aspect,
     sideW: S?.w ?? null, sideN: S?.n ?? null, sideValid: S?.valid ?? null, sideAspect: S?.aspect ?? null,
@@ -421,6 +378,36 @@ function fillGaps(a, maxLen) {
   }
 }
 
+// 雙鏡 3D：重建、品質控制、決定要不要採用；採用時把 2D 序列留著做對照
+function stereoStep(session, { N, F, S, sideRaw, ser, front }) {
+  if (!session.stereo) return { used: false, why: S ? '這次沒有雙鏡校正資料，角度用 2D' : '' };
+  if (!S) return { used: false, why: '這次沒有側拍資料，無法做 3D' };
+  const rec = reconstruct({ N, fn: F.nRaw, fw: F.w, fv: F.valid, sn: S.nRaw, sw: S.w, sv: S.valid,
+    size1: front.size, size2: sideRaw.size, calib: session.stereo });
+  if (!rec.ok) return { used: false, why: rec.why, stale: !!rec.stale, medErr: rec.medErr };
+  const frame = bodyFrame(rec, session.stereo.up);
+  const a = angles3D(rec, frame);
+  const info = {
+    coverage: rec.coverage, fullCoverage: rec.fullCoverage, medErr: rec.medErr, thr: rec.thr, swapped: rec.swapped,
+    jointCov: rec.jointCov, boneStats: rec.boneStats, upSrc: frame.upSrc, calibRms: session.stereo.rms,
+    rms1: session.stereo.intr1?.rms, rms2: session.stereo.intr2?.rms, baseline: session.stereo.baseline, axisDeg: session.stereo.axisDeg,
+    P: rec.P, valid: rec.valid, frame, torso: a.torso,
+  };
+  if (rec.coverage < QC3D.coverage) {
+    return { ...info, used: false, why: `兩台都看得清楚主要關節的時間只有 ${Math.round(rec.coverage * 100)}%（需要 ${Math.round(QC3D.coverage * 100)}% 以上），這次的角度改用 2D` };
+  }
+  const m2 = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? (x + y) / 2 : Number.isFinite(x) ? x : y);
+  const both = (A, B) => Float32Array.from({ length: N }, (_, g) => m2(A[g], B[g]));
+  ser.d2 = { knee: ser.knee, hip: ser.hip, trunk: ser.trunk, src: ser.sagSrc };
+  ser.knee = both(a.kneeL, a.kneeR); ser.hip = both(a.hipL, a.hipR); ser.trunk = a.trunk;
+  ser.tibia = both(a.tibiaL, a.tibiaR); ser.heel = both(a.heelL, a.heelR); ser.footAhead = both(a.footL, a.footR);
+  ser.kneeL3 = a.kneeL; ser.kneeR3 = a.kneeR; ser.fppaL = a.fppaL; ser.fppaR = a.fppaR;
+  ser.trunkSide = a.trunkSide; ser.hipL = a.hipL; ser.hipR = a.hipR;
+  ser.visSag = Float32Array.from(ser.knee, (v) => (Number.isFinite(v) ? 1 : 0));
+  ser.sagSrc = 'stereo';
+  return { ...info, used: true, why: '' };
+}
+
 // ───────────────────────── 評估項目 ─────────────────────────
 function createItems(c) {
   const list = [];
@@ -431,8 +418,8 @@ function createItems(c) {
     // need：side 要側拍才看得準｜front 要正面｜any
     add({ id, name, status, value = '', ref = '', suggest = '', why = '', t = null, need = 'any', win = null, visArr = null }) {
       if (need === 'side') {
-        if (c.ser.sagSrc !== 'side' && status !== 'note') { status = 'unknown'; why = c.S ? '側拍角度太斜（看起來像正面），這項看不準；請把側拍手機擺在身體正側面' : '這項要有側拍手機才看得出來（單靠正面估不準前後方向）'; value = value && status === 'unknown' ? value + '（僅供參考）' : value; }
-        else if (c.sideView === 'slight' && (status === 'ok' || status === 'adjust')) why = (why ? why + '；' : '') + '側拍稍微偏斜，數值僅供參考';
+        if (c.ser.sagSrc !== 'side' && c.ser.sagSrc !== 'stereo' && status !== 'note') { status = 'unknown'; why = !c.S ? '這項要有側拍手機才看得出來（單靠正面估不準前後方向）' : c.s3?.why && session3D(c) ? `這次沒有採用 3D（${c.s3.why}），側拍放斜前方時單靠 2D 看不準這項` : '側拍角度太斜（看起來像正面），這項看不準；請把側拍手機擺在身體正側面'; value = value && status === 'unknown' ? value + '（僅供參考）' : value; }
+        else if (c.ser.sagSrc === 'side' && c.sideView === 'slight' && (status === 'ok' || status === 'adjust')) why = (why ? why + '；' : '') + '側拍稍微偏斜，數值僅供參考';
       }
       const va = visArr || (need === 'side' ? c.ser.visSag : c.ser.visFront);
       if (win && va) {
@@ -442,10 +429,14 @@ function createItems(c) {
           else if (status === 'note') why = (why ? why + '；' : '') + '這段大多被遮擋，僅供參考';
         } else if (!Number.isFinite(m) && status !== 'note') { status = 'unknown'; why = '這段時間沒有拍到相關關節'; }
       }
-      list.push({ id, name, status, value, ref, suggest: status === 'adjust' ? suggest : '', why, t: T(t), need });
+      // 數值來源：角度類的項目標出是雙鏡 3D 量測值還是單鏡 2D 觀察值
+      const src = !/°/.test(value) || status === 'unknown' ? '' : c.ser.sagSrc === 'stereo' ? '3D' : '2D';
+      list.push({ id, name, status, value, ref, suggest: status === 'adjust' ? suggest : '', why, t: T(t), need, src });
     },
   };
 }
+
+const session3D = (c) => c.s3 && c.s3.why && !/沒有雙鏡校正資料/.test(c.s3.why);
 
 function levels(h) { const lo = pct(Array.from(h), 8), hi = pct(Array.from(h), 92); return { lo, hi, r: hi - lo }; }
 
@@ -530,12 +521,12 @@ function assessTransfer(c, it, five) {
       suggest: '雙腳可往後收到膝蓋下方再起身，能減少需要的前傾與肌力。', t: so, need: 'side', win: [so, so] });
     const e2 = Math.min(N - 1, en + Math.round(0.3 * fps));
     const kn = at(ser.knee, e2), hp = at(ser.hip, e2), tr = at(ser.trunk, e2);
-    // 側拍 2D 站直時膝角多在 170° 上下；只有正面 3D 時常讀到 150–165°，門檻放寬
-    const kTh = c.ser.sagSrc === 'side' ? 160 : 150, hTh = c.ser.sagSrc === 'side' ? 160 : 155;
+    // 側拍 2D 與雙鏡 3D 站直時膝角多在 170° 上下；只有正面單鏡 3D 時常讀到 150–165°，門檻放寬
+    const kTh = c.ser.sagSrc === 'front3d' ? 150 : 160, hTh = c.ser.sagSrc === 'front3d' ? 155 : 160;
     const upright = kn >= kTh && hp >= hTh && tr <= 15;
     it.add({ id: `sts_end${k}`, name: '坐到站：最後是否站直' + tag, status: upright ? 'ok' : 'adjust',
       value: `膝約 ${r0(kn)}°、髖約 ${r0(hp)}°、軀幹 ${r0(tr)}°`, ref: `膝 ≥ ${kTh}°、髖 ≥ ${hTh}°、軀幹 15° 內`,
-      suggest: '站起後髖或膝未完全伸直，可提示「臀部夾緊、站高」。', t: e2, win: [en, e2], visArr: ser.sagSrc === 'side' ? ser.visSag : ser.visFront });
+      suggest: '站起後髖或膝未完全伸直，可提示「臀部夾緊、站高」。', t: e2, win: [en, e2], visArr: ser.sagSrc !== 'front3d' ? ser.visSag : ser.visFront });
     const diffs = []; for (let i = so; i <= en; i++) diffs.push(Math.abs(ser.kneeL3[i] - ser.kneeR3[i]));
     const asym = mean(diffs);
     it.add({ id: `sts_sym${k}`, name: '坐到站：左右膝對稱' + tag, status: asym <= 15 ? 'ok' : 'adjust', value: `平均差約 ${r0(asym)}°`, ref: '左右差 15° 內',
@@ -648,7 +639,7 @@ function assessSquat(c, it) {
   const kn = ser.knee[b];
   it.add({ id: 'sq_depth', name: '下蹲深度（最低點膝角）', status: kn <= 100 ? 'ok' : kn <= 120 ? 'note' : 'adjust', value: `約 ${r0(kn)}°`, ref: '約 90–100° 為大腿接近水平',
     suggest: '蹲得偏淺；若目標是功能性下蹲可逐步加深。', why: kn > 100 && kn <= 120 ? '中等深度，依訓練目的判斷' : '', t: b, win: [b, b],
-    visArr: ser.sagSrc === 'side' ? ser.visSag : ser.visFront });
+    visArr: ser.sagSrc !== 'front3d' ? ser.visSag : ser.visFront });
   const tib = ser.tibia[b], d = ser.trunk[b] - tib;
   const st = Math.abs(d) <= 15 ? 'ok' : d > 15 ? 'adjust' : 'note';
   it.add({ id: 'sq_trunk', name: '軀幹與小腿角度一致', status: st, value: `軀幹 ${r0(ser.trunk[b])}°、小腿 ${r0(tib)}°`, ref: '兩者相差 15° 內',

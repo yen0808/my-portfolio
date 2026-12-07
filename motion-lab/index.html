@@ -37,8 +37,17 @@
   </section>
 
   <section class="block">
+    <div class="label">分析方式</div>
+    <div class="seg" role="group" aria-label="分析方式" id="modeSeg">
+      <button class="btn on" type="button" data-mode="2d">2D・側拍放正側面</button>
+      <button class="btn" type="button" data-mode="3d">3D・側拍放斜前方</button>
+    </div>
+    <p class="cap-line" id="modeLine"></p>
+  </section>
+
+  <section class="block">
     <div class="label">擺位</div>
-    <div class="layout">
+    <div class="layout" id="layout2d">
       <svg viewBox="0 0 260 130" aria-label="俯視擺位示意：正面手機在受測者前方，側拍手機在受測者正側面" role="img">
         <rect x="0.5" y="0.5" width="259" height="129" rx="8" fill="#fff" stroke="#e4e4e7"/>
         <text x="12" y="20" font-size="10" fill="#a1a1aa">俯視圖</text>
@@ -57,6 +66,41 @@
       </svg>
       <p class="cap-line">兩台都要拍到頭頂到腳跟、鏡頭約在髖部高度、保持水平；兩台大約成直角。</p>
     </div>
+    <div class="layout" id="layout3d" hidden>
+      <svg viewBox="0 0 260 150" aria-label="俯視擺位示意：正面手機在受測者正前方，側拍手機在受測者斜前方，兩台夾角 45 到 60 度" role="img">
+        <rect x="0.5" y="0.5" width="259" height="149" rx="8" fill="#fff" stroke="#e4e4e7"/>
+        <text x="12" y="20" font-size="10" fill="#a1a1aa">俯視圖</text>
+        <rect x="108" y="102" width="44" height="34" rx="4" fill="#f4f4f5" stroke="#d4d4d8"/>
+        <text x="130" y="146" text-anchor="middle" font-size="10" fill="#71717a">椅子</text>
+        <circle cx="130" cy="104" r="9" fill="#18181b"/>
+        <path d="M123 96 L137 96" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
+        <path d="M130 88 L130 42" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <path d="M124 90 L80 47" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <path d="M130 70 A 34 34 0 0 0 106 80" fill="none" stroke="#2563eb" stroke-width="1.2"/>
+        <text x="100" y="66" font-size="10" fill="#2563eb">45–60°</text>
+        <rect x="114" y="20" width="32" height="20" rx="3" fill="#18181b"/>
+        <text x="130" y="34" text-anchor="middle" font-size="10" fill="#fff">正面</text>
+        <rect x="52" y="28" width="32" height="20" rx="3" fill="#2563eb" transform="rotate(-45 68 38)"/>
+        <text x="68" y="42" text-anchor="middle" font-size="10" fill="#fff">側拍</text>
+        <text x="182" y="58" font-size="10" fill="#71717a">兩台離受測者</text>
+        <text x="182" y="72" font-size="10" fill="#71717a">都約 2.5–3 m</text>
+      </svg>
+      <p class="cap-line">正面手機在受測者正前方；側拍手機在受測者的斜前方（左前或右前都可以），兩台夾角約 45–60°、離受測者差不多遠。鏡頭約在髖部高度，全身入鏡，用腳架固定。</p>
+    </div>
+  </section>
+
+  <section class="block" id="s3Setup" hidden>
+    <div class="label">3D 需要的校正</div>
+    <ul class="tips">
+      <li><b>1. 兩支手機各做一次「鏡頭校正」</b><span id="intrState">每支手機只要做一次，結果存在那支手機裡。</span></li>
+      <li><b>2. 每次架好手機後做「雙鏡校正」</b><span>開鏡頭、連上側拍後，在即時畫面按「3D 校正」，在受測者站的位置揮棋盤格約 10 秒。手機被碰到就要重做。</span></li>
+    </ul>
+    <div class="pair-row">
+      <a class="btn" id="intrLink" href="./calib.html">校正這台的鏡頭</a>
+      <a class="btn" href="./board.html" target="_blank" rel="noopener">列印棋盤格（A3）</a>
+    </div>
+    <div class="label" style="margin-top:14px">棋盤格每格邊長（印好後量一下）</div>
+    <div class="pair-row"><input id="squareInput" class="text" type="number" inputmode="decimal" min="10" max="200" step="0.5" style="max-width:120px;margin-top:0"> <span class="pair-state">mm（標準 A3 印法是 42 mm）</span></div>
   </section>
 
   <section class="block">
@@ -110,11 +154,26 @@
   </div>
   <p class="hud-src" id="hSrc">角度來源：—</p>
 
-  <div class="controls">
+  <div class="controls" id="controls">
     <button class="btn rec" id="recBtn" type="button" disabled>開始錄製</button>
     <button class="btn" id="pairBtn2" type="button">側拍</button>
+    <button class="btn" id="s3Btn" type="button" hidden>3D 校正</button>
     <button class="btn" id="backBtn" type="button">結束</button>
   </div>
+  <p class="s3-state" id="s3State" hidden></p>
+
+  <!-- 雙鏡校正 -->
+  <section class="calib-panel" id="calibPanel" hidden>
+    <div class="label">雙鏡校正</div>
+    <div class="prog"><div class="bar"><i id="cbBar"></i></div><b id="cbCount">0 / 20</b></div>
+    <div class="cb-who"><span id="cbHost">正面：—</span><span id="cbSide">側拍：—</span></div>
+    <p class="hint" id="cbHint">拿著棋盤格站在受測者的位置，朝向兩台手機中間，慢慢移動、每個位置停一下。</p>
+    <div class="cb-res" id="cbRes" hidden></div>
+    <div class="row">
+      <button class="btn primary" id="cbDone" type="button" disabled>完成</button>
+      <button class="btn" id="cbCancel" type="button">取消</button>
+    </div>
+  </section>
   <label class="check"><input type="checkbox" id="autoStop" checked> 五次坐站：第 5 次站直後自動停止</label>
   <p class="note" id="liveTip">按「開始錄製」後會倒數 3 秒，聽到高音長嗶聲（畫面同時閃白）才開始動作；這聲嗶也用來對齊兩支影片，手機音量請開大。即時數字是給你現場看的，正式數值以錄完後的報告為準。</p>
 </main>
@@ -137,7 +196,7 @@
   <p class="state" id="pairDlgState">準備連線…</p>
   <ul class="tips">
     <li><b>兩支手機最好連同一個 Wi-Fi</b><span>行動網路有時候連不上</span></li>
-    <li><b>側拍放在受測者正側面</b><span>和正面這台大約成直角，全身入鏡</span></li>
+    <li><b id="pairTipB">側拍放在受測者正側面</b><span id="pairTipS">和正面這台大約成直角，全身入鏡</span></li>
   </ul>
   <div class="dlg-actions">
     <button class="btn" id="pairDrop" type="button">中斷側拍</button>

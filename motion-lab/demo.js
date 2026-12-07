@@ -105,8 +105,100 @@ function project(P, cam, r, noise) {
   return { w, n };
 }
 
+// ───────────── 雙鏡 3D 模式：兩台真的針孔鏡頭（含畸變），側拍放斜前方 ─────────────
+// 世界座標用 (l, u, f)：往人的左、往上、往前（右手座標系）
+const W3 = (p) => [p[2], p[1], p[0]];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const nrm = (a) => { const L = Math.hypot(...a); return a.map((v) => v / L); };
+const mv = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
+function lookAt(C, target) {                         // 世界 → 鏡頭的旋轉（列＝鏡頭的 x 右、y 下、z 前）
+  const z = nrm(sub3(target, C)), x = nrm(crs([0, -1, 0], z)), y = crs(z, x);
+  return [...x, ...y, ...z];
+}
+function camOf(C, target, intr) { return { C, R: lookAt(C, target), intr }; }
+function projPx(cam, Xw) {
+  const X = mv(cam.R, sub3(Xw, cam.C)), x = X[0] / X[2], y = X[1] / X[2];
+  const [k1, k2] = cam.intr.d, r2 = x * x + y * y, f = 1 + k1 * r2 + k2 * r2 * r2;
+  return [cam.intr.fx * x * f + cam.intr.cx, cam.intr.fy * y * f + cam.intr.cy];
+}
+export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true } = {}) {
+  const I1 = { fx: 1010, fy: 1008, cx: 362, cy: 636, d: [0.06, -0.12, 0, 0, 0], w: 720, h: 1280, rms: 0.31 };
+  const I2 = { fx: 985, fy: 987, cx: 357, cy: 646, d: [0.05, -0.09, 0, 0, 0], w: 720, h: 1280, rms: 0.36 };
+  const target = [0, 0.75, 0];
+  const a = angleDeg * Math.PI / 180;
+  // 側拍在受測者的右前方（從正面手機看是畫面左邊）
+  const c1 = camOf([0, 0.9, dist], target, I1), c2 = camOf([-Math.sin(a) * dist, 0.88, Math.cos(a) * dist], target, I2);
+  // 校正結果：X2 = R·X1 + t
+  const R1t = [c1.R[0], c1.R[3], c1.R[6], c1.R[1], c1.R[4], c1.R[7], c1.R[2], c1.R[5], c1.R[8]];
+  let R = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => c2.R[i * 3] * R1t[j] + c2.R[i * 3 + 1] * R1t[3 + j] + c2.R[i * 3 + 2] * R1t[6 + j]));
+  let t = mv(c2.R, sub3(c1.C, c2.C));
+  if (perturb) {                                      // 模擬校正誤差：約 0.3°、5 mm
+    const e = 0.005, Rz = [1, -e, 0, e, 1, 0, 0, 0, 1];
+    R = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => Rz[i * 3] * R[j] + Rz[i * 3 + 1] * R[3 + j] + Rz[i * 3 + 2] * R[6 + j]));
+    t = [t[0] + 0.004, t[1] - 0.003, t[2] + 0.002];
+  }
+  const up = mv(c1.R, [0, 1, 0]);
+  const stereo = { intr1: I1, intr2: I2, R, t, rms: 0.62, n: 18, square: 0.042, up, upSrc: 'sensor', baseline: Math.hypot(...t), axisDeg: angleDeg, date: new Date().toISOString(), demo: true };
+  return { c1, c2, stereo };
+}
+// 一台鏡頭看到的 MediaPipe 格式資料
+function viewOf(P, cam, r, { px = 2.0, farVis = 0.78, farSide = 'L' } = {}) {
+  const Xw = P.map(W3);
+  const hip = [(Xw[23][0] + Xw[24][0]) / 2, (Xw[23][1] + Xw[24][1]) / 2, (Xw[23][2] + Xw[24][2]) / 2];
+  const w = new Array(132), n = new Array(66);
+  for (let i = 0; i < 33; i++) {
+    const c = mv(cam.R, sub3(Xw[i], hip));
+    const far = farSide && i > 10 && ((farSide === 'L') === (i % 2 === 1));
+    const vis = far ? farVis + (r() - 0.5) * 0.2 : 0.95;
+    w[i * 4] = c[0] + gauss(r) * 0.01; w[i * 4 + 1] = c[1] + gauss(r) * 0.01; w[i * 4 + 2] = c[2] + gauss(r) * 0.04; w[i * 4 + 3] = vis;
+    const p = projPx(cam, Xw[i]);
+    n[i * 2] = (p[0] + gauss(r) * px) / cam.intr.w; n[i * 2 + 1] = (p[1] + gauss(r) * px) / cam.intr.h;
+  }
+  return { w, n };
+}
+export const demoInternals = { body, stsPose, squatPose, W3 };
+
 // 產生一段錄影的 session（與真實錄製相同格式）
-export function makeDemoSession(test = 'sts5', { seed = 7, side = true, clockOffset = 873214.5, sideLatency = 35 } = {}) {
+//   stereo：側拍放斜前方、附雙鏡校正資料（示範 3D 報告與測試 3D 流程）
+export function makeDemoSession(test = 'sts5', opts = {}) {
+  if (opts.stereo) return makeStereoSession(test, opts);
+  return makeFlatSession(test, opts);
+}
+function poseFn(test) {
+  return (t) => test === 'squat' ? squatPose(t, 1.2, 4) : stsPose(t, test === 'sts5' ? 0.95 : 1.0, test === 'sts5' ? 5 : 2,
+    ...(test === 'sts5' ? [1.05, 0.3, 1.0, 0.25] : [1.3, 1.2, 1.4, 0.6]));
+}
+function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency = 35, angleDeg = 50, px = 2.0, rig: rigIn } = {}) {
+  const r = rng(seed);
+  const rig = rigIn || demoRig({ angleDeg });
+  const rec0 = 100000;
+  const goT = test === 'sts5' ? rec0 + 600 : null;
+  const dur = test === 'squat' ? 14 : test === 'sts5' ? 17 : 9;
+  const pose = poseFn(test);
+  const front = { t: [], w: [], n: [], aspect: 720 / 1280, size: [720, 1280] };
+  const sd = { s: [], recv: [], w: [], n: [], aspect: 720 / 1280, size: [720, 1280] };
+  let tf = 0;
+  while (tf < dur * 1000) {
+    tf += 33.3 + gauss(r) * 4;
+    const p = viewOf(body(pose(tf / 1000)), rig.c1, r, { px, farSide: null });
+    front.t.push(rec0 + tf + 40); front.w.push(p.w); front.n.push(p.n);
+  }
+  let ts = 10;
+  while (ts < dur * 1000) {
+    ts += 40 + gauss(r) * 6;
+    if (r() < 0.03) continue;
+    const p = viewOf(body(pose(ts / 1000)), rig.c2, r, { px, farSide: 'L' });
+    sd.s.push(rec0 + ts + 40 + sideLatency + clockOffset);
+    sd.recv.push(rec0 + ts + 40 + sideLatency + 60 + r() * 80);
+    sd.w.push(p.w); sd.n.push(p.n);
+  }
+  const clock = [];
+  for (let i = 0; i < 14; i++) { const d1 = 8 + r() * 60, d2 = 8 + r() * 60; clock.push([d1 + d2, clockOffset + (d1 - d2) / 2]); }
+  return { v: 1, test, label: '示範', date: new Date().toISOString(), demo: true, front, side: sd, clock, goT, rec0, stereo: rig.stereo };
+}
+
+function makeFlatSession(test = 'sts5', { seed = 7, side = true, clockOffset = 873214.5, sideLatency = 35 } = {}) {
   const r = rng(seed);
   const rec0 = 100000;
   const goT = test === 'sts5' ? rec0 + 600 : null;
