@@ -58,6 +58,9 @@ ul.tips span { color: var(--sub); font-size: 13px; }
 .rec-dot { position: absolute; left: 8px; bottom: 8px; font: 600 13px "Inter", var(--font); color: #fff; background: #dc2626; border-radius: 999px; padding: 4px 10px; }
 .countdown { position: absolute; inset: 0; display: grid; place-items: center; font: 700 120px "Inter", var(--font); color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.6); background: rgba(0,0,0,.15); }
 .countdown.go { font-size: 64px; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.flash.on { animation: fl .45s ease-out; }
+@keyframes fl { 0% { opacity: .95; } 100% { opacity: 0; } }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; color: #d4d4d8; font-size: 14px; }
 .loading:empty { display: none; }
 .hud { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 0; }
@@ -130,6 +133,9 @@ ul.tips span { color: var(--sub); font-size: 13px; }
 .transport .tm { font: 500 13px "Inter", var(--font); font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
 .live-angles { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--sub); margin-top: 8px; }
 .live-angles b { color: var(--ink); font: 600 15px "Inter", var(--font); font-variant-numeric: tabular-nums; }
+.side-sync { font-size: 13px; color: var(--sub); line-height: 1.7; margin: 8px 0 0; }
+.side-sync:empty { display: none; }
+.side-status { font-size: 13px; color: #78350f; background: var(--adj-bg); border-radius: 6px; padding: 6px 10px; margin: 8px 0 0; }
 .chart-wrap { position: relative; }
 .chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
 .chart text { font-family: "Inter", var(--font); }

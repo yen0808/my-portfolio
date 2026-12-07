@@ -1,6 +1,7 @@
 // 側拍手機：鏡頭 → MediaPipe 姿勢 → 33 個關節點（世界＋畫面座標，附這支手機的時間戳）→ 傳給主機
 // 時間對齊：主機定時送 ping（主機時間），這裡回 pong 附上本機時間，主機據此估兩台的時鐘差
 import { PEER_PREFIX, loadPeer } from './peerlink.js';
+import { FILE_META, sendBlob } from './filexfer.js';
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${lite ? 'lite' : 'full'}/float16/1/pose_landmarker_${lite ? 'lite' : 'full'}.task`;
@@ -14,6 +15,7 @@ let facing = 'environment';
 let pose = null, stream = null, running = false, raf = 0, lastTime = -1;
 let peer = null, conn = null, mediaCall = null, retryTimer = 0, seq = 0, lastNone = 0, wake = null;
 let netState = 'idle', seen = false;
+let recorder = null, recChunks = [], recId = null, recS0 = null, sending = false;
 
 // ── 代碼 ──
 let code = location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -32,7 +34,7 @@ function status(text, hint = '', cls = '') {
   s.querySelector('span').textContent = hint;
 }
 function refreshStatus() {
-  if (!running) return;
+  if (!running || sending) return;
   if (netState === 'connecting') status('連線主機中…', '', 'warn');
   else if (netState === 'missing') status('找不到主機', '確認代碼，並讓主機的連線視窗保持開著', 'warn');
   else if (netState === 'error') status('連線中斷', '幾秒後自動重連', 'warn');
@@ -65,7 +67,7 @@ async function connect() {
     c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); });
     c.on('data', (m) => {
       if (m?.t === 'ping') c.send({ t: 'pong', h: m.h, s: performance.now() });
-      else if (m?.t === 'rec') $('rec').hidden = !m.on;
+      else if (m?.t === 'rec') { $('rec').hidden = !m.on; if (m.on) startLocalRec(m.id); else stopLocalRec(m.id); }
     });
     c.on('close', () => { if (conn !== c) return; conn = null; $('rec').hidden = true; if (netState === 'open') netState = 'error'; refreshStatus(); retry(); });
     c.on('error', (e) => console.warn('conn', e));
@@ -74,7 +76,8 @@ async function connect() {
     netState = 'error'; refreshStatus(); retry();
   }
 }
-// 把鏡頭畫面點對點傳給主機（降成約 1/3 解析度、每秒 15 張），讓你在主機上確認角度
+// 把鏡頭畫面（含聲音）點對點傳給主機：主機用來確認擺位，也會把它錄成「即時版」側拍影片
+// 降成約 1/2 解析度、每秒 20 張，避免拖慢關節點資料
 function startCall() {
   if (!stream || !peer || peer.destroyed) return;
   mediaCall?.close();
@@ -88,7 +91,7 @@ function startCall() {
       if (sender.track?.kind !== 'video') continue;
       const p = sender.getParameters();
       if (!p.encodings || !p.encodings.length) continue;
-      Object.assign(p.encodings[0], { scaleResolutionDownBy: 3, maxBitrate: 350000, maxFramerate: 15 });
+      Object.assign(p.encodings[0], { scaleResolutionDownBy: 2, maxBitrate: 900000, maxFramerate: 20 });
       sender.setParameters(p).catch(() => {});
     }
   };
@@ -117,7 +120,10 @@ async function start() {
   $('startBtn').disabled = true;
   status('啟動鏡頭中…');
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      // 錄聲音是為了用主機的「開始」嗶聲對齊兩支影片；關掉回音消除等處理，嗶聲才不會被濾掉
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      .catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }));
   } catch (e) { console.warn(e); status('鏡頭未授權', '請允許使用鏡頭後再按一次', 'warn'); $('startBtn').disabled = false; return; }
   video.srcObject = stream;
   await video.play().catch(() => {});
@@ -131,6 +137,63 @@ async function start() {
   connect();
   loop();
 }
+// ── 本機錄原畫質影片，停止後傳給主機 ──
+function pickMime() {
+  const list = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  return list.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+}
+function startLocalRec(id) {
+  if (!stream || recorder?.state === 'recording') return;
+  try {
+    const mime = pickMime();
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4_000_000 } : undefined);
+    recChunks = []; recId = id; recS0 = null;
+    recorder.ondataavailable = (e) => { if (e.data?.size) recChunks.push(e.data); };
+    recorder.onstart = () => { recS0 = performance.now(); conn?.open && conn.send({ t: 'recstart', id, s: +recS0.toFixed(1) }); };
+    recorder.start(1000);
+  } catch (e) { console.warn('MediaRecorder', e); recorder = null; conn?.open && conn.send({ t: 'recfail', id, why: '這支手機不支援錄影' }); }
+}
+async function stopLocalRec(id) {
+  const r = recorder;
+  if (!r || recId !== id) return;
+  recorder = null;
+  if (r.state !== 'inactive') await new Promise((res) => { r.onstop = res; r.stop(); setTimeout(res, 3000); });
+  const blob = new Blob(recChunks, { type: (r.mimeType || 'video/webm').split(';')[0] });
+  recChunks = [];
+  if (!blob.size) { conn?.open && conn.send({ t: 'recfail', id, why: '側拍沒有錄到影片' }); return; }
+  sendVideo(blob, { id, s0: recS0, w: video.videoWidth, h: video.videoHeight });
+}
+async function sendVideo(blob, header) {
+  if (sending) return;
+  sending = true;
+  const mb = (blob.size / 1048576).toFixed(1);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      status('傳送影片給主機…', `${mb} MB`, 'warn');
+      const fc = peer.connect(PEER_PREFIX + code, { serialization: 'raw', reliable: true, metadata: FILE_META });
+      await new Promise((res, rej) => { fc.once('open', res); fc.once('error', rej); setTimeout(() => rej(new Error('連不上主機')), 8000); });
+      await sendBlob(fc, blob, header, (p) => status('傳送影片給主機…', `${Math.round(p * 100)}%・${mb} MB`, 'warn'));
+      // 等緩衝清空再關
+      while (fc.dataChannel?.bufferedAmount > 0 && fc.open) await new Promise((r) => setTimeout(r, 100));
+      setTimeout(() => fc.close(), 2000);
+      status('影片已傳給主機', '可以繼續錄下一段', 'ok');
+      setTimeout(refreshStatus, 3000);
+      sending = false;
+      return;
+    } catch (e) { console.warn('send', e); await new Promise((r) => setTimeout(r, 1500)); }
+  }
+  sending = false;
+  status('影片傳送失敗', '主機報告仍有即時版側拍畫面；可以按下面的按鈕存到這支手機', 'warn');
+  offerSave(blob);
+}
+function offerSave(blob) {
+  const a = document.createElement('a');
+  a.className = 'btn'; a.style.cssText = 'display:block;text-align:center;margin:0 0 16px;text-decoration:none';
+  a.textContent = '把側拍影片存到這支手機';
+  a.href = URL.createObjectURL(blob); a.download = `側拍_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
+  $('status').after(a);
+}
+
 function stopStream() { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
 function stop() {
   running = false;

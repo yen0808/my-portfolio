@@ -12,7 +12,7 @@ const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—');
 const deg = (v) => (Number.isFinite(v) ? Math.round(v) + '°' : '—');
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
-export async function renderReport(root, { session, result: R, video, thumbs = [], onAgain, onHome }) {
+export async function renderReport(root, { session, result: R, video, thumbs = [], sideVid = null, onAgain, onHome }) {
   root.innerHTML = '';
   const N = R.N, t = R.t;
   const idxAt = (sec) => Math.max(0, Math.min(N - 1, Math.round((sec - t[0]) * R.fps)));
@@ -35,7 +35,8 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     </div>
     <div class="rp-actions">
       <button class="btn sm primary" type="button" data-act="print">列印／存成 PDF</button>
-      ${video ? '<button class="btn sm" type="button" data-act="dl">下載影片</button>' : ''}
+      ${video ? '<button class="btn sm" type="button" data-act="dl">下載正面影片</button>' : ''}
+      <button class="btn sm" type="button" data-act="dls" hidden>下載側拍影片</button>
       <button class="btn sm" type="button" data-act="again">再錄一次</button>
       <button class="btn sm" type="button" data-act="home">回到設定</button>
     </div>`;
@@ -43,11 +44,13 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   head.querySelector('[data-act=print]').onclick = () => window.print();
   head.querySelector('[data-act=again]').onclick = () => { cleanup(); onAgain?.(); };
   head.querySelector('[data-act=home]').onclick = () => { cleanup(); onHome?.(); };
-  if (video) head.querySelector('[data-act=dl]').onclick = () => {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(video);
-    a.download = `動作分析_${test.short || R.test}_${d.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${video.type.includes('mp4') ? 'mp4' : 'webm'}`;
+  const download = (blob, tag) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `動作分析_${test.short || R.test}_${tag}_${d.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   };
+  if (video) head.querySelector('[data-act=dl]').onclick = () => download(video, '正面');
+  const btnDlS = head.querySelector('[data-act=dls]');
 
   // ── 重點數字 ──
   const counts = {}; R.items.forEach((x) => { counts[x.status] = (counts[x.status] || 0) + 1; });
@@ -94,10 +97,12 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   paneF.appendChild(h('div', 'cap', video ? '正面影片' : '正面骨架'));
   paneS.appendChild(h('div', 'cap', R.cams === 'dual' ? `側拍骨架（${near}腿）` : '沒有側拍'));
   player.append(paneF, paneS);
+  const sideSync = h('p', 'side-sync no-print'), sideStatus = h('p', 'side-status no-print');
+  sideStatus.hidden = true;
   const tr = h('div', 'transport');
   tr.innerHTML = `<button class="btn sm" type="button" data-p>播放</button><button class="btn sm" type="button" data-sp>1×</button><input type="range" min="0" max="${N - 1}" step="1" value="0" aria-label="時間"><span class="tm">0.0 秒</span>`;
   const angles = h('div', 'live-angles');
-  secPlay.append(player, tr, angles);
+  secPlay.append(player, tr, angles, sideSync, sideStatus);
   root.appendChild(secPlay);
 
   // ── 角度曲線 ──
@@ -160,6 +165,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const secM = h('section', 'rp-sec');
   secM.innerHTML = `<h3>方法與限制</h3><div class="method">
     <p>正面與側拍手機各自用 MediaPipe Pose 偵測 33 個關節點。錄完後先校正兩台的時間差，再重新取樣到每秒 30 格、做零相位低通濾波（6 Hz），避免曲線延遲。矢狀面（膝、髖角、軀幹前傾、小腿角度、腳跟、腳的位置）用側拍的 2D 座標；額狀面（膝蓋內夾、左右對稱、用手撐）與重心高度用正面。</p>
+    <p>時間對齊：主機每秒和側拍手機對一次時鐘，錄完再用兩台各自看到的重心高度曲線比對微調關節點資料。兩支影片另外用「開始」口令的嗶聲對齊；找不到嗶聲時改用時鐘估計。</p>
     <p>手機姿勢估計的角度誤差約 ±5–10°（側拍正對時較小，偏斜或遮擋時較大）；接近門檻的結果請保守解讀，被遮擋的時段會標成「無法判斷」。</p>
     <p>參考範圍出處：Schenkman 1990、Janssen 2002（坐站前傾與腳位）；Tiedemann 2008（五次坐站 ≥ 12 秒與跌倒風險）；Munro 2012（2D 膝外翻投影角）。下降控制、後段變慢等為本工具的經驗門檻。需要精確引用時請查原文。</p>
   </div>`;
@@ -176,13 +182,54 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
         vid.addEventListener('timeupdate', function fix() { vid.removeEventListener('timeupdate', fix); vid.currentTime = Math.max(0, TS); }, { once: true });
       } else vid.currentTime = Math.max(0, TS);
     });
-    vid.addEventListener('ended', () => { playing = false; btnP.textContent = '播放'; });
+    vid.addEventListener('ended', () => { playing = false; btnP.textContent = '播放'; sVid?.pause(); });
+    vid.addEventListener('pause', () => sVid?.pause());
+  }
+  // ── 側拍影片（原畫質或主機錄的即時版），跟正面影片同步 ──
+  let sv = null, sVid = null;
+  function setSideVideo(next) {
+    if (!next?.blob || !vid) return;
+    sv = next;
+    if (sVid) { URL.revokeObjectURL(sVid.src); sVid.remove(); }
+    sVid = h('video'); sVid.playsInline = true; sVid.muted = true; sVid.preload = 'auto';
+    sVid.src = URL.createObjectURL(sv.blob);
+    paneS.classList.remove('light');
+    paneS.insertBefore(sVid, cS);
+    paneS.querySelector('.cap').textContent = `側拍影片・${sv.kind === 'full' ? '原畫質' : '即時版'}（${near}腿）`;
+    sVid.addEventListener('loadedmetadata', () => {
+      if (sVid.videoWidth) paneS.style.aspectRatio = `${sVid.videoWidth / sVid.videoHeight}`;
+      if (sVid.duration === Infinity || Number.isNaN(sVid.duration)) {
+        sVid.currentTime = 1e101;
+        sVid.addEventListener('timeupdate', () => syncSide(false, true), { once: true });
+      } else syncSide(false, true);
+    });
+    btnDlS.hidden = false; btnDlS.onclick = () => download(sv.blob, '側拍');
+    sideSync.textContent = `側拍影片：${sv.kind === 'full' ? '側拍手機錄的原畫質' : '主機錄下的即時畫面（畫質較低，網路卡時會掉格）'}・`
+      + (sv.method === 'beep' ? `用「開始」嗶聲對齊兩支影片${sv.diffMs != null ? `（和時鐘估計差 ${Math.abs(sv.diffMs)} ms）` : ''}`
+        : `用時鐘估計對齊${sv.why ? `（${sv.why}）` : ''}${sv.kind === 'live' ? '，可能差 0.1–0.3 秒' : ''}`)
+      + '。骨架是分析用的資料，疊在影片上可以檢查兩者對不對得上。';
+    setTime(cur);
+  }
+  function syncSide(playingNow, force = false) {
+    if (!sVid || !sv || sVid.readyState < 1) return;
+    const target = (session.rec0 + cur * 1000 - sv.base) / 1000;
+    if (target < 0 || (Number.isFinite(sVid.duration) && target > sVid.duration)) { if (!sVid.paused) sVid.pause(); return; }
+    const diff = sVid.currentTime - target;
+    if (playingNow) {
+      sVid.playbackRate = vid.playbackRate;
+      if (sVid.paused) { sVid.currentTime = target; sVid.play().catch(() => {}); }
+      else if (Math.abs(diff) > 0.12) sVid.currentTime = target;
+    } else {
+      if (!sVid.paused) sVid.pause();
+      if (force || Math.abs(diff) > 0.03) sVid.currentTime = target;
+    }
   }
   function setTime(sec) {
     cur = Math.max(T0, Math.min(T1, sec));
     const i = idxAt(cur);
     range.value = i; tm.textContent = `${f1(cur)} 秒`;
-    drawFront(cF, i); drawSide(cS, i);
+    drawFront(cF, i); drawSide(cS, i, 0, !!sVid);
+    syncSide(!!vid && !vid.paused);
     chart.cursor(i); chart2.cursor(i);
     angles.innerHTML = `<span>膝 <b>${deg(R.ser.knee[i])}</b></span><span>髖 <b>${deg(R.ser.hip[i])}</b></span><span>軀幹前傾 <b>${deg(R.ser.trunk[i])}</b></span>`
       + `<span>重心高度 <b>${f1(R.ser.hipH[i])}</b></span>${R.test === 'squat' && Number.isFinite(R.ser.fppaL[i]) ? `<span>膝內夾 左 <b>${deg(R.ser.fppaL[i])}</b> 右 <b>${deg(R.ser.fppaR[i])}</b></span>` : ''}`;
@@ -205,7 +252,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     if (!playing && cur >= T1 - 0.05) setTime(T0);
     playing = !playing; btnP.textContent = playing ? '暫停' : '播放';
   };
-  btnSp.onclick = () => { speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.25 : 1; btnSp.textContent = speed + '×'; if (vid) vid.playbackRate = speed; };
+  btnSp.onclick = () => { speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.25 : 1; btnSp.textContent = speed + '×'; if (vid) vid.playbackRate = speed; if (sVid) sVid.playbackRate = speed; };
   range.oninput = () => { vid?.pause(); playing = false; btnP.textContent = '播放'; seek(t[+range.value]); };
   chart.onPick = (i) => seek(t[i]);
   chart2.onPick = (i) => seek(t[i]);
@@ -217,8 +264,9 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   };
   const ro = new ResizeObserver(() => setTime(cur));
   ro.observe(paneF);
-  function cleanup() { cancelAnimationFrame(raf); ro.disconnect(); vid?.pause(); }
+  function cleanup() { cancelAnimationFrame(raf); ro.disconnect(); vid?.pause(); sVid?.pause(); }
   setTime(TS);
+  if (sideVid) setSideVideo(sideVid);
 
   // ───────────── 畫骨架 ─────────────
   function sizeCanvas(c, fixed) {
@@ -236,10 +284,21 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     const n = R.frontN.subarray(i * 66, i * 66 + 66), w = R.frontW.subarray(i * 132, i * 132 + 132);
     drawPose(ctx, n, fitBox(W, H, fAspect), { vis: (k) => w[k * 4 + 3], lw: 2.6 * dpr });
   }
-  function drawSide(c, i, fixedSize) {
+  function drawSide(c, i, fixedSize, onVideo = false) {
     const fixed = !!fixedSize;
     const ctx = c.getContext('2d'), [W, H, dpr] = sizeCanvas(c, fixed);
     ctx.clearRect(0, 0, W, H);
+    if (onVideo) {
+      if (R.cams !== 'dual' || !R.sideValid[i]) return;
+      const n = R.sideN.subarray(i * 66, i * 66 + 66), w = R.sideW.subarray(i * 132, i * 132 + 132);
+      const a = sVid.videoWidth ? sVid.videoWidth / sVid.videoHeight : sAspect;
+      const box = fitBox(W, H, a), g = LEG[R.near];
+      drawPose(ctx, n, box, { vis: (j) => w[j * 4 + 3], lw: 2.6 * dpr, color: 'rgba(255,255,255,.95)', left: '#60a5fa', right: '#60a5fa', emphasize: new Set([...g, 11, 12, 23, 24]) });
+      const [sh, hp, kn, an] = g;
+      drawAngle(ctx, n, box, hp, kn, an, deg(R.ser.knee[i]), { color: COLORS.knee, size: 12 * dpr });
+      drawAngle(ctx, n, box, sh, hp, kn, deg(R.ser.hip[i]), { color: COLORS.hip, size: 12 * dpr });
+      return;
+    }
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
     if (R.cams !== 'dual' || !R.sideValid[i]) {
       ctx.fillStyle = '#a1a1aa'; ctx.font = `${13 * (fixed ? 1 : dpr)}px "Noto Sans TC", sans-serif`; ctx.textAlign = 'center';
@@ -258,7 +317,11 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     drawAngle(ctx, n, box, hp, kn, an, deg(R.ser.knee[i]), { color: COLORS.knee, size: 12 * k });
     drawAngle(ctx, n, box, sh, hp, kn, deg(R.ser.hip[i]), { color: COLORS.hip, size: 12 * k });
   }
-  return { keyImgs };
+  return {
+    keyImgs,
+    setSideVideo,
+    setSideStatus(text) { sideStatus.hidden = !text; sideStatus.textContent = text || ''; },
+  };
 }
 
 function nearestThumb(thumbs, hostT) {

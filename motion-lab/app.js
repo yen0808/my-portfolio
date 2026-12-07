@@ -6,6 +6,8 @@ import { analyze, frontFrame, sideFrame, nearSide, createRepCounter, clockOffset
 import { drawPose, fitBox } from './draw.js';
 import { renderReport } from './report.js';
 import { saveRecord, listRecords, getRecord, deleteRecord } from './store.js';
+import { FILE_META, receiveBlobs } from './filexfer.js';
+import { decodeAudio, sideVideoBase, GO_FREQ, GO_DUR } from './sync.js';
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${lite ? 'lite' : 'full'}/float16/1/pose_landmarker_${lite ? 'lite' : 'full'}.task`;
@@ -93,6 +95,7 @@ async function ensurePeer() {
 }
 
 function onConnection(c) {
+  if (c.metadata?.kind === FILE_META.kind) { onFileConnection(c); return; }
   if (peerSt.conn) peerSt.conn.close();
   peerSt.conn = c; peerSt.latest = null; peerSt.lastSeq = -1; peerSt.clock = []; st.sideNearVotes = [];
   c.on('open', () => {
@@ -111,6 +114,8 @@ function onConnection(c) {
       peerSt.latest = { w: m.w, n: m.n, a: m.a || 0.5625, s: m.s, recv: now };
       if (st.rec && Number.isFinite(m.s)) { const r = st.rec.side; r.s.push(m.s); r.recv.push(now); r.w.push(m.w); r.n.push(m.n); if (m.a) r.aspect = m.a; }
     } else if (m.t === 'none') peerSt.latest = null;
+    else if (m.t === 'recstart' && m.id) { sideRecs[m.id] = { ...(sideRecs[m.id] || {}), s0: m.s }; }
+    else if (m.t === 'recfail' && m.id) { sideRecs[m.id] = { ...(sideRecs[m.id] || {}), fail: m.why || '側拍沒有錄到影片' }; sideFileEvent(m.id); }
     else if (m.t === 'pong' && Number.isFinite(m.h) && Number.isFinite(m.s)) {
       const rtt = now - m.h;
       const sample = [rtt, m.s - (m.h + rtt / 2)];
@@ -122,6 +127,19 @@ function onConnection(c) {
   c.on('close', () => { if (peerSt.conn === c) { peerSt.conn = null; peerSt.latest = null; clearInterval(peerSt.pingTimer); peerSt.call?.close(); updatePair(); } });
   c.on('error', (e) => console.warn('conn', e));
 }
+// ── 側拍原畫質影片（停止錄製後由側拍手機傳過來）──
+const sideRecs = {};          // id → { s0, fail, progress, blob, meta }
+const sideListeners = new Set();
+function sideFileEvent(id) { for (const f of sideListeners) f(id, sideRecs[id]); }
+function onFileConnection(c) {
+  receiveBlobs(c, {
+    onStart: (h) => { sideRecs[h.id] = { ...(sideRecs[h.id] || {}), progress: 0, size: h.size }; sideFileEvent(h.id); },
+    onProgress: (h, p) => { const r = sideRecs[h.id]; if (r && (p - (r.progress || 0) > 0.02 || p >= 1)) { r.progress = p; sideFileEvent(h.id); } },
+    onDone: (h, blob) => { sideRecs[h.id] = { ...(sideRecs[h.id] || {}), blob, meta: h, s0: h.s0 ?? sideRecs[h.id]?.s0, progress: 1 }; sideFileEvent(h.id); },
+    onFail: (h, why) => { sideRecs[h.id] = { ...(sideRecs[h.id] || {}), fail: why }; sideFileEvent(h.id); },
+  });
+}
+
 function ping() { if (peerSt.conn?.open) peerSt.conn.send({ t: 'ping', h: performance.now() }); }
 function burstPing(n) { for (let i = 0; i < n; i++) setTimeout(ping, i * 120); }
 
@@ -191,7 +209,10 @@ async function startCamera() {
   $('loading').textContent = '啟動鏡頭中…';
   $('recBtn').disabled = true;
   try {
-    st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: st.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false });
+    const vc = { facingMode: st.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+    // 錄聲音是為了用「開始」嗶聲對齊兩支影片；關掉回音消除，自己發出的嗶聲才不會被濾掉
+    st.stream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      .catch(() => navigator.mediaDevices.getUserMedia({ video: vc, audio: false }));
   } catch (e) {
     console.warn(e); $('loading').textContent = '鏡頭沒有授權：請允許使用鏡頭後按「結束」再試一次'; return;
   }
@@ -315,12 +336,12 @@ function beep(freq = 800, dur = 0.15, vol = 0.3) {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     const o = actx.createOscillator(), g = actx.createGain();
     o.frequency.value = freq; o.type = 'sine';
-    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.setValueAtTime(vol, actx.currentTime + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
     o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur + 0.02);
   } catch {}
 }
 function pickMime() {
-  const list = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const list = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm'];
   return list.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
 }
 
@@ -336,15 +357,31 @@ function grabThumb(v, t) {
 async function startRecording() {
   beep(600, 0.01, 0.001);                 // 讓 iOS 先解鎖聲音
   const now = performance.now();
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   st.rec = {
-    start: now, rec0: now, go: false, goT: null, lastThumb: 0, thumbs: [], chunks: [], recorder: null, mime: '',
+    id, start: now, rec0: now, go: false, goT: null, lastThumb: 0, thumbs: [], chunks: [], recorder: null, mime: '',
+    live: null,                            // 主機錄下的側拍即時畫面
+    sideOn: !!peerSt.conn?.open,
     front: { t: [], w: [], n: [], aspect: 0.75 },
     side: { s: [], recv: [], w: [], n: [], aspect: 0.5625 },
     clock: [...peerSt.clock],
   };
   st.counter.reset();
   burstPing(8);
-  peerSt.conn?.open && peerSt.conn.send({ t: 'rec', on: true });
+  peerSt.conn?.open && peerSt.conn.send({ t: 'rec', on: true, id });
+  // 側拍傳來的畫面，主機這邊也同時錄一份（即時版，畫質較低）
+  const ss = $('sideVideo').srcObject;
+  if (ss && ss.getVideoTracks().length) {
+    try {
+      const mime = pickMime();
+      const lr = new MediaRecorder(ss, mime ? { mimeType: mime, videoBitsPerSecond: 1_500_000 } : undefined);
+      const live = { recorder: lr, chunks: [], rec0: performance.now(), mime: lr.mimeType || mime };
+      lr.ondataavailable = (e) => { if (e.data?.size) live.chunks.push(e.data); };
+      lr.onstart = () => { live.rec0 = performance.now(); };
+      lr.start(1000);
+      st.rec.live = live;
+    } catch (e) { console.warn('side live rec', e); }
+  }
   // 影片
   try {
     const mime = pickMime();
@@ -366,7 +403,9 @@ async function startRecording() {
   }
   if (!st.rec) { cd.hidden = true; return; }
   st.rec.go = true; st.rec.goT = performance.now();
-  cd.className = 'countdown go'; cd.textContent = '開始'; beep(1000, 0.5, 0.4);
+  cd.className = 'countdown go'; cd.textContent = '開始'; beep(GO_FREQ, GO_DUR, 0.5);
+  $('flash').hidden = false; $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
+  setTimeout(() => { $('flash').hidden = true; }, 450);
   setTimeout(() => { cd.hidden = true; }, 700);
 }
 
@@ -377,8 +416,15 @@ async function stopRecording(reason) {
   $('countdown').hidden = true; $('recDot').hidden = true;
   $('recBtn').textContent = '開始錄製'; $('recBtn').classList.remove('stop');
   $('backBtn').disabled = false;
-  peerSt.conn?.open && peerSt.conn.send({ t: 'rec', on: false });
+  peerSt.conn?.open && peerSt.conn.send({ t: 'rec', on: false, id: rec.id });
   beep(500, 0.25, 0.3);
+  // 主機錄的側拍即時畫面
+  let liveBlob = null;
+  if (rec.live) {
+    const lr = rec.live.recorder;
+    if (lr.state !== 'inactive') await new Promise((res) => { lr.onstop = res; lr.stop(); setTimeout(res, 3000); });
+    if (rec.live.chunks.length) liveBlob = new Blob(rec.live.chunks, { type: (rec.live.mime || 'video/webm').split(';')[0] });
+  }
   // 收尾幾個時鐘樣本
   const clock = [...rec.clock, ...peerSt.clock.filter((x) => !rec.clock.includes(x))];
   let video = null;
@@ -391,24 +437,66 @@ async function stopRecording(reason) {
   $('busyText').textContent = reason || '分析中…';
   await new Promise((r) => setTimeout(r, 60));
   const session = {
-    v: 1, test: st.test, label: st.label, date: new Date().toISOString(),
+    v: 1, id: rec.id, test: st.test, label: st.label, date: new Date().toISOString(),
     front: rec.front, side: rec.side.s.length > 20 ? rec.side : null,
     clock, goT: rec.goT, rec0: rec.rec0,
   };
   const result = analyze(session);
   if (result.error) { alert(result.error); show('setup'); return; }
-  await finishReport(session, result, video, rec.thumbs, true);
+  $('busyText').textContent = '對齊側拍影片…';
+  const frontAudio = video ? await decodeAudio(video) : null;
+  let sideVid = null;
+  if (liveBlob) {
+    // 即時版：串流有網路延遲，時鐘估計只當備用，主要靠嗶聲
+    const clockBase = rec.live.rec0 - ((peerSt.rtt || 100) / 2 + 120);
+    const m = sideVideoBase({ frontAudio, rec0: rec.rec0, sideAudio: await decodeAudio(liveBlob), clockBase, goT: rec.goT, maxDiff: 1000 });
+    sideVid = { kind: 'live', blob: liveBlob, ...m };
+  }
+  await finishReport(session, result, video, rec.thumbs, true, { sideVid, frontAudio, expectSide: rec.sideOn });
 }
 
-async function finishReport(session, result, video, thumbs, save) {
+// 側拍原畫質影片到了：算對齊、換進報告、更新歷史紀錄
+async function attachSideFile(ctx, id, r) {
+  const { session, result, frontAudio } = ctx;
+  const clockBase = (r.s0 ?? NaN) - (result.sync.offsetMs ?? 0) + (result.sync.lagMs ?? 0);
+  const m = Number.isFinite(clockBase)
+    ? sideVideoBase({ frontAudio, rec0: session.rec0, sideAudio: await decodeAudio(r.blob), clockBase, goT: session.goT, maxDiff: 300 })
+    : { base: NaN, method: 'none' };
+  if (!Number.isFinite(m.base)) return null;
+  return { kind: 'full', blob: r.blob, w: r.meta?.w, h: r.meta?.h, ...m };
+}
+
+let activeListener = null;
+async function finishReport(session, result, video, thumbs, save, { sideVid = null, frontAudio = null, expectSide = false } = {}) {
   show('report');
-  const rep = await renderReport($('report'), { session, result, video, thumbs, onAgain: () => startCamera(), onHome: () => show('setup') });
-  if (save) {
-    try {
-      await saveRecord({ id: session.date + '-' + Math.random().toString(36).slice(2, 6), date: session.date, test: session.test, label: session.label,
-        cams: result.cams, headline: result.headline, session, video, keyImgs: rep.keyImgs || [] });
-    } catch (e) { console.warn('save', e); }
-  }
+  if (activeListener) { sideListeners.delete(activeListener); activeListener = null; }
+  const rep = await renderReport($('report'), { session, result, video, thumbs, sideVid, onAgain: () => startCamera(), onHome: () => show('setup') });
+  const recId = session.id || session.date;
+  const record = { id: recId, date: session.date, test: session.test, label: session.label,
+    cams: result.cams, headline: result.headline, session, video, keyImgs: rep.keyImgs || [], sideVid };
+  if (save) { try { await saveRecord(record); } catch (e) { console.warn('save', e); } }
+  if (!save || !expectSide || !session.id) return;
+  // 等側拍手機把原畫質影片傳過來
+  const id = session.id;
+  let done = false;
+  const handle = async (eid, r) => {
+    if (eid !== id || done || !r) return;
+    if (r.fail) { done = true; rep.setSideStatus(`沒收到側拍原畫質影片：${r.fail}${sideVid ? '（目前顯示的是主機錄的即時版）' : ''}`); return; }
+    if (!r.blob) { rep.setSideStatus(`正在接收側拍原畫質影片… ${Math.round((r.progress || 0) * 100)}%`); return; }
+    done = true;
+    rep.setSideStatus('側拍影片收到了，對齊中…');
+    const sv = await attachSideFile({ session, result, frontAudio }, id, r);
+    if (!sv) { rep.setSideStatus('側拍影片收到了，但缺少開始時間，無法對齊'); return; }
+    rep.setSideVideo(sv);
+    rep.setSideStatus('');
+    record.sideVid = sv;
+    try { await saveRecord(record); } catch (e) { console.warn('save', e); }
+  };
+  activeListener = handle;
+  sideListeners.add(handle);
+  rep.setSideStatus('等待側拍手機傳原畫質影片…（停止後通常幾秒到十幾秒）');
+  if (sideRecs[id]) handle(id, sideRecs[id]);
+  setTimeout(() => { if (!done && !sideRecs[id]?.blob && !(sideRecs[id]?.progress > 0)) rep.setSideStatus(`側拍原畫質影片還沒傳過來${sideVid ? '，目前顯示主機錄的即時版' : ''}。請確認側拍手機還開著同一頁`); }, 25000);
 }
 
 $('camBtn').addEventListener('click', startCamera);
@@ -444,7 +532,7 @@ async function openHistory() {
       if (!rec) return;
       stopCamera();
       const result = analyze(rec.session);
-      await finishReport(rec.session, result, rec.video || null, rec.keyImgs || [], false);
+      await finishReport(rec.session, result, rec.video || null, rec.keyImgs || [], false, { sideVid: rec.sideVid || null });
     });
     li.querySelector('button').addEventListener('click', async () => {
       if (!confirm('刪除這筆紀錄？')) return;
