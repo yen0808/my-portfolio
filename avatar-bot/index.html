@@ -231,7 +231,6 @@ body.coach #pip{width:min(38vw,440px)}
     <button id="dualBtn" class="hide" aria-label="側拍手機"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/><path d="M2 9v6M22 9v6"/></svg>側拍</button>
     <button id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>視角</button>
     <button id="colorBtn"><span id="swatch"></span>配色</button>
-    <button id="bodyBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v7M7 11l5-1.5 5 1.5M9 21l3-6 3 6"/></svg><span id="bodyLbl">真人</span></button>
   </div>
 </footer>
 
@@ -304,6 +303,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MOBILE = matchMedia('(pointer:coarse)').matches;
@@ -492,36 +492,33 @@ function setAccent(c) {
   matGlow.color.set(c); matGlow.emissive.set(c); ringMat.color.set(c); rim.color.set(c);
 }
 
-/* ================= human model (Blender: avatar_human.glb) =================
-   The skinned model has a bone at every robot node, at the same rest positions. Each frame the robot rig is solved as
-   before (its meshes are just hidden), then every bone copies its node's rotation. Helper bones turn half as much as
-   the upper arm / thigh so shoulders and hips don't crease; the thumb follows the tracked direction. */
+/* ================= robot model (Blender: avatar_robot.glb) =================
+   Hard-surface humanoid robot built in Blender (blender/build_avatar_robot.py). It has a bone at every rig node above, at
+   the same rest positions; each frame the rig is solved as before (the simple placeholder meshes are hidden) and every
+   bone copies its node's rotation. Every shell piece rides 100% on one bone, so nothing stretches. Glow strips use the
+   accent colour; the thumb follows the tracked direction. If the model fails to load, the placeholder robot stays. */
 const robotMeshes = []; root.traverse(o => { if (o.isMesh) robotMeshes.push(o); });
-const BODY_KEY = 'avatarBot.body';
-const human = { ready: false, on: true, pairs: [], scene: null };
-try { human.on = localStorage.getItem(BODY_KEY) !== 'robot'; } catch (e) {}
-function setBody(on) {
-  human.on = on;
-  robotMeshes.forEach(m => { m.visible = !(on && human.ready); });
-  if (human.scene) human.scene.visible = on && human.ready;
-  $('bodyLbl').textContent = on && human.ready ? '機器人' : '真人';
-  try { localStorage.setItem(BODY_KEY, on ? 'human' : 'robot'); } catch (e) {}
-}
-new GLTFLoader().load('avatar_human.glb', g => {
+const avatar = { ready: false, on: true, pairs: [], scene: null };
+new GLTFLoader().load('avatar_robot.glb', g => {
   const hs = g.scene; root.add(hs); hs.updateMatrixWorld(true);
+  const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;   // soft reflections on the shell
   const bone = {}; let rigNode = null;
   hs.traverse(o => {
     if (o.isBone) bone[o.name] = o;
-    if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; o.material.roughness = 0.6; o.material.metalness = 0; }
+    if (o.isMesh) {
+      o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
+      if (o.material.name === 'Glow') o.material = matGlow;
+      else { o.material.envMap = env; o.material.envMapIntensity = o.material.name === 'Shell' ? 0.55 : 0.9; }
+    }
   });
   rigNode = bone.hips.parent;
   const rootQi = root.getWorldQuaternion(new THREE.Quaternion()).invert();
   const wq = o => o.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
   const wp = o => root.worldToLocal(o.getWorldPosition(V3()));
-  human.baseQ = wq(rigNode);
+  avatar.baseQ = wq(rigNode);
   const add = (name, node, opt = {}) => {
     const b = bone[name]; if (!b) return;
-    human.pairs.push(Object.assign({ b, node, rest: wq(b) }, opt));
+    avatar.pairs.push(Object.assign({ b, node, rest: wq(b) }, opt));
   };
   add('hips', B.hips); add('spine1', B.spine[0]); add('spine2', B.spine[1]); add('chest', B.chest);
   add('neck', B.neck); add('head', B.head);
@@ -543,20 +540,18 @@ new GLTFLoader().load('avatar_human.glb', g => {
   }
   // parent-first order so each bone's parent world rotation is known when we get to it
   const depth = o => { let d = 0; while (o.parent) { d++; o = o.parent; } return d; };
-  human.pairs.sort((a, b) => depth(a.b) - depth(b.b));
-  human.scene = hs; human.ready = true;
-  $('bodyBtn').disabled = false;
-  setBody(human.on);
-}, undefined, e => console.warn('human model failed to load, keeping the robot', e));
-$('bodyBtn').onclick = () => setBody(!human.on);
+  avatar.pairs.sort((a, b) => depth(a.b) - depth(b.b));
+  avatar.scene = hs; avatar.ready = true;
+  robotMeshes.forEach(m => { m.visible = false; });
+}, undefined, e => console.warn('robot model failed to load, keeping the placeholder robot', e));
 
 const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hd = V3(), _hW = new Map();
-function syncHuman(dt) {
-  if (!human.ready || !human.on) return;
+function syncAvatar(dt) {
+  if (!avatar.ready || !avatar.on) return;
   root.updateMatrixWorld(true);
   const rootQi = root.getWorldQuaternion(_hq2).invert().clone();
   _hW.clear();
-  for (const p of human.pairs) {
+  for (const p of avatar.pairs) {
     let nq;
     if (p.half) nq = p.half.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi).multiply(QI.clone().slerp(p.node.quaternion, 0.5));
     else nq = p.node.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
@@ -571,7 +566,7 @@ function syncHuman(dt) {
         want.slerp(aimQ, S.thumbMix);
       }
     }
-    const pw = _hW.get(p.b.parent) || human.baseQ;
+    const pw = _hW.get(p.b.parent) || avatar.baseQ;
     p.b.quaternion.copy(pw.clone().invert().multiply(want));
     _hW.set(p.b, want);
   }
@@ -1851,7 +1846,7 @@ function loop() {
   if (C.active) { frame = coachStep(dt, live); if (C.sim) live = C.lastSim; }
   else frame = previewFrame || (demo ? demoFrame(now) : live);
   solve(frame, dt, now);
-  syncHuman(dt);
+  syncAvatar(dt);
   if (C.active) status.body = live && live.pose ? 'full' : 'none';
   controls.update();
   renderer.render(scene, camera);
