@@ -14,9 +14,17 @@ let pose = null, stream = null, running = false, raf = 0, lastTime = -1;
 let peer = null, conn = null, mediaCall = null, retryTimer = 0, seq = 0, lastNone = 0, wake = null;
 let netState = 'idle', seen = false;
 
-// ── 代碼 ──
-let code = location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
+// ── 代碼與擺位（網址 #代碼-r／#代碼-l：r = 放在人的右手邊）──
+const [hCode = '', hSide = ''] = location.hash.slice(1).toLowerCase().split('-');
+let code = hCode.replace(/[^a-z0-9]/g, '');
 if (code.length !== 6) { code = ''; $('codeField').hidden = false; }
+let side = hSide === 'l' ? 'L' : 'R';
+const syncSide = () => {
+  document.querySelectorAll('[data-place]').forEach((x) => x.classList.toggle('on', x.dataset.place === side));
+  $('placeTip').textContent = `這支手機放在人的${side === 'R' ? '右' : '左'}手邊（人面向主機時）`;
+};
+document.querySelectorAll('[data-place]').forEach((b) => b.addEventListener('click', () => { side = b.dataset.place; syncSide(); }));
+syncSide();
 $('codeInput').addEventListener('input', (e) => { code = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6); });
 
 document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
@@ -59,7 +67,7 @@ async function connect() {
       });
       peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
     }
-    const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false });
+    const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false, metadata: { side } });
     conn = c;
     c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); });
     c.on('data', (m) => { if (m?.t === 'ping') c.send({ t: 'pong', s: m.s }); });
@@ -74,7 +82,7 @@ async function connect() {
 function startCall() {
   if (!stream || !peer || peer.destroyed) return;
   mediaCall?.close();
-  const call = peer.call(PEER_PREFIX + code, stream);
+  const call = peer.call(PEER_PREFIX + code, stream, { metadata: { side } });
   mediaCall = call;
   if (!call) return;
   const tune = () => {
@@ -123,6 +131,7 @@ async function start() {
   catch (e) { console.error(e); status('模型載入失敗', '請檢查網路後重新整理', 'warn'); stopStream(); $('startBtn').disabled = false; return; }
   running = true;
   $('setup').hidden = true; $('codeField').hidden = true; $('stopBtn').hidden = false;
+  $('placeNow').textContent = `${side === 'R' ? '右' : '左'}手邊`; $('placeNow').hidden = false;
   keepAwake();
   connect();
   loop();
@@ -135,7 +144,7 @@ function stop() {
   conn?.close(); conn = null; peer?.destroy(); peer = null; netState = 'idle';
   stopStream();
   wake?.release().catch(() => {}); wake = null;
-  $('view').hidden = true; $('stopBtn').hidden = true; $('setup').hidden = false; $('startBtn').disabled = false;
+  $('view').hidden = true; $('stopBtn').hidden = true; $('setup').hidden = false; $('startBtn').disabled = false; $('placeNow').hidden = true;
   status('已停止');
 }
 

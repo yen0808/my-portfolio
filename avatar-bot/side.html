@@ -50,7 +50,7 @@
 <body>
 <main>
   <div class="label">AVATAR BOT · SIDE CAMERA</div>
-  <h1>側拍手機</h1>
+  <h1>側拍手機 <span id="placeNow" hidden style="font-size:15px;font-weight:500;color:var(--blue)"></span></h1>
   <p class="sub">幫替身機器人從側面看你的動作，前後方向會準很多</p>
 
   <div class="status" id="status"><i></i><b>還沒開始</b><span></span></div>
@@ -61,6 +61,12 @@
   </div>
 
   <div id="setup">
+    <div class="label">這支手機放在人的</div>
+    <div class="seg" role="group" aria-label="擺位">
+      <button class="btn" type="button" data-place="L">左手邊</button>
+      <button class="btn" type="button" data-place="R">右手邊</button>
+    </div>
+    <p class="sub" id="placeTip" style="margin-top:-8px"></p>
     <div class="label">用哪個鏡頭</div>
     <div class="seg" role="group" aria-label="鏡頭">
       <button class="btn on" type="button" data-cam="environment">後鏡頭（較清楚）</button>
@@ -77,7 +83,7 @@
 
   <ul class="tips" style="margin-top:16px">
     <li><b>直立放好、不要再動</b><span>用腳架或靠在東西上，手機直放；要評下肢或坐到站時，鏡頭放低到大約腰的高度</span></li>
-    <li><b>放在你的左手邊或右手邊約 2 公尺</b><span>從側面拍到頭到腳（坐著也要拍到腳）；在主機上選它是在你的左手邊還是右手邊</span></li>
+    <li><b>放在你的左手邊或右手邊約 2 公尺</b><span>從側面拍到頭到腳（坐著也要拍到腳）。最多可以接兩支：左右各一支，兩邊的手腳都看得清楚，左右對稱評分最公平</span></li>
     <li><b>開始時面向主機、手臂放鬆 1 秒</b><span>站著坐著都可以，兩台會自動對齊角度；運動教練模式在看機器人示範時就會對齊好</span></li>
   </ul>
   <p class="note">關節點座標和一個縮小的畫面會點對點直接傳到你的主機（讓你在主機上確認角度），不會上傳到任何伺服器。側拍時螢幕會保持亮著，比較耗電。</p>
