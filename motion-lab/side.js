@@ -21,10 +21,22 @@ let recorder = null, recChunks = [], recId = null, recS0 = null, sending = false
 // 雙鏡校正：主機要求時改成偵測棋盤格（不跑骨架）
 let calibOn = false, calibSeen = 0, det = null, lastCb = null, camTimer = 0, lastCamKey = '';
 
-// ── 代碼 ──
-let code = location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
+// ── 代碼（網址 #代碼 是側拍 1，#代碼-2 是側拍 2）──
+const [hCode = '', hSlot = ''] = location.hash.slice(1).toLowerCase().split('-');
+let code = hCode.replace(/[^a-z0-9]/g, '');
+let slot = hSlot === '2' ? 2 : 1;
 if (code.length !== 6) { code = ''; $('codeField').hidden = false; }
-$('codeInput').addEventListener('input', (e) => { code = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6); });
+$('codeInput').addEventListener('input', (e) => {
+  const [c = '', k = ''] = e.target.value.toLowerCase().split('-');
+  code = c.replace(/[^a-z0-9]/g, '').slice(0, 6);
+  if (k === '2' || k === '1') { slot = +k; syncSlot(); }
+});
+function syncSlot() {
+  document.querySelectorAll('[data-slot]').forEach((x) => x.classList.toggle('on', +x.dataset.slot === slot));
+  $('slotNow').textContent = `側拍 ${slot}`;
+  renderIntr();
+}
+document.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => { if (!running) { slot = +b.dataset.slot; syncSlot(); } }));
 
 document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => {
   facing = b.dataset.cam;
@@ -35,7 +47,7 @@ document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click
 // 鏡頭校正狀態（3D 模式要用）
 function renderIntr() {
   const link = $('intrLink');
-  link.href = `./calib.html?from=side&facing=${facing}${code ? '&code=' + code : ''}`;
+  link.href = `./calib.html?from=side&facing=${facing}${code ? '&code=' + code + (slot === 2 ? '-2' : '') : ''}`;
   const w = video.videoWidth, h = video.videoHeight;
   const it = w ? getIntrinsics(facing, w, h) : null;
   const any = !w && Object.keys(JSON.parse(localStorage.getItem('motlab.intr.v1') || '{}')).some((k) => k.startsWith(facing + '|'));
@@ -88,7 +100,7 @@ async function connect() {
       });
       peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
     }
-    const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false });
+    const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false, metadata: { slot } });
     conn = c;
     c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); sendCam(); clearInterval(camTimer); camTimer = setInterval(sendCam, 3000); });
     c.on('data', (m) => {
@@ -108,7 +120,7 @@ async function connect() {
 function startCall() {
   if (!stream || !peer || peer.destroyed) return;
   mediaCall?.close();
-  const call = peer.call(PEER_PREFIX + code, stream);
+  const call = peer.call(PEER_PREFIX + code, stream, { metadata: { slot } });
   mediaCall = call;
   if (!call) return;
   const tune = () => {
@@ -143,7 +155,7 @@ async function loadPose() {
 }
 
 async function start() {
-  if (code.length !== 6) { status('請輸入 6 碼代碼', '代碼在主機的「加一台側拍手機」視窗裡', 'warn'); $('codeInput').focus(); return; }
+  if (code.length !== 6) { status('請輸入 6 碼代碼', '代碼在主機的「加側拍手機」視窗裡', 'warn'); $('codeInput').focus(); return; }
   $('startBtn').disabled = true;
   status('啟動鏡頭中…');
   try {
@@ -189,7 +201,7 @@ async function stopLocalRec(id) {
   const blob = new Blob(recChunks, { type: (r.mimeType || 'video/webm').split(';')[0] });
   recChunks = [];
   if (!blob.size) { conn?.open && conn.send({ t: 'recfail', id, why: '側拍沒有錄到影片' }); return; }
-  sendVideo(blob, { id, s0: recS0, w: video.videoWidth, h: video.videoHeight });
+  sendVideo(blob, { id, s0: recS0, w: video.videoWidth, h: video.videoHeight, slot });
 }
 async function sendVideo(blob, header) {
   if (sending) return;
@@ -198,7 +210,7 @@ async function sendVideo(blob, header) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       status('傳送影片給主機…', `${mb} MB`, 'warn');
-      const fc = peer.connect(PEER_PREFIX + code, { serialization: 'raw', reliable: true, metadata: FILE_META });
+      const fc = peer.connect(PEER_PREFIX + code, { serialization: 'raw', reliable: true, metadata: { ...FILE_META, slot } });
       await new Promise((res, rej) => { fc.once('open', res); fc.once('error', rej); setTimeout(() => rej(new Error('連不上主機')), 8000); });
       await sendBlob(fc, blob, header, (p) => status('傳送影片給主機…', `${Math.round(p * 100)}%・${mb} MB`, 'warn'));
       // 等緩衝清空再關
@@ -307,4 +319,4 @@ document.addEventListener('visibilitychange', () => {
 $('startBtn').addEventListener('click', start);
 $('stopBtn').addEventListener('click', stop);
 status(code ? '準備好了' : '請輸入代碼', code ? '按「開始側拍」' : '', '');
-renderIntr();
+syncSlot();

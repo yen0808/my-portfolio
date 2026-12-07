@@ -16,7 +16,8 @@ const cm = (b) => (b && Number.isFinite(b.len) ? `${(b.len * 100).toFixed(1)} cm
 const deg = (v) => (Number.isFinite(v) ? Math.round(v) + '°' : '—');
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
-export async function renderReport(root, { session, result: R, video, thumbs = [], sideVid = null, onAgain, onHome }) {
+export async function renderReport(root, { session, result: R, video, thumbs = [], sideVids = [null, null], sideVid = null, onAgain, onHome }) {
+  if (sideVid && !sideVids[0]) sideVids = [sideVid, sideVids[1]];
   root.innerHTML = '';
   const N = R.N, t = R.t;
   const idxAt = (sec) => Math.max(0, Math.min(N - 1, Math.round((sec - t[0]) * R.fps)));
@@ -25,20 +26,24 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const near = R.near === 'L' ? '左' : '右';
   const S3 = R.stereo || { used: false };
   const is3 = S3.used;
+  const tri = is3 && S3.views === 3;                       // 三鏡 3D
+  const two = !!R.triple;                                   // 錄到兩支側拍
   const want3 = session.mode === '3d' || !!session.stereo;
   const sideTxt = R.cams !== 'dual' ? '只有正面'
-    : is3 ? `正面＋側拍・雙鏡 3D（兩台相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°）`
-      : `正面＋側拍（看${near}腿；側拍角度：${{ side: '正側面', slight: '稍微偏斜', oblique: '太斜，矢狀面項目改為無法判斷' }[R.sideView] || '—'}）`;
-  const syncTxt = R.cams !== 'dual' ? '' : R.sync.method.includes('motion')
-    ? `兩台時間：先用時鐘校正，再用動作曲線微調 ${Math.round(R.sync.lagMs)} ms（吻合度 ${Math.round((R.sync.corr || 0) * 100)}%）`
-    : `兩台時間：只用時鐘校正（動作曲線比對不夠明確${R.sync.corr != null ? `，吻合度 ${Math.round(R.sync.corr * 100)}%` : ''}），誤差約 ±${Math.round((R.sync.rttMs || 100) / 2)} ms`;
+    : tri ? `正面＋兩支側拍・三鏡 3D（側拍 1 相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°；側拍 2 相距 ${f1(S3.third?.baseline)} 公尺、夾角 ${Math.round(S3.third?.axisDeg)}°）`
+      : is3 ? `正面＋側拍・雙鏡 3D（兩台相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°）${two ? '・第二支側拍沒有用在 3D' : ''}`
+        : `正面＋側拍${two ? '（兩支）' : ''}（看${near}腿；側拍角度：${{ side: '正側面', slight: '稍微偏斜', oblique: '太斜，矢狀面項目改為無法判斷' }[R.sideView] || '—'}）`;
+  const syncOf = (sy, nm) => !sy ? '' : sy.method.includes('motion')
+    ? `${nm}時間：先用時鐘校正，再用動作曲線微調 ${Math.round(sy.lagMs)} ms（吻合度 ${Math.round((sy.corr || 0) * 100)}%）`
+    : `${nm}時間：只用時鐘校正（動作曲線比對不夠明確${sy.corr != null ? `，吻合度 ${Math.round(sy.corr * 100)}%` : ''}），誤差約 ±${Math.round((sy.rttMs || 100) / 2)} ms`;
+  const syncTxt = R.cams !== 'dual' ? '' : two ? [syncOf(R.sync, '側拍 1 '), syncOf(R.sync2, '側拍 2 ')].join('<br>') : syncOf(R.sync, '兩台');
 
   // ── 標頭 ──
   const head = h('div', 'rp-head');
   head.innerHTML = `<div>
       <div class="label">ANALYSIS REPORT</div>
       <h2>${esc(test.name)}${session.label ? '・' + esc(session.label) : ''}</h2>
-      <div class="rp-meta">${d.toLocaleString('zh-TW', { hour12: false })}・錄影 ${f1(R.duration)} 秒・${esc(sideTxt)}${syncTxt ? '<br>' + esc(syncTxt) : ''}${session.demo ? '<br><b>這是模擬資料產生的示範報告</b>' : ''}</div>
+      <div class="rp-meta">${d.toLocaleString('zh-TW', { hour12: false })}・錄影 ${f1(R.duration)} 秒・${esc(sideTxt)}${syncTxt ? '<br>' + syncTxt.split('<br>').map(esc).join('<br>') : ''}${session.demo ? '<br><b>這是模擬資料產生的示範報告</b>' : ''}</div>
     </div>
     <div class="rp-actions">
       <button class="btn sm primary" type="button" data-act="export">下載分析資料</button>
@@ -46,6 +51,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
       <button class="btn sm" type="button" data-act="print">列印／存成 PDF</button>
       ${video ? '<button class="btn sm" type="button" data-act="dl">下載正面影片</button>' : ''}
       <button class="btn sm" type="button" data-act="dls" hidden>下載側拍影片</button>
+      <button class="btn sm" type="button" data-act="dls2" hidden>下載側拍 2 影片</button>
       <button class="btn sm" type="button" data-act="again">再錄一次</button>
       <button class="btn sm" type="button" data-act="home">回到設定</button>
     </div>`;
@@ -72,7 +78,8 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   };
   if (video) head.querySelector('[data-act=dl]').onclick = () => download(video, '正面');
-  const btnDlS = head.querySelector('[data-act=dls]');
+  const btnDlS = [head.querySelector('[data-act=dls]'), head.querySelector('[data-act=dls2]')];
+  if (two) btnDlS[0].textContent = '下載側拍 1 影片';
 
   // ── 重點數字 ──
   const counts = {}; R.items.forEach((x) => { counts[x.status] = (counts[x.status] || 0) + 1; });
@@ -87,7 +94,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   if (want3) {
     const b = h('div', 'rp-3d ' + (is3 ? 'ok' : 'warn'));
     b.innerHTML = is3
-      ? `<b>角度是雙鏡 3D 量測值</b>：兩台手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。${R.test === 'free' ? '' : '標「3D」的數值是量測值，'}誤差範圍見下方「3D 品質」。`
+      ? `<b>角度是${tri ? '三鏡' : '雙鏡'} 3D 量測值</b>：${tri ? '三台' : '兩台'}手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。${tri ? '每隻手腳都優先用「正面＋從近側看的那支側拍」，被身體擋住的那一側不會靠猜的位置。' : ''}${R.test === 'free' ? '' : '標「3D」的數值是量測值，'}誤差範圍見下方「3D 品質」。${S3.thirdWhy ? `<br>${esc(S3.thirdWhy)}` : ''}`
       : `<b>這次沒有採用 3D，角度是 2D 觀察值</b>：${esc(S3.why || '沒有雙鏡校正資料')}`;
     root.appendChild(b);
   }
@@ -121,21 +128,28 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   // ── 播放器 ──
   const secPlay = h('section', 'rp-sec no-print');
   secPlay.innerHTML = '<h3>影片與骨架</h3>';
-  const player = h('div', 'player');
-  const paneF = h('div', 'pane'), paneS = h('div', 'pane light');
-  const fAspect = R.frontAspect || 0.75, sAspect = R.sideAspect || 0.5625;
-  paneF.style.aspectRatio = `${fAspect}`; paneS.style.aspectRatio = R.cams === 'dual' ? `${sAspect}` : `${fAspect}`;
+  const player = h('div', 'player' + (two ? ' three' : ''));
+  const paneF = h('div', 'pane');
+  const fAspect = R.frontAspect || 0.75;
+  // 側拍窗格：第一支、（有的話）第二支
+  const SP = [{ N: R.sideN, W: R.sideW, valid: R.sideValid, aspect: R.sideAspect || 0.5625, near: R.near, name: two ? '側拍 1' : '側拍' }];
+  if (two) SP.push({ N: R.side2N, W: R.side2W, valid: R.side2Valid, aspect: R.side2Aspect || 0.5625, near: R.near2 || R.near, name: '側拍 2' });
+  SP.forEach((P) => { P.pane = h('div', 'pane light'); P.canvas = h('canvas'); P.sv = null; P.sVid = null; P.pane.style.aspectRatio = R.cams === 'dual' ? `${P.aspect}` : `${fAspect}`; });
+  paneF.style.aspectRatio = `${fAspect}`;
   let vid = null;
   if (video) {
     vid = h('video'); vid.playsInline = true; vid.muted = true; vid.preload = 'auto';
     vid.src = URL.createObjectURL(video);
     paneF.appendChild(vid);
   }
-  const cF = h('canvas'), cS = h('canvas');
-  paneF.appendChild(cF); paneS.appendChild(cS);
+  const cF = h('canvas');
+  paneF.appendChild(cF);
   paneF.appendChild(h('div', 'cap', video ? '正面影片' : '正面骨架'));
-  paneS.appendChild(h('div', 'cap', R.cams === 'dual' ? (is3 ? '側拍骨架' : `側拍骨架（${near}腿）`) : '沒有側拍'));
-  player.append(paneF, paneS);
+  for (const P of SP) {
+    P.pane.appendChild(P.canvas);
+    P.pane.appendChild(h('div', 'cap', R.cams === 'dual' ? (is3 ? `${P.name}骨架` : `${P.name}骨架（${P.near === 'L' ? '左' : '右'}腿）`) : '沒有側拍'));
+  }
+  player.append(paneF, ...SP.map((P) => P.pane));
   const sideSync = h('p', 'side-sync no-print'), sideStatus = h('p', 'side-status no-print');
   sideStatus.hidden = true;
   const tr = h('div', 'transport');
@@ -195,10 +209,10 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   if (R.keyframes.length) {
     const secKf = h('section', 'rp-sec');
     secKf.innerHTML = '<h3>關鍵影格</h3>';
-    const grid = h('div', 'kfs');
+    const grid = h('div', 'kfs' + (two ? ' three' : ''));
     for (const k of R.keyframes) {
       const card = h('div', 'kf');
-      const imgs = h('div', 'imgs');
+      const imgs = h('div', 'imgs' + (two ? ' three' : ''));
       const hostT = session.rec0 + t[k.i] * 1000;
       const th = nearestThumb(thumbs, hostT);
       if (th) {
@@ -207,7 +221,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
       } else {
         const c = h('canvas'); c.width = 240; c.height = 320; drawFront(c, k.i, true); imgs.appendChild(c);
       }
-      const cs = h('canvas'); cs.width = 240; cs.height = 320; drawSide(cs, k.i, 11); imgs.appendChild(cs);
+      for (const P of SP) { const cs = h('canvas'); cs.width = 240; cs.height = 320; drawSide(cs, k.i, 11, false, P); imgs.appendChild(cs); }
       card.appendChild(imgs);
       card.appendChild(h('div', 't', `<b>${esc(k.label)}・${f1(t[k.i])} 秒</b>膝 ${deg(R.ser.knee[k.i])}・髖 ${deg(R.ser.hip[k.i])}・軀幹 ${deg(R.ser.trunk[k.i])}`));
       card.style.cursor = 'pointer';
@@ -229,8 +243,10 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     sec.innerHTML = `<h3>3D 品質</h3>
       <table class="reps q3"><tbody>
         <tr><th>是否採用 3D</th><td>${is3 ? '採用' : '沒有採用：' + esc(S3.why)}</td></tr>
-        <tr><th>鏡頭校正誤差</th><td>正面 ${f2(S3.rms1)} px・側拍 ${f2(S3.rms2)} px（通過標準 0.5 px 以下）</td></tr>
-        <tr><th>雙鏡校正誤差</th><td>${f2(S3.calibRms)} px（通過標準 1 px 以下）・兩台相距 ${f1(S3.baseline)} 公尺・夾角 ${Math.round(S3.axisDeg)}°</td></tr>
+        <tr><th>使用台數</th><td>${S3.views === 3 ? '三台（正面＋兩支側拍）' : '兩台（正面＋側拍）'}${S3.thirdWhy ? '・' + esc(S3.thirdWhy) : ''}</td></tr>
+        <tr><th>鏡頭校正誤差</th><td>正面 ${f2(S3.rms1)} px・側拍${S3.third ? ' 1' : ''} ${f2(S3.rms2)} px${S3.third ? `・側拍 2 ${f2(S3.third.rmsIntr)} px` : ''}（通過標準 0.5 px 以下）</td></tr>
+        <tr><th>${S3.third ? '側拍 1 的 3D 校正' : '雙鏡校正誤差'}</th><td>${f2(S3.calibRms)} px（通過標準 1 px 以下）・和正面相距 ${f1(S3.baseline)} 公尺・夾角 ${Math.round(S3.axisDeg)}°</td></tr>
+        ${S3.third ? `<tr><th>側拍 2 的 3D 校正</th><td>${f2(S3.third.rms)} px・和正面相距 ${f1(S3.third.baseline)} 公尺・夾角 ${Math.round(S3.third.axisDeg)}°${S3.medErr3 != null ? `・關節點重投影誤差中位數 ${f1(S3.medErr3)} px` : ''}</td></tr>` : ''}
         <tr><th>垂直方向</th><td>${esc(upTxt)}</td></tr>
         <tr><th>關節點重投影誤差</th><td>中位數 ${f1(S3.medErr)} px（單點上限 ${f1(S3.thr)} px，超過不採用）</td></tr>
         <tr><th>主要關節有效比例</th><td>${pct(S3.coverage)}（需要 ${Math.round(QC3D.coverage * 100)}% 以上）</td></tr>
@@ -238,16 +254,17 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
         <tr><th>大腿長（左／右）</th><td>${cm(bs['左大腿'])}／${cm(bs['右大腿'])}</td></tr>
         <tr><th>小腿長（左／右）</th><td>${cm(bs['左小腿'])}／${cm(bs['右小腿'])}</td></tr>
         ${S3.swapped ? `<tr><th>側拍左右修正</th><td>${S3.swapped} 格偵測到側拍把左右認反，已自動對調</td></tr>` : ''}
+        ${S3.views === 3 && S3.dropped ? `<tr><th>剔除不合的鏡頭</th><td>${S3.dropped} 個點三台對不起來，拿掉最不合的那一台、用另外兩台算</td></tr>` : ''}
         <tr><th>誤差範圍</th><td>尚未完成量角器實測驗證。完成驗證後，這裡會列出膝、髖、軀幹角度的實測誤差。</td></tr>
       </tbody></table>
-      <p class="method" style="margin-top:8px">有效比例的分母是兩台同時有拍到人的時間；骨段長度是整段錄影的中位數，偏離超過 10% 的畫面不採用。</p>`;
+      <p class="method" style="margin-top:8px">有效比例的分母是正面和側拍同時有拍到人的時間；骨段長度是整段錄影的中位數，偏離超過 10% 的畫面不採用。${S3.views === 3 ? '三鏡時，每隻手腳優先用「正面＋從近側看的那支側拍」（遠側被身體擋住的點常常是猜的），對不起來時才用三台一起算或拿掉不合的一台。' : ''}</p>`;
     root.appendChild(sec);
   }
 
   // ── 方法與出處 ──
   const secM = h('section', 'rp-sec');
   secM.innerHTML = `<h3>方法與限制</h3><div class="method">
-    ${is3 ? '<p>雙鏡 3D：兩支手機先各自做鏡頭校正（棋盤格、Zhang 法，算焦距與變形量），每次架設再一起看棋盤格算出兩台的相對位置。錄完後把兩台同一時間的關節點去除鏡頭變形，用三角定位算出空間座標；兩台可見度都 ≥ 0.6、重投影誤差在上限內的點才採用，5 格以內的缺口內插，再做 6 Hz 零相位濾波。膝、髖是三點夾角（180° 為伸直），軀幹前傾、小腿前傾是投影到受測者矢狀面後和垂直線的夾角，膝蓋內夾是投影到額狀面的角度。</p>' : ''}
+    ${is3 ? `<p>${tri ? '三鏡 3D' : '雙鏡 3D'}：每支手機先各自做鏡頭校正（棋盤格、Zhang 法，算焦距與變形量），每次架設再一起看棋盤格算出${tri ? '每支側拍和正面' : '兩台'}的相對位置。錄完後把同一時間的關節點去除鏡頭變形，用三角定位算出空間座標；可見度 ≥ 0.6、重投影誤差在上限內的點才採用${tri ? '（三台時每隻手腳優先用正面＋近側的側拍，對不起來時拿掉最不合的一台）' : ''}，5 格以內的缺口內插，再做 6 Hz 零相位濾波。膝、髖是三點夾角（180° 為伸直），軀幹前傾、小腿前傾是投影到受測者矢狀面後和垂直線的夾角，膝蓋內夾是投影到額狀面的角度。</p>` : ''}
     <p>正面與側拍手機各自用 MediaPipe Pose 偵測 33 個關節點。錄完後先校正兩台的時間差，再重新取樣到每秒 30 格、做零相位低通濾波（6 Hz），避免曲線延遲。矢狀面（膝、髖角、軀幹前傾、小腿角度、腳跟、腳的位置）用側拍的 2D 座標；額狀面（膝蓋內夾、左右對稱、用手撐）與重心高度用正面。</p>
     <p>時間對齊：主機每秒和側拍手機對一次時鐘，錄完再用兩台各自看到的重心高度曲線比對微調關節點資料。兩支影片另外用「開始」口令的嗶聲對齊；找不到嗶聲時改用時鐘估計。</p>
     <p>手機姿勢估計的角度誤差約 ±5–10°（側拍正對時較小，偏斜或遮擋時較大）；接近門檻的結果請保守解讀，被遮擋的時段會標成「無法判斷」。</p>
@@ -266,35 +283,37 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
         vid.addEventListener('timeupdate', function fix() { vid.removeEventListener('timeupdate', fix); vid.currentTime = Math.max(0, TS); }, { once: true });
       } else vid.currentTime = Math.max(0, TS);
     });
-    vid.addEventListener('ended', () => { playing = false; btnP.textContent = '播放'; sVid?.pause(); });
-    vid.addEventListener('pause', () => sVid?.pause());
+    vid.addEventListener('ended', () => { playing = false; btnP.textContent = '播放'; SP.forEach((P) => P.sVid?.pause()); });
+    vid.addEventListener('pause', () => SP.forEach((P) => P.sVid?.pause()));
   }
-  // ── 側拍影片（原畫質或主機錄的即時版），跟正面影片同步 ──
-  let sv = null, sVid = null;
-  function setSideVideo(next) {
-    if (!next?.blob || !vid) return;
-    sv = next;
-    if (sVid) { URL.revokeObjectURL(sVid.src); sVid.remove(); }
-    sVid = h('video'); sVid.playsInline = true; sVid.muted = true; sVid.preload = 'auto';
-    sVid.src = URL.createObjectURL(sv.blob);
-    paneS.classList.remove('light');
-    paneS.insertBefore(sVid, cS);
-    paneS.querySelector('.cap').textContent = `側拍影片・${sv.kind === 'full' ? '原畫質' : '即時版'}（${near}腿）`;
+  // ── 側拍影片（原畫質或主機錄的即時版），跟正面影片同步；兩支側拍時各一個窗格 ──
+  const syncLines = ['', ''];
+  function setSideVideo(next, idx = 0) {
+    const P = SP[idx];
+    if (!P || !next?.blob || !vid) return;
+    P.sv = next;
+    if (P.sVid) { URL.revokeObjectURL(P.sVid.src); P.sVid.remove(); }
+    const sVid = P.sVid = h('video'); sVid.playsInline = true; sVid.muted = true; sVid.preload = 'auto';
+    sVid.src = URL.createObjectURL(next.blob);
+    P.pane.classList.remove('light');
+    P.pane.insertBefore(sVid, P.canvas);
+    P.pane.querySelector('.cap').textContent = `${P.name}影片・${next.kind === 'full' ? '原畫質' : '即時版'}${is3 ? '' : `（${P.near === 'L' ? '左' : '右'}腿）`}`;
     sVid.addEventListener('loadedmetadata', () => {
-      if (sVid.videoWidth) paneS.style.aspectRatio = `${sVid.videoWidth / sVid.videoHeight}`;
+      if (sVid.videoWidth) P.pane.style.aspectRatio = `${sVid.videoWidth / sVid.videoHeight}`;
       if (sVid.duration === Infinity || Number.isNaN(sVid.duration)) {
         sVid.currentTime = 1e101;
-        sVid.addEventListener('timeupdate', () => syncSide(false, true), { once: true });
-      } else syncSide(false, true);
+        sVid.addEventListener('timeupdate', () => syncSide(P, false, true), { once: true });
+      } else syncSide(P, false, true);
     });
-    btnDlS.hidden = false; btnDlS.onclick = () => download(sv.blob, '側拍');
-    sideSync.textContent = `側拍影片：${sv.kind === 'full' ? '側拍手機錄的原畫質' : '主機錄下的即時畫面（畫質較低，網路卡時會掉格）'}・`
-      + (sv.method === 'beep' ? `用「開始」嗶聲對齊兩支影片${sv.diffMs != null ? `（和時鐘估計差 ${Math.abs(sv.diffMs)} ms）` : ''}`
-        : `用時鐘估計對齊${sv.why ? `（${sv.why}）` : ''}${sv.kind === 'live' ? '，可能差 0.1–0.3 秒' : ''}`)
-      + '。骨架是分析用的資料，疊在影片上可以檢查兩者對不對得上。';
+    btnDlS[idx].hidden = false; btnDlS[idx].onclick = () => download(next.blob, P.name);
+    syncLines[idx] = `${P.name}影片：${next.kind === 'full' ? '側拍手機錄的原畫質' : '主機錄下的即時畫面（畫質較低，網路卡時會掉格）'}・`
+      + (next.method === 'beep' ? `用「開始」嗶聲對齊${next.diffMs != null ? `（和時鐘估計差 ${Math.abs(next.diffMs)} ms）` : ''}`
+        : `用時鐘估計對齊${next.why ? `（${next.why}）` : ''}${next.kind === 'live' ? '，可能差 0.1–0.3 秒' : ''}`);
+    sideSync.textContent = syncLines.filter(Boolean).join('。') + '。骨架是分析用的資料，疊在影片上可以檢查兩者對不對得上。';
     setTime(cur);
   }
-  function syncSide(playingNow, force = false) {
+  function syncSide(P, playingNow, force = false) {
+    const { sVid, sv } = P;
     if (!sVid || !sv || sVid.readyState < 1) return;
     const target = (session.rec0 + cur * 1000 - sv.base) / 1000;
     if (target < 0 || (Number.isFinite(sVid.duration) && target > sVid.duration)) { if (!sVid.paused) sVid.pause(); return; }
@@ -312,8 +331,8 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     cur = Math.max(T0, Math.min(T1, sec));
     const i = idxAt(cur);
     range.value = i; tm.textContent = `${f1(cur)} 秒`;
-    drawFront(cF, i); drawSide(cS, i, 0, !!sVid);
-    syncSide(!!vid && !vid.paused);
+    drawFront(cF, i);
+    for (const P of SP) { drawSide(P.canvas, i, 0, !!P.sVid, P); syncSide(P, !!vid && !vid.paused); }
     chart.cursor(i); chart2.cursor(i); view3?.draw(i);
     angles.innerHTML = `<span>膝 <b>${deg(R.ser.knee[i])}</b></span><span>髖 <b>${deg(R.ser.hip[i])}</b></span><span>軀幹前傾 <b>${deg(R.ser.trunk[i])}</b></span>`
       + (R.ser.sagSrc === 'stereo' && Number.isFinite(R.ser.kneeL3[i]) ? `<span>膝 左 <b>${deg(R.ser.kneeL3[i])}</b> 右 <b>${deg(R.ser.kneeR3[i])}</b></span>` : '')
@@ -337,7 +356,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     if (!playing && cur >= T1 - 0.05) setTime(T0);
     playing = !playing; btnP.textContent = playing ? '暫停' : '播放';
   };
-  btnSp.onclick = () => { speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.25 : 1; btnSp.textContent = speed + '×'; if (vid) vid.playbackRate = speed; if (sVid) sVid.playbackRate = speed; };
+  btnSp.onclick = () => { speed = speed === 1 ? 0.5 : speed === 0.5 ? 0.25 : 1; btnSp.textContent = speed + '×'; if (vid) vid.playbackRate = speed; SP.forEach((P) => { if (P.sVid) P.sVid.playbackRate = speed; }); };
   range.oninput = () => { vid?.pause(); playing = false; btnP.textContent = '播放'; seek(t[+range.value]); };
   chart.onPick = (i) => seek(t[i]);
   chart2.onPick = (i) => seek(t[i]);
@@ -350,9 +369,9 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const ro = new ResizeObserver(() => setTime(cur));
   ro.observe(paneF);
   view3?.onChange(() => view3.draw(idxAt(cur)));
-  function cleanup() { cancelAnimationFrame(raf); ro.disconnect(); vid?.pause(); sVid?.pause(); }
+  function cleanup() { cancelAnimationFrame(raf); ro.disconnect(); vid?.pause(); SP.forEach((P) => P.sVid?.pause()); }
   setTime(TS);
-  if (sideVid) setSideVideo(sideVid);
+  sideVids.forEach((v, k) => { if (v) setSideVideo(v, k); });
 
   // ───────────── 畫骨架 ─────────────
   function sizeCanvas(c, fixed) {
@@ -370,42 +389,50 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     const n = R.frontN.subarray(i * 66, i * 66 + 66), w = R.frontW.subarray(i * 132, i * 132 + 132);
     drawPose(ctx, n, fitBox(W, H, fAspect), { vis: (k) => w[k * 4 + 3], lw: 2.6 * dpr });
   }
-  function drawSide(c, i, fixedSize, onVideo = false) {
+  function drawSide(c, i, fixedSize, onVideo = false, P = SP[0]) {
     const fixed = !!fixedSize;
     const ctx = c.getContext('2d'), [W, H, dpr] = sizeCanvas(c, fixed);
     ctx.clearRect(0, 0, W, H);
+    const has = R.cams === 'dual' && P.valid && P.valid[i];
     if (onVideo) {
-      if (R.cams !== 'dual' || !R.sideValid[i]) return;
-      const n = R.sideN.subarray(i * 66, i * 66 + 66), w = R.sideW.subarray(i * 132, i * 132 + 132);
-      const a = sVid.videoWidth ? sVid.videoWidth / sVid.videoHeight : sAspect;
-      const box = fitBox(W, H, a), g = LEG[R.near];
+      if (!has) return;
+      const n = P.N.subarray(i * 66, i * 66 + 66), w = P.W.subarray(i * 132, i * 132 + 132);
+      const a = P.sVid.videoWidth ? P.sVid.videoWidth / P.sVid.videoHeight : P.aspect;
+      const box = fitBox(W, H, a), g = LEG[P.near];
       drawPose(ctx, n, box, { vis: (j) => w[j * 4 + 3], lw: 2.6 * dpr, color: 'rgba(255,255,255,.95)', left: '#60a5fa', right: '#60a5fa', emphasize: new Set([...g, 11, 12, 23, 24]) });
-      const [sh, hp, kn, an] = g;
-      drawAngle(ctx, n, box, hp, kn, an, deg(R.ser.knee[i]), { color: COLORS.knee, size: 12 * dpr });
-      drawAngle(ctx, n, box, sh, hp, kn, deg(R.ser.hip[i]), { color: COLORS.hip, size: 12 * dpr });
+      if (P === SP[0] || is3) {
+        const [sh, hp, kn, an] = g;
+        const kA = is3 ? (P.near === 'L' ? R.ser.kneeL3 : R.ser.kneeR3) : R.ser.knee, hA = is3 ? (P.near === 'L' ? R.ser.hipL : R.ser.hipR) || R.ser.hip : R.ser.hip;
+        drawAngle(ctx, n, box, hp, kn, an, deg(kA[i]), { color: COLORS.knee, size: 12 * dpr });
+        drawAngle(ctx, n, box, sh, hp, kn, deg(hA[i]), { color: COLORS.hip, size: 12 * dpr });
+      }
       return;
     }
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-    if (R.cams !== 'dual' || !R.sideValid[i]) {
+    if (!has) {
       ctx.fillStyle = '#a1a1aa'; ctx.font = `${13 * (fixed ? 1 : dpr)}px "Noto Sans TC", sans-serif`; ctx.textAlign = 'center';
-      ctx.fillText(R.cams === 'dual' ? '這一格側拍沒資料' : '沒有側拍', W / 2, H / 2);
+      ctx.fillText(R.cams === 'dual' ? `這一格${P.name}沒資料` : '沒有側拍', W / 2, H / 2);
       return;
     }
-    const n = R.sideN.subarray(i * 66, i * 66 + 66), w = R.sideW.subarray(i * 132, i * 132 + 132);
-    const box = fitBox(W, H, sAspect);
+    const n = P.N.subarray(i * 66, i * 66 + 66), w = P.W.subarray(i * 132, i * 132 + 132);
+    const box = fitBox(W, H, P.aspect);
     // 地面線
-    const g = LEG[R.near];
+    const g = LEG[P.near];
     const fy = box.oy + Math.max(n[g[4] * 2 + 1], n[g[5] * 2 + 1]) * box.h;
     ctx.strokeStyle = '#e4e4e7'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, fy + 2); ctx.lineTo(W, fy + 2); ctx.stroke();
     const k = fixed ? 1 : dpr;
     drawPose(ctx, n, box, { vis: (j) => w[j * 4 + 3], lw: 2.6 * k, color: '#18181b', left: '#257de0', right: '#257de0', emphasize: new Set([...g, 11, 12, 23, 24]), dots: true });
-    const [sh, hp, kn, an] = g;
-    drawAngle(ctx, n, box, hp, kn, an, deg(R.ser.knee[i]), { color: COLORS.knee, size: 12 * k });
-    drawAngle(ctx, n, box, sh, hp, kn, deg(R.ser.hip[i]), { color: COLORS.hip, size: 12 * k });
+    // 2D 模式的角度只來自第一支側拍；3D 時兩支都標上近側腿的 3D 角度
+    if (P === SP[0] || is3) {
+      const [sh, hp, kn, an] = g;
+      const kA = is3 ? (P.near === 'L' ? R.ser.kneeL3 : R.ser.kneeR3) : R.ser.knee, hA = is3 ? (P.near === 'L' ? R.ser.hipL : R.ser.hipR) || R.ser.hip : R.ser.hip;
+      drawAngle(ctx, n, box, hp, kn, an, deg(kA[i]), { color: COLORS.knee, size: 12 * k });
+      drawAngle(ctx, n, box, sh, hp, kn, deg(hA[i]), { color: COLORS.hip, size: 12 * k });
+    }
   }
   return {
     keyImgs,
-    setSideVideo,
+    setSideVideo,      // (影片, 第幾個側拍窗格 0／1)
     setSideStatus(text) { sideStatus.hidden = !text; sideStatus.textContent = text || ''; },
   };
 }

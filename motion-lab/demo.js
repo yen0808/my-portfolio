@@ -122,7 +122,7 @@ function projPx(cam, Xw) {
   const [k1, k2] = cam.intr.d, r2 = x * x + y * y, f = 1 + k1 * r2 + k2 * r2 * r2;
   return [cam.intr.fx * x * f + cam.intr.cx, cam.intr.fy * y * f + cam.intr.cy];
 }
-export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true } = {}) {
+export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true, triple = false } = {}) {
   const I1 = { fx: 1010, fy: 1008, cx: 362, cy: 636, d: [0.06, -0.12, 0, 0, 0], w: 720, h: 1280, rms: 0.31 };
   const I2 = { fx: 985, fy: 987, cx: 357, cy: 646, d: [0.05, -0.09, 0, 0, 0], w: 720, h: 1280, rms: 0.36 };
   const target = [0, 0.75, 0];
@@ -140,10 +140,30 @@ export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true } = {}) {
   }
   const up = mv(c1.R, [0, 1, 0]);
   const stereo = { intr1: I1, intr2: I2, R, t, rms: 0.62, n: 18, square: 0.042, up, upSrc: 'sensor', baseline: Math.hypot(...t), axisDeg: angleDeg, date: new Date().toISOString(), demo: true };
-  return { c1, c2, stereo };
+  if (!triple) return { c1, c2, stereo };
+  // 第二支側拍：在受測者的左前方（和第一支對稱）
+  const I3 = { fx: 998, fy: 1001, cx: 366, cy: 640, d: [0.055, -0.1, 0, 0, 0], w: 720, h: 1280, rms: 0.34 };
+  const c3 = camOf([Math.sin(a) * dist, 0.9, Math.cos(a) * dist], target, I3);
+  let R3 = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => c3.R[i * 3] * R1t[j] + c3.R[i * 3 + 1] * R1t[3 + j] + c3.R[i * 3 + 2] * R1t[6 + j]));
+  let t3 = mv(c3.R, sub3(c1.C, c3.C));
+  if (perturb) {
+    const e = -0.004, Ry = [1, 0, e, 0, 1, 0, -e, 0, 1];
+    R3 = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => Ry[i * 3] * R3[j] + Ry[i * 3 + 1] * R3[3 + j] + Ry[i * 3 + 2] * R3[6 + j]));
+    t3 = [t3[0] - 0.003, t3[1] + 0.002, t3[2] - 0.004];
+  }
+  stereo.third = { intr: I3, R: R3, t: t3, rms: 0.58, n: 19, baseline: Math.hypot(...t3), axisDeg: angleDeg, size: [720, 1280] };
+  return { c1, c2, c3, stereo };
 }
 // 一台鏡頭看到的 MediaPipe 格式資料
-function viewOf(P, cam, r, { px = 2.0, farVis = 0.78, farSide = 'L' } = {}) {
+// farFake：被身體擋住的遠側手腳不是真的位置，而是疊在近側那隻上面（MediaPipe 側拍常見的猜法）
+const MIRROR = Array.from({ length: 33 }, (_, i) => (i > 10 ? (i % 2 ? i + 1 : i - 1) : i));
+function viewOf(P0, cam, r, { px = 2.0, farVis = 0.78, farSide = 'L', farFake = false } = {}) {
+  const P = farFake && farSide ? P0.map((p, i) => {
+    const far = i > 10 && ((farSide === 'L') === (i % 2 === 1));
+    if (!far) return p;
+    const q = P0[MIRROR[i]];
+    return [q[0], q[1], q[2]];
+  }) : P0;
   const Xw = P.map(W3);
   const hip = [(Xw[23][0] + Xw[24][0]) / 2, (Xw[23][1] + Xw[24][1]) / 2, (Xw[23][2] + Xw[24][2]) / 2];
   const w = new Array(132), n = new Array(66);
@@ -161,6 +181,7 @@ export const demoInternals = { body, stsPose, squatPose, W3 };
 
 // 產生一段錄影的 session（與真實錄製相同格式）
 //   stereo：側拍放斜前方、附雙鏡校正資料（示範 3D 報告與測試 3D 流程）
+//   triple：再加第二支側拍（左前方），三鏡 3D
 export function makeDemoSession(test = 'sts5', opts = {}) {
   if (opts.stereo) return makeStereoSession(test, opts);
   return makeFlatSession(test, opts);
@@ -169,9 +190,9 @@ function poseFn(test) {
   return (t) => test === 'squat' ? squatPose(t, 1.2, 4) : stsPose(t, test === 'sts5' ? 0.95 : 1.0, test === 'sts5' ? 5 : 2,
     ...(test === 'sts5' ? [1.05, 0.3, 1.0, 0.25] : [1.3, 1.2, 1.4, 0.6]));
 }
-function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency = 35, angleDeg = 50, px = 2.0, rig: rigIn } = {}) {
+function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency = 35, angleDeg = 50, px = 2.0, rig: rigIn, triple = false, farFake = false, farVis = 0.78, clockOffset2 = -412877.25 } = {}) {
   const r = rng(seed);
-  const rig = rigIn || demoRig({ angleDeg });
+  const rig = rigIn || demoRig({ angleDeg, triple });
   const rec0 = 100000;
   const goT = test === 'sts5' ? rec0 + 600 : null;
   const dur = test === 'squat' ? 14 : test === 'sts5' ? 17 : 9;
@@ -188,14 +209,29 @@ function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency
   while (ts < dur * 1000) {
     ts += 40 + gauss(r) * 6;
     if (r() < 0.03) continue;
-    const p = viewOf(body(pose(ts / 1000)), rig.c2, r, { px, farSide: 'L' });
+    const p = viewOf(body(pose(ts / 1000)), rig.c2, r, { px, farSide: 'L', farFake, farVis });
     sd.s.push(rec0 + ts + 40 + sideLatency + clockOffset);
     sd.recv.push(rec0 + ts + 40 + sideLatency + 60 + r() * 80);
     sd.w.push(p.w); sd.n.push(p.n);
   }
-  const clock = [];
-  for (let i = 0; i < 14; i++) { const d1 = 8 + r() * 60, d2 = 8 + r() * 60; clock.push([d1 + d2, clockOffset + (d1 - d2) / 2]); }
-  return { v: 1, test, label: '示範', date: new Date().toISOString(), demo: true, front, side: sd, clock, goT, rec0, stereo: rig.stereo };
+  const clockOf = (off) => { const c = []; for (let i = 0; i < 14; i++) { const d1 = 8 + r() * 60, d2 = 8 + r() * 60; c.push([d1 + d2, off + (d1 - d2) / 2]); } return c; };
+  const clock = clockOf(clockOffset);
+  const out = { v: 1, test, label: '示範', date: new Date().toISOString(), demo: true, front, side: sd, clock, goT, rec0, stereo: rig.stereo };
+  if (rig.c3) {
+    // 第二支側拍（左前方，遠側是右手右腳），時鐘和第一支不同
+    const s2 = { s: [], recv: [], w: [], n: [], aspect: 720 / 1280, size: [720, 1280] };
+    let t2 = 22;
+    while (t2 < dur * 1000) {
+      t2 += 36 + gauss(r) * 5;
+      if (r() < 0.03) continue;
+      const p = viewOf(body(pose(t2 / 1000)), rig.c3, r, { px, farSide: 'R', farFake, farVis });
+      s2.s.push(rec0 + t2 + 40 + sideLatency + 12 + clockOffset2);
+      s2.recv.push(rec0 + t2 + 40 + sideLatency + 70 + r() * 80);
+      s2.w.push(p.w); s2.n.push(p.n);
+    }
+    out.side2 = s2; out.clock2 = clockOf(clockOffset2); out.sideSlots = [1, 2];
+  }
+  return out;
 }
 
 function makeFlatSession(test = 'sts5', { seed = 7, side = true, clockOffset = 873214.5, sideLatency = 35 } = {}) {

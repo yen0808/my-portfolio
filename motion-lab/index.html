@@ -24,7 +24,7 @@
 
 <!-- ① 設定 -->
 <main id="setup" class="page">
-  <p class="lead">正面一支手機（就是這台）、側面一支手機，一起拍全身。錄的時候即時看角度，錄完自動對齊兩台的時間、精算角度，產生報告。</p>
+  <p class="lead">正面一支手機（就是這台）、側面一支手機，一起拍全身；3D 模式可以再加第二支側拍（三鏡頭）。錄的時候即時看角度，錄完自動對齊各台的時間、精算角度，產生報告。</p>
 
   <section class="block">
     <div class="label">錄什麼</div>
@@ -83,18 +83,22 @@
         <text x="130" y="34" text-anchor="middle" font-size="10" fill="#fff">正面</text>
         <rect x="52" y="28" width="32" height="20" rx="3" fill="#2563eb" transform="rotate(-45 68 38)"/>
         <text x="68" y="42" text-anchor="middle" font-size="10" fill="#fff">側拍</text>
-        <text x="182" y="58" font-size="10" fill="#71717a">兩台離受測者</text>
-        <text x="182" y="72" font-size="10" fill="#71717a">都約 2.5–3 m</text>
+        <path d="M136 90 L180 47" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <rect x="176" y="28" width="32" height="20" rx="3" fill="#fff" stroke="#2563eb" stroke-dasharray="3 2" transform="rotate(45 192 38)"/>
+        <text x="192" y="42" text-anchor="middle" font-size="9" fill="#2563eb">側拍 2</text>
+        <text x="196" y="86" font-size="10" fill="#71717a">離受測者</text>
+        <text x="196" y="100" font-size="10" fill="#71717a">都約 2.5–3 m</text>
+        <text x="196" y="122" font-size="9" fill="#2563eb">側拍 2 選用</text>
       </svg>
-      <p class="cap-line">正面手機在受測者正前方；側拍手機在受測者的斜前方（左前或右前都可以），兩台夾角約 45–60°、離受測者差不多遠。鏡頭約在髖部高度，全身入鏡，用腳架固定。</p>
+      <p class="cap-line">正面手機在受測者正前方；側拍手機在受測者的斜前方（左前或右前都可以），兩台夾角約 45–60°、離受測者差不多遠。<b>三鏡頭</b>：左前、右前各放一支側拍，兩邊的手腳都有一台從近側看，被身體擋住的那一側也量得準。鏡頭約在髖部高度，全身入鏡，用腳架固定。</p>
     </div>
   </section>
 
   <section class="block" id="s3Setup" hidden>
     <div class="label">3D 需要的校正</div>
     <ul class="tips">
-      <li><b>1. 兩支手機各做一次「鏡頭校正」</b><span id="intrState">每支手機只要做一次，結果存在那支手機裡。</span></li>
-      <li><b>2. 每次架好手機後做「雙鏡校正」</b><span>開鏡頭、連上側拍後，在即時畫面按「3D 校正」，在受測者站的位置揮棋盤格約 10 秒。手機被碰到就要重做。</span></li>
+      <li><b>1. 每支手機各做一次「鏡頭校正」</b><span id="intrState">每支手機只要做一次，結果存在那支手機裡。</span></li>
+      <li><b>2. 每次架好手機後做「3D 校正」</b><span>開鏡頭、連上側拍後，在即時畫面按「3D 校正」，在受測者站的位置揮棋盤格約 10–20 秒；兩支側拍時一起揮一次就好（先朝正面和側拍 1 中間、再朝正面和側拍 2 中間）。手機被碰到就要重做。</span></li>
     </ul>
     <div class="pair-row">
       <a class="btn" id="intrLink" href="./calib.html">校正這台的鏡頭</a>
@@ -118,9 +122,9 @@
   </section>
 
   <section class="block">
-    <div class="label">側拍手機（建議）</div>
+    <div class="label">側拍手機（建議；3D 模式可以接兩支）</div>
     <div class="pair-row">
-      <button class="btn" id="pairBtn" type="button">加一台側拍手機</button>
+      <button class="btn" id="pairBtn" type="button">加側拍手機</button>
       <span class="pair-state" id="pairState">沒有側拍時只用正面，前後方向的項目會標成「無法判斷」</span>
     </div>
   </section>
@@ -138,7 +142,12 @@
     <div class="side-pip" id="sidePip" hidden>
       <video id="sideVideo" playsinline muted autoplay></video>
       <canvas id="sideCanvas"></canvas>
-      <div class="cap" id="sideCap">側拍</div>
+      <div class="cap" id="sideCap">側拍 1</div>
+    </div>
+    <div class="side-pip two" id="sidePip2" hidden>
+      <video id="sideVideo2" playsinline muted autoplay></video>
+      <canvas id="sideCanvas2"></canvas>
+      <div class="cap">側拍 2</div>
     </div>
     <div class="badge" id="badge"></div>
     <div class="rec-dot" id="recDot" hidden>● REC <span id="recTime">0.0</span></div>
@@ -165,9 +174,9 @@
 
   <!-- 雙鏡校正 -->
   <section class="calib-panel" id="calibPanel" hidden>
-    <div class="label">雙鏡校正</div>
+    <div class="label">3D 校正</div>
     <div class="prog"><div class="bar"><i id="cbBar"></i></div><b id="cbCount">0 / 20</b></div>
-    <div class="cb-who"><span id="cbHost">正面：—</span><span id="cbSide">側拍：—</span></div>
+    <div class="cb-who"><span id="cbHost">正面：—</span><span id="cbSide">側拍：—</span><span id="cbSide2" hidden>側拍 2：—</span></div>
     <p class="hint" id="cbHint">拿著棋盤格站在受測者的位置，朝向兩台手機中間，慢慢移動、每個位置停一下。</p>
     <div class="cb-res" id="cbRes" hidden></div>
     <div class="row">
@@ -189,8 +198,12 @@
 
 <!-- 連線視窗 -->
 <dialog id="pairDialog" class="dlg">
-  <h2>加一台側拍手機</h2>
+  <h2>加側拍手機</h2>
   <p class="sub">用另一支手機掃描，或在瀏覽器打開下面的網址</p>
+  <div class="seg pair-tabs" role="group" aria-label="第幾支側拍" id="pairTabs" hidden>
+    <button class="btn on" type="button" data-slot="1"><i></i>側拍 1</button>
+    <button class="btn" type="button" data-slot="2"><i></i>側拍 2（三鏡頭）</button>
+  </div>
   <div class="qr" id="qr"></div>
   <div class="code-line">代碼 <b id="pairCode">——</b></div>
   <a class="link" id="pairLink" target="_blank" rel="noopener"></a>
@@ -200,7 +213,7 @@
     <li><b id="pairTipB">側拍放在受測者正側面</b><span id="pairTipS">和正面這台大約成直角，全身入鏡</span></li>
   </ul>
   <div class="dlg-actions">
-    <button class="btn" id="pairDrop" type="button">中斷側拍</button>
+    <button class="btn" id="pairDrop" type="button">全部中斷</button>
     <button class="btn primary" id="pairClose" type="button">好</button>
   </div>
 </dialog>

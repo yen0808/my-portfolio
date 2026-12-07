@@ -30,7 +30,7 @@ export async function saveRecord(rec) {
 }
 export async function listRecords() {
   const all = await tx('readonly', (s) => req(s.getAll()));
-  return (all || []).map(({ id, date, test, label, headline, cams }) => ({ id, date, test, label, headline, cams }))
+  return (all || []).map(({ id, date, test, label, headline, cams, triple }) => ({ id, date, test, label, headline, cams, triple }))
     .sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 export const getRecord = (id) => tx('readonly', (s) => req(s.get(id)));

@@ -408,6 +408,22 @@ export function triangulate(x1, x2, R, t) {
   return X ? [X[0], X[1], X[2]] : null;
 }
 
+// 多台一起三角定位：obs = [{ x: 去畸變正規化座標, R, t }]（Xi = R·X1 + t；第一台 R = I、t = 0）
+// 每台兩條方程，最小平方解；回傳第一台座標系的點（公尺）
+export function triangulateN(obs) {
+  if (!obs || obs.length < 2) return null;
+  const A = new Float64Array(9), b = new Float64Array(3);
+  for (const { x, R, t } of obs) {
+    const rows = [
+      [x[0] * R[6] - R[0], x[0] * R[7] - R[1], x[0] * R[8] - R[2], x[0] * t[2] - t[0]],
+      [x[1] * R[6] - R[3], x[1] * R[7] - R[4], x[1] * R[8] - R[5], x[1] * t[2] - t[1]],
+    ];
+    for (const r of rows) for (let i = 0; i < 3; i++) { b[i] -= r[i] * r[3]; for (let j = 0; j < 3; j++) A[i * 3 + j] += r[i] * r[j]; }
+  }
+  const X = solveSPD(A, b, 3);
+  return X ? [X[0], X[1], X[2]] : null;
+}
+
 // ───────────────────────── 棋盤格偵測 ─────────────────────────
 // gray：Uint8Array（寬 W、高 H）。回傳角點像素座標 Float32Array(cols*rows*2)，順序為 r*cols + c；找不到回傳 null
 export function detectChessboard(gray, W, H, { cols = BOARD.cols, rows = BOARD.rows, levels } = {}) {

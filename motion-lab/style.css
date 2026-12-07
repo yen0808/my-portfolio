@@ -215,3 +215,14 @@ table.reps th { font-weight: 500; color: var(--sub); font-size: 12px; }
   .items .sug { background: none; border-left: 2px solid #b45309; border-radius: 0; }
   .pill { border: 1px solid currentColor; }
 }
+
+/* 三鏡頭 */
+.side-pip.two { top: auto; bottom: 8px; }
+.pair-tabs { margin: 0 0 12px; }
+.pair-tabs .btn { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.pair-tabs i { width: 8px; height: 8px; border-radius: 50%; background: #d4d4d8; flex: none; }
+.pair-tabs i.ok { background: #22c55e; } .pair-tabs i.warn { background: #f59e0b; }
+.player.three { grid-template-columns: 1fr 1fr 1fr; max-width: 900px; }
+.kf .imgs.three { grid-template-columns: 1fr 1fr 1fr; }
+.kfs.three { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+@media (max-width: 640px) { .player.three { grid-template-columns: 1fr 1fr; } .player.three .pane:first-child { grid-column: 1 / -1; max-width: 70%; justify-self: center; width: 100%; } .kfs.three { grid-template-columns: 1fr; } }

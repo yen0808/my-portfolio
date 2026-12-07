@@ -29,7 +29,7 @@ export function buildExport(session, R) {
     }
     body3d = {
       used: !!S3.used,
-      note: S3.used ? '品質通過，報告角度用這份 3D 資料' : `品質不足，報告沒有採用（${S3.why || ''}），僅供參考`,
+      note: (S3.used ? '品質通過，報告角度用這份 3D 資料' : `品質不足，報告沒有採用（${S3.why || ''}），僅供參考`) + (S3.views === 3 ? '；三台三角定位（每隻手腳優先用正面＋近側的側拍）' : ''),
       units: '公尺',
       axes: 'x＝受測者的右方、y＝往上、z＝受測者面向的前方；原點＝地面上兩腳踝中點（整段錄影的中位數位置）',
       interpolated: '短缺口（≤ 5 格）是內插補上的',
@@ -54,25 +54,29 @@ export function buildExport(session, R) {
   return {
     format: 'motion-lab-export',
     version: 1,
-    howToRead: '這是《雙鏡動作分析》匯出的關節點資料。time_s 是每格時間（秒，30 Hz）；body3d 是 3D 座標；front2d／side2d 是兩台手機畫面上的 2D 座標；angles 是工具已算好的角度（膝、髖為三點夾角，180° 為伸直；軀幹、小腿為和垂直線的夾角，往前為正；膝內夾為額狀面投影角，往中線為正）。',
+    howToRead: '這是《雙鏡動作分析》匯出的關節點資料。time_s 是每格時間（秒，30 Hz）；body3d 是 3D 座標；front2d／side2d（／side2d_2：第二支側拍）是各台手機畫面上的 2D 座標；angles 是工具已算好的角度（膝、髖為三點夾角，180° 為伸直；軀幹、小腿為和垂直線的夾角，往前為正；膝內夾為額狀面投影角，往中線為正）。',
     meta: {
       test: R.test, testName: TESTS[R.test]?.name || R.test, label: session.label || '', date: session.date,
-      mode: session.mode || '2d', cams: R.cams, durationSec: R.duration, fps: R.fps, frames: N, demo: !!session.demo,
+      mode: session.mode || '2d', cams: R.triple ? 'triple' : R.cams, durationSec: R.duration, fps: R.fps, frames: N, demo: !!session.demo,
+      sideCameras: R.triple ? 2 : R.cams === 'dual' ? 1 : 0, cameras3d: S3.used ? S3.views : 0,
     },
     calibration: S3.coverage != null || S3.why ? {
-      used3d: !!S3.used, why: S3.why || '', coverage: rd(S3.coverage, 1000), lensRmsPx: [rd(S3.rms1, 100), rd(S3.rms2, 100)],
+      used3d: !!S3.used, why: S3.why || '', coverage: rd(S3.coverage, 1000), lensRmsPx: [rd(S3.rms1, 100), rd(S3.rms2, 100), ...(S3.third ? [rd(S3.third.rmsIntr, 100)] : [])],
       stereoRmsPx: rd(S3.calibRms, 100), baselineM: rd(S3.baseline, 1000), cameraAngleDeg: rd(S3.axisDeg, 10),
+      side2: S3.third ? { stereoRmsPx: rd(S3.third.rms, 100), baselineM: rd(S3.third.baseline, 1000), cameraAngleDeg: rd(S3.third.axisDeg, 10), usedIn3d: S3.views === 3, reprojMedianPx: rd(S3.medErr3, 10), note: S3.thirdWhy || '' } : null,
       verticalFrom: { sensor: '主機手機重力感測', posture: '受測者站直時的腿部軸線', camera: '假設正面手機水平' }[S3.upSrc] || null,
       reprojMedianPx: rd(S3.medErr, 10),
       jointCoverage: S3.jointCov ? Object.fromEntries(Object.entries(S3.jointCov).map(([k, v]) => [KEY_JOINTS[k], rd(v, 1000)])) : null,
       boneLengthM: S3.boneStats ? Object.fromEntries(Object.entries(S3.boneStats).map(([k, v]) => [k, rd(v.len, 1000)])) : null,
     } : null,
     sync: R.sync,
+    sync2: R.sync2 || null,
     landmarks: LANDMARKS,
     time_s: time,
     body3d,
     front2d: flat(R.frontN, R.frontW, R.frontValid, session.front?.size, R.frontAspect),
     side2d: R.cams === 'dual' ? flat(R.sideN, R.sideW, R.sideValid, session.side?.size, R.sideAspect) : null,
+    side2d_2: R.triple ? flat(R.side2N, R.side2W, R.side2Valid, session.side2?.size, R.side2Aspect) : null,
     angles: {
       source: src,
       units: '度',

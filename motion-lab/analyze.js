@@ -1,4 +1,4 @@
-// 雙鏡動作分析：分析核心（純數學，不碰畫面與網路，可在 Node 測試）
+// 雙鏡動作分析：分析核心（純數學，不碰畫面與網路，可在 Node 測試）——支援第二支側拍（三鏡 3D）
 //
 // 分工原則
 //   側拍鏡頭（矢狀面）：膝、髖角度、軀幹前傾、小腿角度、腳跟離地、離座時腳的位置 → 用側拍的 2D 影像座標
@@ -254,30 +254,34 @@ export function analyze(session) {
   const fH = new Float64Array(N).fill(NaN);
   for (let g = 0; g < N; g++) if (fValid[g]) fH[g] = frontFrame(Fw.data.subarray(g * 132, g * 132 + 132)).hipDrop / torsoMed;
 
-  // 側拍：時鐘 → 動作微調
-  let S = null, sync = { method: 'none' };
-  if (sideRaw) {
-    const ck = clockOffset(session.clock);
-    const off = ck ? ck.offset : (median(sideRaw.s.map((s, i) => s - (sideRaw.recv?.[i] ?? NaN))) || 0);
-    let sT = sideRaw.s.map((s) => s - off);
-    sync = { method: ck ? 'clock' : 'recv', offsetMs: off, rttMs: ck?.rtt ?? null, lagMs: 0, corr: null };
-    const sTorso = median(sideRaw.w.map((w) => frontFrame(w).torso)) || torsoMed;
-    const sH = sideRaw.w.map((w) => frontFrame(w).hipDrop / sTorso);
-    const motionStd = Math.sqrt(mean(Array.from(fH, (v) => Number.isFinite(v) ? (v - mean(fH)) ** 2 : NaN)));
+  // 側拍（第一支、第二支各自）：時鐘 → 動作微調
+  const motionStd = Math.sqrt(mean(Array.from(fH, (v) => Number.isFinite(v) ? (v - mean(fH)) ** 2 : NaN)));
+  const alignSide = (raw, clockSamples) => {
+    const ck = clockOffset(clockSamples);
+    const off = ck ? ck.offset : (median(raw.s.map((s, i) => s - (raw.recv?.[i] ?? NaN))) || 0);
+    let sT = raw.s.map((s) => s - off);
+    const sy = { method: ck ? 'clock' : 'recv', offsetMs: off, rttMs: ck?.rtt ?? null, lagMs: 0, corr: null };
+    const sTorso = median(raw.w.map((w) => frontFrame(w).torso)) || torsoMed;
+    const sH = raw.w.map((w) => frontFrame(w).hipDrop / sTorso);
     if (motionStd > 0.05) {
       const ml = motionLag(grid, fH, sT, sH);
-      sync.corr = r1(ml.corr * 100) / 100;
+      sy.corr = r1(ml.corr * 100) / 100;
       if (ml.corr > 0.6 && !ml.edge) {
-        sync.lagMs = ml.lag; sync.method += '+motion';
+        sy.lagMs = ml.lag; sy.method += '+motion';
         sT = sT.map((t) => t + ml.lag);
       }
     }
-    const Sw = resample(sT, sideRaw.w, 132, grid), Sn = resample(sT, sideRaw.n, 66, grid);
+    const Sw = resample(sT, raw.w, 132, grid), Sn = resample(sT, raw.n, 66, grid);
     const sValid = Uint8Array.from(Sw.valid, (v, i) => v & Sn.valid[i]);
-    S = { w: Sw.data, n: Sn.data, nRaw: Float32Array.from(Sn.data), valid: sValid, aspect: sideRaw.aspect || 0.5625 };
-    smoothBlock(S.w, S.valid, 132, 4); smoothBlock(S.n, S.valid, 66);
-    sync.coverage = r0(100 * sValid.reduce((a, b) => a + b, 0) / N);
-  }
+    const out = { w: Sw.data, n: Sn.data, nRaw: Float32Array.from(Sn.data), valid: sValid, aspect: raw.aspect || 0.5625 };
+    smoothBlock(out.w, out.valid, 132, 4); smoothBlock(out.n, out.valid, 66);
+    sy.coverage = r0(100 * sValid.reduce((a, b) => a + b, 0) / N);
+    return { S: out, sync: sy };
+  };
+  let S = null, sync = { method: 'none' }, S2 = null, sync2 = null;
+  if (sideRaw) ({ S, sync } = alignSide(sideRaw, session.clock));
+  const side2Raw = sideRaw && session.side2 && session.side2.s?.length > 20 ? session.side2 : null;
+  if (side2Raw) ({ S: S2, sync: sync2 } = alignSide(side2Raw, session.clock2));
   const F = { w: Fw.data, n: Fn.data, nRaw: Float32Array.from(Fn.data), valid: fValid, aspect: front.aspect || 0.75 };
   smoothBlock(F.w, F.valid, 132, 4); smoothBlock(F.n, F.valid, 66);
 
@@ -349,7 +353,7 @@ export function analyze(session) {
   }
 
   // ── 雙鏡 3D：有校正資料、兩台都看得清楚時，矢狀面與額狀面的角度改用 3D ──
-  const s3 = stereoStep(session, { N, F, S, sideRaw, ser, front });
+  const s3 = stereoStep(session, { N, F, S, sideRaw, S2, side2Raw, ser, front });
 
   // 重心高度缺格：短缺口線性補
   fillGaps(ser.hipH, 10);
@@ -364,10 +368,12 @@ export function analyze(session) {
 
   return {
     test, N, fps: FPS, t: tSec, ser, near, sideView, sideRatio: r1(sideRatio * 100) / 100,
-    sync, items: items.list, keyframes: kf, phases: ph, reps, headline, stereo: s3,
-    cams: S ? 'dual' : 'front', duration: r1((t1 - t0) / 1000),
+    sync, sync2, items: items.list, keyframes: kf, phases: ph, reps, headline, stereo: s3,
+    cams: S ? 'dual' : 'front', triple: !!S2, duration: r1((t1 - t0) / 1000),
     frontW: F.w, frontN: F.n, frontValid: F.valid, frontAspect: F.aspect,
     sideW: S?.w ?? null, sideN: S?.n ?? null, sideValid: S?.valid ?? null, sideAspect: S?.aspect ?? null,
+    side2W: S2?.w ?? null, side2N: S2?.n ?? null, side2Valid: S2?.valid ?? null, side2Aspect: S2?.aspect ?? null,
+    near2: S2 ? nearSide(Array.from({ length: N }, (_, g) => S2.valid[g] ? S2.w.subarray(g * 132, g * 132 + 132) : null)) : null,
   };
 }
 
@@ -382,11 +388,12 @@ function fillGaps(a, maxLen) {
 }
 
 // 雙鏡 3D：重建、品質控制、決定要不要採用；採用時把 2D 序列留著做對照
-function stereoStep(session, { N, F, S, sideRaw, ser, front }) {
+function stereoStep(session, { N, F, S, sideRaw, S2, side2Raw, ser, front }) {
   if (!session.stereo) return { used: false, why: S ? '這次沒有雙鏡校正資料，角度用 2D' : '' };
   if (!S) return { used: false, why: '這次沒有側拍資料，無法做 3D' };
   const rec = reconstruct({ N, fn: F.nRaw, fw: F.w, fv: F.valid, sn: S.nRaw, sw: S.w, sv: S.valid,
-    size1: front.size, size2: sideRaw.size, calib: session.stereo });
+    size1: front.size, size2: sideRaw.size, calib: session.stereo,
+    s2: S2 ? { n: S2.nRaw, w: S2.w, v: S2.valid, size: side2Raw.size } : null });
   if (!rec.ok) return { used: false, why: rec.why, stale: !!rec.stale, medErr: rec.medErr };
   const frame = bodyFrame(rec, session.stereo.up);
   const a = angles3D(rec, frame);
@@ -395,6 +402,8 @@ function stereoStep(session, { N, F, S, sideRaw, ser, front }) {
     jointCov: rec.jointCov, boneStats: rec.boneStats, upSrc: frame.upSrc, calibRms: session.stereo.rms,
     rms1: session.stereo.intr1?.rms, rms2: session.stereo.intr2?.rms, baseline: session.stereo.baseline, axisDeg: session.stereo.axisDeg,
     P: rec.P, valid: rec.valid, frame, torso: a.torso,
+    views: rec.views, thirdWhy: rec.thirdWhy, tri3: rec.tri3, dropped: rec.dropped, medErr3: rec.medErr3,
+    third: session.stereo.third ? { rms: session.stereo.third.rms, rmsIntr: session.stereo.third.intr?.rms, baseline: session.stereo.third.baseline, axisDeg: session.stereo.third.axisDeg } : null,
   };
   if (rec.coverage < QC3D.coverage) {
     return { ...info, used: false, why: `兩台都看得清楚主要關節的時間只有 ${Math.round(rec.coverage * 100)}%（需要 ${Math.round(QC3D.coverage * 100)}% 以上），這次的角度改用 2D` };
