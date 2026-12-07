@@ -388,6 +388,8 @@ function setupDualCam() {
       button: $('dualBtn'), dialog: $('dualDlg'), qr: $('dualQr'), code: $('dualCode'), link: $('dualLink'),
       state: $('dualState'), sideBtns: [...document.querySelectorAll('[data-side]')], realign: $('dualRealign'),
       disconnect: $('dualStop'), close: $('dualClose'), badge: $('dualBadge'),
+      sidePip: $('sidePip'), sideVideo: $('sideVideo'), sideCanvas: $('sideCanvas'), sideCap: $('sideCap'),
+      sideHide: $('sideHide'), sideShow: $('sideShow'),
     },
   });
   motion.setPoseFilter(dual.fuse);

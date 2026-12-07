@@ -10,7 +10,7 @@ const params = new URLSearchParams(location.search);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 let facing = 'environment';
 let pose = null, stream = null, running = false, raf = 0, lastTime = -1;
-let peer = null, conn = null, retryTimer = 0, seq = 0, lastNone = 0, wake = null;
+let peer = null, conn = null, mediaCall = null, retryTimer = 0, seq = 0, lastNone = 0, wake = null;
 let netState = 'idle', seen = false;
 
 // ── 代碼 ──
@@ -60,7 +60,7 @@ async function connect() {
     }
     const c = peer.connect(PEER_PREFIX + code, { serialization: 'json', reliable: false });
     conn = c;
-    c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); });
+    c.on('open', () => { if (conn !== c) return; netState = 'open'; refreshStatus(); startCall(); });
     c.on('data', (m) => { if (m?.t === 'ping') c.send({ t: 'pong', s: m.s }); });
     c.on('close', () => { if (conn !== c) return; conn = null; if (netState === 'open') netState = 'error'; refreshStatus(); retry(); });
     c.on('error', (e) => console.warn('conn', e));
@@ -69,6 +69,29 @@ async function connect() {
     netState = 'error'; refreshStatus(); retry();
   }
 }
+// 把鏡頭畫面點對點傳給主機（降成約 1/3 解析度、每秒 15 張），讓你在主機上確認角度
+function startCall() {
+  if (!stream || !peer || peer.destroyed) return;
+  mediaCall?.close();
+  const call = peer.call(PEER_PREFIX + code, stream);
+  mediaCall = call;
+  if (!call) return;
+  const tune = () => {
+    const pc = call.peerConnection;
+    if (!pc) return;
+    for (const sender of pc.getSenders()) {
+      if (sender.track?.kind !== 'video') continue;
+      const p = sender.getParameters();
+      if (!p.encodings || !p.encodings.length) continue;
+      Object.assign(p.encodings[0], { scaleResolutionDownBy: 3, maxBitrate: 350000, maxFramerate: 15 });
+      sender.setParameters(p).catch(() => {});
+    }
+  };
+  [300, 1500, 4000].forEach((ms) => setTimeout(tune, ms));
+  call.on('error', (e) => console.warn('call', e));
+  call.on('close', () => { if (mediaCall === call) mediaCall = null; });
+}
+
 function retry() {
   clearTimeout(retryTimer);
   if (running) retryTimer = setTimeout(() => { if (!conn?.open) connect(); }, 3000);
@@ -107,6 +130,7 @@ function stopStream() { stream?.getTracks().forEach((t) => t.stop()); stream = n
 function stop() {
   running = false;
   cancelAnimationFrame(raf); clearTimeout(retryTimer);
+  mediaCall?.close(); mediaCall = null;
   conn?.close(); conn = null; peer?.destroy(); peer = null; netState = 'idle';
   stopStream();
   wake?.release().catch(() => {}); wake = null;
@@ -127,12 +151,14 @@ function loop() {
   if (conn?.open) {
     const dc = conn.dataChannel;
     if (seen && (!dc || dc.bufferedAmount < 32768)) {
-      const w = new Array(132);
+      const w = new Array(132), n = new Array(66);
       for (let i = 0; i < 33; i++) {
         w[i * 4] = +pw[i].x.toFixed(3); w[i * 4 + 1] = +pw[i].y.toFixed(3); w[i * 4 + 2] = +pw[i].z.toFixed(3);
         w[i * 4 + 3] = +(pl[i].visibility ?? 1).toFixed(2);
+        n[i * 2] = +pl[i].x.toFixed(3); n[i * 2 + 1] = +pl[i].y.toFixed(3);   // 畫面座標：主機畫側拍骨架用
       }
-      conn.send({ t: 'p', q: seq++, w });
+      const a = video.videoWidth && video.videoHeight ? +(video.videoWidth / video.videoHeight).toFixed(3) : 0.5625;
+      conn.send({ t: 'p', q: seq++, w, n, a, f: facing === 'user' ? 1 : 0 });
     } else if (!seen && performance.now() - lastNone > 500) {
       lastNone = performance.now();
       conn.send({ t: 'none' });
