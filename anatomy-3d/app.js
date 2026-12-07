@@ -11,6 +11,7 @@ import { createMuscles } from './muscles.js';
 import { assembleBody } from './body.js';
 import { createTrunkRig, mirrorQ } from './trunk.js';
 import { createTrunkMuscles } from './trunkMuscles.js';
+import { createDualCam } from './dualcam.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -375,6 +376,23 @@ function setupMotion() {
   mb.addEventListener('click', () => { on = !on; try { localStorage.setItem('anatomy3d.mirror', on ? '1' : '0'); } catch {} sync(); });
   sync();
   mb.hidden = false;
+  setupDualCam();
+}
+
+// ── 雙鏡頭：加一台側拍手機 ──
+function setupDualCam() {
+  if (!window.RTCPeerConnection || params.has('nodual')) return;
+  const dual = createDualCam({
+    isMotionRunning: () => !!motion?.running,
+    el: {
+      button: $('dualBtn'), dialog: $('dualDlg'), qr: $('dualQr'), code: $('dualCode'), link: $('dualLink'),
+      state: $('dualState'), sideBtns: [...document.querySelectorAll('[data-side]')], realign: $('dualRealign'),
+      disconnect: $('dualStop'), close: $('dualClose'), badge: $('dualBadge'),
+    },
+  });
+  motion.setPoseFilter(dual.fuse);
+  window.__dual = dual;
+  $('dualBtn').hidden = false;
 }
 
 // 錄影用：指定水平角度（相對正面，度）與拆解程度，畫出一格

@@ -98,7 +98,7 @@
   #sheetToggle { display: none; }
   body.clean header.title, body.clean aside.panel, body.clean .explode, body.clean #hint { display: none !important; }
 
-  header.title .mbtns { display: flex; gap: 8px; margin-top: 12px; }
+  header.title .mbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   header.title .mbtns .btn { pointer-events: auto; padding: 8px 14px; }
   header.title .mbtns .btn[hidden] { display: none; }
   #motionBtn[data-state="denied"], #motionBtn[data-state="error"] { background: #fff; color: #dc2626; border-color: #fecaca; }
@@ -122,6 +122,26 @@
   #gstatus .gbar[hidden] { display: none; }
   #gstatus .gbar i { display: block; height: 100%; width: 0; background: #fff; }
 
+  .dual-badge { margin-top: 8px; display: inline-block; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+                background: #fff; border: 1px solid var(--line); color: var(--sub); }
+  .dual-badge[hidden] { display: none; }
+  .dual-badge.ok { color: #15803d; border-color: #bbf7d0; }
+  .dual-badge.warn { color: #b45309; border-color: #fde68a; }
+  .dual-dlg { width: min(380px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: var(--r); padding: 20px;
+              color: var(--ink); font-family: var(--font); }
+  .dual-dlg::backdrop { background: rgba(24,24,27,.35); }
+  .dual-dlg h2 { margin: 2px 0 6px; font-size: 18px; }
+  .dual-sub { margin: 0 0 12px; font-size: 13px; color: var(--sub); line-height: 1.6; }
+  .dual-qr { width: 200px; aspect-ratio: 1; margin: 0 auto; background: #f4f4f5; border-radius: 6px; }
+  .dual-qr svg { display: block; width: 100%; height: 100%; }
+  .dual-code { text-align: center; margin-top: 10px; }
+  .dual-code .label { display: block; font-size: 12px; }
+  .dual-code b { display: block; font-family: "Inter", var(--font); font-size: 26px; letter-spacing: .2em; margin: 2px 0; }
+  .dual-code a { font-size: 12px; color: var(--sub); word-break: break-all; }
+  .dual-side { display: grid; grid-template-columns: 1fr 1fr; margin-top: 6px; }
+  .dual-side .btn { padding: 8px; }
+  .dual-state { margin: 12px 0 0; font-size: 13px; border-left: 2px solid var(--blue); padding: 2px 0 2px 10px; line-height: 1.6; }
+  .dual-fine { margin: 12px 0 0; font-size: 11px; color: var(--sub); line-height: 1.6; }
   ul.gestures { list-style: none; margin: 8px 0 0; padding: 0; }
   ul.gestures li { padding: 6px 0; font-size: 13px; line-height: 1.5; border-top: 1px solid var(--line); }
   ul.gestures li:first-child { border-top: 0; }
@@ -138,7 +158,7 @@
     #sheetToggle::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 10px; }
     .panel h2 { display: none; }
     #hint { display: none; }
-    header.title .mbtns { margin-top: 8px; }
+    header.title .mbtns { margin-top: 8px; max-width: calc(100vw - 172px); }
     header.title .mbtns .btn { padding: 6px 12px; font-size: 13px; }
     #pip { left: auto; right: 12px; top: 14px; bottom: auto; width: 128px; }
     #pip span { display: none; }
@@ -168,7 +188,9 @@
   <div class="mbtns">
     <button class="btn primary" id="motionBtn" type="button" hidden>開啟動作同步</button>
     <button class="btn" id="mirrorBtn" type="button" aria-pressed="false" hidden>鏡子模式：關</button>
+    <button class="btn" id="dualBtn" type="button" hidden>加一台側拍手機</button>
   </div>
+  <div id="dualBadge" class="dual-badge" hidden></div>
 </header>
 
 <div id="pip" hidden>
@@ -209,6 +231,7 @@
     <li><b>鏡子模式</b><span>關閉時模型面對你：你舉右手，模型的右手（畫面左邊）舉起來；開啟時像照鏡子：你舉右手，畫面右邊的手舉起來</span></li>
     <li><b>坐著也可以</b><span>髖部沒入鏡時骨盆固定不動，只同步轉身、頸部和雙臂</span></li>
     <li><b>可以一邊同步一邊拆解</b><span>拉下方拉桿，各層會一起跟著你動</span></li>
+    <li><b>加一台側拍手機（選用）</b><span>按左上角「加一台側拍手機」，另一支手機掃 QR code 後直立放在你的左手邊或右手邊；手往前抬、往後伸這類前後方向的動作會準很多</span></li>
   </ul>
   <div class="hr"></div>
   <p class="note" id="modeNote">滑鼠移到結構上可看中文名稱；用下方拉桿拆開各層：「並排」讓各層左右排開，「爆炸」讓各層在原位往外推開。開啟動作同步後，模型會跟著你的身體動。</p>
@@ -229,6 +252,26 @@
   <button class="btn" type="button" data-ex="1">拆開</button>
   <output id="exVal">0%</output>
 </div>
+
+<dialog id="dualDlg" class="dual-dlg" aria-labelledby="dualTitle">
+  <div class="label">SIDE CAMERA</div>
+  <h2 id="dualTitle">加一台側拍手機</h2>
+  <p class="dual-sub">正面鏡頭看不清楚前後方向（例如手往前抬），從側面再拍一台就能補上。另一支手機掃這個 QR code：</p>
+  <div class="dual-qr" id="dualQr"></div>
+  <div class="dual-code"><span class="label">或在側拍手機輸入代碼</span><b id="dualCode">——</b><a id="dualLink" target="_blank" rel="noopener"></a></div>
+  <div class="label" style="margin-top:14px">側拍手機放在你的</div>
+  <div class="seg dual-side" role="group" aria-label="側拍位置">
+    <button class="btn" type="button" data-side="L">左手邊</button>
+    <button class="btn" type="button" data-side="R">右手邊</button>
+  </div>
+  <p class="dual-state" id="dualState">準備連線…</p>
+  <div class="row">
+    <button class="btn" id="dualRealign" type="button">重新對齊</button>
+    <button class="btn" id="dualStop" type="button">中斷連線</button>
+    <button class="btn primary" id="dualClose" type="button">好了</button>
+  </div>
+  <p class="dual-fine">兩台只傳關節點座標，影像不會上傳。PeerJS 公用伺服器只負責讓兩台找到對方，資料點對點直接傳，兩台在同一個 Wi‑Fi 最順。</p>
+</dialog>
 
 <div id="tip"></div>
 <div id="loader"><div class="box">

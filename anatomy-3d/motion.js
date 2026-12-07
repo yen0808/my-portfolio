@@ -46,6 +46,7 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
   let pose = null, hands = null, stream = null, running = false, raf = 0, lastTime = -1;
   let simUntil = 0;
   let mirror = false;
+  let poseFilter = null;   // 雙鏡頭：把側拍手機的關節點融合進來
   // 校正：鏡頭傾斜（C）與頭在胸廓裡的自然角度（H0）
   const calib = { n: 0, up: new THREE.Vector3(), upN: 0, head: null, headN: 0, C: new THREE.Quaternion(), H0: new THREE.Quaternion(), done: false };
   // 肩膀高度與前後位置的基準（每側），手臂放鬆下垂時慢慢校正
@@ -113,8 +114,9 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
     if (video.readyState < 2 || video.currentTime === lastTime) return;
     lastTime = video.currentTime;
     const t = performance.now();
-    const pr = pose.detectForVideo(video, t);
+    let pr = pose.detectForVideo(video, t);
     const hr = hands.detectForVideo(video, t);
+    if (poseFilter) pr = poseFilter(pr);
     process(pr, hr, video.videoWidth / video.videoHeight);
   }
 
@@ -321,5 +323,6 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
     sm.init = false;
   }
 
-  return { start, stop, simulate, resetCalib, calib, setMirror, get mirror() { return mirror; }, get running() { return running; } };
+  return { start, stop, simulate, resetCalib, calib, setMirror, setPoseFilter: (fn) => { poseFilter = fn; },
+    get mirror() { return mirror; }, get running() { return running; } };
 }

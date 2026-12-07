@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>空中解剖台｜側拍手機</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cpath d='M12 6c-2 0-3 2-2 4l2 6-1 10h3l1-8 2 8h3l-2-10 2-6c1-2 0-4-2-4z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #fafafa; --ink: #18181b; --sub: #71717a; --line: #e4e4e7; --blue: #2563eb; --r: 8px;
+          --font: "Noto Sans TC", "Inter", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  main { max-width: 480px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
+  .label { font-size: 13px; letter-spacing: .05em; color: var(--sub); font-family: "Inter", var(--font); }
+  h1 { margin: 4px 0 2px; font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+  p.sub { margin: 0 0 16px; font-size: 14px; color: var(--sub); }
+  .btn { font: inherit; font-size: 15px; border-radius: 6px; padding: 12px 14px; cursor: pointer; background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); width: 100%; }
+  .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn:disabled { opacity: .5; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 16px; }
+  .seg .btn { border-radius: 0; padding: 8px; font-size: 14px; }
+  .seg .btn:first-child { border-radius: 6px 0 0 6px; }
+  .seg .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .field { margin: 0 0 16px; }
+  .field input { width: 100%; font: inherit; font-size: 22px; letter-spacing: .2em; text-transform: uppercase; text-align: center;
+                 font-family: "Inter", var(--font); padding: 10px; border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
+  .status { display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; border-radius: 999px; padding: 8px 16px; margin: 0 0 16px; font-size: 14px; }
+  .status i { width: 8px; height: 8px; border-radius: 50%; background: #a1a1aa; flex: none; }
+  .status.ok i { background: #22c55e; }
+  .status.warn i { background: #f59e0b; }
+  .status span { color: #d4d4d8; font-size: 13px; }
+  .view { position: relative; width: 100%; aspect-ratio: 3 / 4; background: #18181b; border-radius: var(--r); overflow: hidden; margin-bottom: 16px; }
+  .view[hidden] { display: none; }
+  .view video, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .view.selfie video, .view.selfie canvas { transform: scaleX(-1); }
+  ul.tips { list-style: none; margin: 0; padding: 0; }
+  ul.tips li { padding: 8px 0; font-size: 14px; line-height: 1.6; border-top: 1px solid var(--line); }
+  ul.tips li:first-child { border-top: 0; }
+  ul.tips b { display: block; font-weight: 500; }
+  ul.tips span { color: var(--sub); font-size: 13px; }
+  .note { border-left: 2px solid var(--blue); padding: 2px 0 2px 10px; font-size: 13px; color: var(--sub); line-height: 1.7; margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="label">ANATOMY · SIDE CAMERA</div>
+  <h1>側拍手機</h1>
+  <p class="sub">幫空中解剖台從側面看你的動作</p>
+
+  <div class="status" id="status"><i></i><b>還沒開始</b><span></span></div>
+
+  <div class="field" id="codeField" hidden>
+    <div class="label">主機畫面上的 6 碼代碼</div>
+    <input id="codeInput" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="6" placeholder="ABC123">
+  </div>
+
+  <div id="setup">
+    <div class="label">用哪個鏡頭</div>
+    <div class="seg" role="group" aria-label="鏡頭">
+      <button class="btn on" type="button" data-cam="environment">後鏡頭（較清楚）</button>
+      <button class="btn" type="button" data-cam="user">前鏡頭</button>
+    </div>
+    <button class="btn primary" id="startBtn" type="button">開始側拍</button>
+  </div>
+
+  <div class="view" id="view" hidden>
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
+  </div>
+  <button class="btn" id="stopBtn" type="button" hidden style="width:100%">停止</button>
+
+  <ul class="tips" style="margin-top:16px">
+    <li><b>直立放好、不要再動</b><span>用腳架或靠在東西上，手機直放，鏡頭大約和胸口一樣高</span></li>
+    <li><b>放在你的左手邊或右手邊約 2 公尺</b><span>從側面拍到頭到髖部；在主機上選它是在你的左手邊還是右手邊</span></li>
+    <li><b>開始時面向主機站直、手臂放鬆 1 秒</b><span>兩台會自動對齊角度</span></li>
+  </ul>
+  <p class="note">只傳關節點座標給主機，影像不會離開這支手機。側拍時螢幕會保持亮著，比較耗電。</p>
+</main>
+<script type="module" src="./side.js"></script>
+</body>
+</html>
