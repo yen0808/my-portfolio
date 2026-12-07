@@ -1,7 +1,7 @@
 // 替身打擊場 v2：打擊（AI 投手）＋ 投球（AI 打者）
 import * as THREE from 'three';
 import { buildStadium, drawBoard } from './stadium.js';
-import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, catchPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER, HIP_H, loadClips, batDirOf } from './robot.js';
+import { makeRobot, solve, plant, handPos, batterPose, pitcherPose, catcherPose, fielderPose, catchPose, makeBat, V3, SWING_T, SWING_CONTACT, PITCH_RELEASE, BAT_LEN, GRIP_OFF, RECOVER, HIP_H, loadClips, batDirOf, PhaseMatch, camCompose, toCanon, clipInfo, setUserClip, hasUserClip, packUserClip } from './robot.js';
 import { PITCHES, ZONE, MOUND_Z, FIELDERS, BASES, makePitch, pitchPos, inZone, flyBall, trajAt, judge, contact, clamp, R2D } from './physics.js';
 import { PitcherAI, DIFF, cellName } from './ai.js';
 import { BatterAI, LINEUP, cellOf, cellLabel } from './batter.js';
@@ -25,7 +25,7 @@ const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random();
 /* ================= 設定與紀錄 ================= */
 const KEY = 'baseball.v1';
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-const CFG = Object.assign({ quality: 'auto', look: 'human', elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
+const CFG = Object.assign({ quality: 'auto', look: 'human', elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, useMine: true, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
 const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null, streak: 0 }, stored.best || {});
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cfg: CFG, best: BEST })); } catch (e) {} };
 
@@ -59,6 +59,14 @@ let HUMAN = CFG.look !== 'robot';
 if (HUMAN) { try { await loadHumans(); } catch (e) { console.warn('球員模型載入失敗，改用機器人', e); HUMAN = false; } }
 // 真人動作捕捉（投球、揮棒）；載入失敗就用手調的合成動作
 try { await loadClips(); } catch (e) { console.warn('動作捕捉資料載入失敗，改用合成動作', e); }
+// 「我的動作」：錄過的投球／揮棒，AI 和內建動作改用你的上半身
+const MINE = n => KEY + '_mine_' + n;
+function loadMine() {
+  for (const n of ['pitch', 'swing']) {
+    let d = null; try { d = JSON.parse(localStorage.getItem(MINE(n))); } catch (e) {}
+    setUserClip(n, CFG.useMine && d ? d : null);
+  }
+}
 const makeChar = o => (HUMAN ? makeHuman(o) : makeRobot(o));
 const setTeamFor = (R, mine) => (R.human ? R.setTeam(mine ? 'me' : 'ai') : R.setTeam(mine ? TEAM_ME : TEAM_AI));
 
@@ -162,12 +170,18 @@ const detector = new SwingDetector();
 const thrower = new ThrowDetector();
 tracker.listeners.push(f => {
   if (G.input !== 'camera') return;
+  if (f) camTrack(f);
   if (G.role === 'bat') detector.push(f);
   else if (G.role === 'catch') thrower.push(f && { t: f.t, P: f.P });
   else thrower.push(f && { t: f.t, P: f.P.map(toPitch) });
 });
-detector.onSwing = ev => { if (G.input !== 'mouse' && G.role === 'bat') onSwing(ev); };
-thrower.onThrow = ev => { if (G.role === 'pitch') onThrow(ev); else if (G.role === 'catch') rallyThrow(ev); };
+detector.onSwing = ev => { if (G.rec) { G.rec.evT = ev.tPeak; return; } if (G.input !== 'mouse' && G.role === 'bat') onSwing(ev); };
+thrower.onThrow = ev => {
+  // 偵測到出手：下半身的動作進度至少要到出手那一格
+  if (G.role === 'pitch') { const C = clipInfo('pitch'); if (C && camM.pitch.c < C.release - 0.12) camM.pitch.reset(C.release - 0.08, T()); }
+  if (G.rec) { G.rec.evT = ev.tRel ?? T(); return; }
+  if (G.role === 'pitch') onThrow(ev); else if (G.role === 'catch') rallyThrow(ev);
+};
 const recObjs = [bat];
 for (const R of [meBat, mePit, aiPit, aiBat, catcher, mate]) recObjs.push(R.root, ...R.nodes);
 const recorder = new Recorder(recObjs, 6);
@@ -729,14 +743,100 @@ function batLoad(t) {
   return { ld, un };
 }
 // 合成／動作捕捉的打者姿勢：髖部位移要搬到 root 上（跨步會往投手方向移動）
-function placeBatter(R, P, shift) {
-  const hm = shift ? V3().addVectors(P[23], P[24]).multiplyScalar(0.5) : V3();
+function placeBatter(R, P, shift, hmOver = null) {
+  const hm = hmOver || (shift ? V3().addVectors(P[23], P[24]).multiplyScalar(0.5) : V3());
   R.root.position.x = boxX() + hm.x; R.root.position.z = 0.05 + hm.z;
   plant(R, 0, 1);
 }
+
+/* ================= 相機替身的下半身＋錄「我的動作」 ================= */
+// 每一幀相機都把上半身拿去和真人動捕比對，算出「做到哪個階段」，腳和球棒就用那個階段的姿勢
+const camM = { swing: new PhaseMatch('swing'), pitch: new PhaseMatch('pitch') };
+const BACK_T = 0.8;   // 做完動作後腳回到預備姿勢的秒數
+let camLastT = 0;
+const legsSeen = fr => Math.min(fr.vis[25], fr.vis[26], fr.vis[27], fr.vis[28]) > 0.6;
+const clipRange = name => { const C = clipInfo(name); return name === 'swing' ? [C.stance, C.end] : [C.t0, C.t0 + (C.F.length - 1) / C.fps]; };
+function camTrack(f) {
+  const now = T(), dt = clamp(f.t - camLastT, 0.005, 0.2); camLastT = f.t;
+  const name = G.role === 'bat' ? 'swing' : G.role === 'pitch' ? 'pitch' : null;
+  if (!name || !clipInfo(name) || G.state === 'menu' || G.state === 'replay') return;
+  const C = clipInfo(name), m = camM[name], [c0, cEnd] = clipRange(name);
+  const Pc = name === 'swing' ? toCanon(f.Pf, G.side) : toCanon(f.Pf.map(toPitch), G.hand);
+  if (m.back) { if (now - m.back.t0 >= BACK_T) { m.back = null; m.reset(c0, now); } return; }
+  // 「等待中」：打擊是兩球之間，投球是等暗號／準備投；錄動作時是倒數階段
+  const idle = G.rec ? !G.rec.go : name === 'swing' ? (!G.pitch && G.state !== 'windup') : (G.state === 'set' || G.state === 'ready');
+  if (m.c > c0 + 0.03 && now - m.lastAdv > 0.7 && (idle || m.c >= cEnd - 0.03)) { m.back = { t0: now, c: m.c }; return; }
+  let lo = c0;
+  if (name === 'swing') {
+    // 跨步跟著投手出手的時機（錄動作時跟著「揮棒！」口令）
+    const ld = G.rec ? (G.rec.go ? clamp((now - G.rec.go + 0.3) / 0.62, 0, 1) : 0) : ['windup', 'pitch'].includes(G.state) ? batLoad(now).ld : 0;
+    lo = C.stance + (C.land - C.stance) * ld;
+  }
+  m.step(Pc, now, dt, lo, cEnd);
+  if (idle && m.c <= c0 + 0.03) m.calibrate(Pc, c0, 0.05);
+  if (G.rec && G.rec.go && G.rec.kind === name) G.rec.frames.push({ c: m.c, P: Pc.map(p => p && p.clone()) });
+}
+// 相機替身姿勢（標準方向）：做完動作回預備時，腳和球棒慢慢收回
+function camPose(name, Pc, legsCam) {
+  const m = camM[name];
+  if (!clipInfo(name)) return { P: Pc, hm: V3() };
+  const r = camCompose(name, Pc, m.back ? m.back.c : m.c, legsCam);
+  if (m.back) {
+    const w = THREE.MathUtils.smoothstep((T() - m.back.t0) / BACK_T, 0, 1);
+    const r0 = camCompose(name, Pc, clipRange(name)[0], legsCam);
+    for (let i = 23; i <= 33; i++) if (r.P[i] && r0.P[i]) r.P[i] = r.P[i].clone().lerp(r0.P[i], w);
+    r.hm.lerp(r0.hm, w);
+  }
+  return r;
+}
+function camPhase() {
+  const C = clipInfo('swing'), m = camM.swing;
+  return !C || m.back || m.c < C.land ? -1 : (m.c - C.land) / SWING_T;
+}
+// 錄動作：倒數 3 秒（順便校正預備姿勢）→ 口令 → 偵測到出手／擊球後再錄 1 秒
+function startRec(kind) {
+  if (G.input !== 'camera' || !tracker.on) { hint('要先用「相機」開始遊戲才能錄', 2600); return; }
+  if (G.role !== (kind === 'swing' ? 'bat' : 'pitch')) { hint(kind === 'swing' ? '請在「打擊」模式錄揮棒' : '請在「投球」模式錄投球', 2600); return; }
+  if (!clipInfo(kind)) { hint('動作資料還沒載入', 2000); return; }
+  $('set').classList.add('off');
+  toReady(); G.canned = null;
+  G.state = 'rec'; G.rec = { kind, t0: T(), go: null, frames: [], evT: null, n: 0 };
+  camM[kind].back = null; camM[kind].reset(clipRange(kind)[0], T());
+}
+function updRec(t) {
+  const r = G.rec; if (!r) return;
+  if (!r.go) {
+    const n = 3 - Math.floor(t - r.t0);
+    if (n !== r.n && n > 0) { r.n = n; banner(String(n), r.kind === 'swing' ? '擺好打擊姿勢，等口令' : '站好投球姿勢，等口令', '#fff', 900); }
+    if (t - r.t0 >= 3) { r.go = t; banner(r.kind === 'swing' ? '揮棒！' : '投球！', '', GOOD, 900); say(r.kind === 'swing' ? '揮棒' : '投球'); }
+    return;
+  }
+  // 動作進度過了擊球／出手那一格就算有做到（偵測器漏抓也沒關係）
+  const C = clipInfo(r.kind), key = r.kind === 'swing' ? C.contact : C.release;
+  if (!r.passT && camM[r.kind].c >= key) r.passT = t;
+  const at = r.evT || r.passT;
+  if ((at && t > at + 1.0) || t - r.go > 6) finishRec();
+}
+function finishRec() {
+  const r = G.rec; G.rec = null;
+  const C = clipInfo(r.kind), key = r.kind === 'swing' ? C.contact : C.release;
+  const maxC = r.frames.reduce((a, f) => Math.max(a, f.c), 0);
+  if (maxC < key + 0.05 || r.frames.length < 10) {
+    banner('沒錄到完整動作', '再試一次：動作做完整、全程留在鏡頭裡', BAD, 2600);
+  } else {
+    try { localStorage.setItem(MINE(r.kind), JSON.stringify(packUserClip(r.kind, r.frames))); } catch (e) {}
+    CFG.useMine = true; $('cMine').checked = true; save(); loadMine(); updMineUI();
+    banner('錄好了！', r.kind === 'swing' ? 'AI 打者和內建揮棒會用你的動作' : 'AI 投手和內建投球會用你的動作', GOOD, 2600);
+  }
+  toReady();
+}
+function updMineUI() {
+  const has = n => { try { return !!localStorage.getItem(MINE(n)); } catch (e) { return false; } };
+  $('mineTxt').textContent = `投球：${has('pitch') ? '已錄' : '未錄'}　揮棒：${has('swing') ? '已錄' : '未錄'}`;
+}
 function updBatter(t, dt) {
   if (G.role === 'pitch') { updAIBatter(t, dt); return; }
-  let P = null, k = 1, legs = true, clip = true;
+  let P = null, k = 1, clip = true;
   const { ld, un } = batLoad(t);
   if (G.canned) {
     const p = (t - G.canned.t0) / SWING_T;
@@ -747,23 +847,24 @@ function updBatter(t, dt) {
     }
   }
   const fr = tracker.frame;
+  let hmCam = null;
   if (!P && G.input === 'camera' && fr && T() - fr.t < 0.6) {
-    P = fr.Pf; clip = false;
-    k = detector.speed > 1.3 ? 0.95 : 1 - Math.pow(0.00005, dt);
-    legs = Math.min(fr.vis[27], fr.vis[28]) > 0.5;
+    // 上半身照相機；腳入鏡就照真人，沒入鏡就跟著揮棒進度用真人動捕的步伐
+    const r = camPose('swing', toCanon(fr.Pf, G.side), legsSeen(fr));
+    P = toCanon(r.P, G.side); hmCam = r.hm; if (G.side === 'L') hmCam.x = -hmCam.x;
+    k = detector.speed > 1.3 ? 0.95 : 1 - Math.pow(1e-9, dt);
     lastBarrel = barrelFromNorm(handNorm(fr.P), CFG.adj / 100);
   }
   if (!P) {
     P = batterPose(G.side, -1, 0.9, t, G.input === 'camera' ? 0 : ld, un); k = 1 - Math.pow(0.01, dt);
     lastBarrel = G.input === 'mouse' ? G.mouseY : 0.8;
   }
-  if (!legs) {
-    const D = batterPose(G.side, -1, 0.9, t), off = V3().addVectors(P[23], P[24]).multiplyScalar(0.5).sub(V3().addVectors(D[23], D[24]).multiplyScalar(0.5));
-    P = P.slice(); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().add(off);
-  }
-  G.batP = clip ? P : null;
+  G.batP = P;
+  if (G.canned) G.batPhase = (t - G.canned.t0) / SWING_T;
+  else if (hmCam) G.batPhase = camPhase('swing');
+  else G.batPhase = -1;
   solve(meBat, P, k, true);
-  placeBatter(meBat, P, clip);
+  placeBatter(meBat, P, clip, hmCam);
 }
 function updAIBatter(t, dt) {
   let p = -1, barrel = 0.8;
@@ -775,7 +876,7 @@ function updAIBatter(t, dt) {
   const { ld, un } = batLoad(t);
   const P = batterPose(G.side, p, normFromBarrel(barrel), t, ld, un);
   lastBarrel = barrel;
-  G.batP = P;
+  G.batP = P; G.batPhase = p;
   solve(aiBat, P, p >= 0 || ld > 0 ? 1 : 1 - Math.pow(0.01, dt), true);
   placeBatter(aiBat, P, true);
 }
@@ -788,7 +889,7 @@ function updBat(dt) {
   let dir = batDirOf(G.batP), k = 1;
   if (dir) {
     // 動作捕捉的球棒方向；擊球前後依球的高度把球棒壓低／抬平
-    const sw = G.role === 'pitch' ? (G.aiSwing ? (T() - G.aiSwing.t0) / SWING_T : -1) : (G.canned ? (T() - G.canned.t0) / SWING_T : -1);
+    const sw = G.batPhase ?? -1;
     const w = sw < 0 || sw > 1 ? 0 : THREE.MathUtils.smoothstep(sw, SWING_CONTACT - 0.3, SWING_CONTACT - 0.05) * (1 - THREE.MathUtils.smoothstep(sw, SWING_CONTACT + 0.08, SWING_CONTACT + 0.3));
     if (w > 0) { const h = Math.hypot(dir.x, dir.z) || 1; dir.y += (dy * h - dir.y) * w * 0.8; dir.normalize(); }
   } else {
@@ -850,7 +951,7 @@ function updPitcher(t, dt) {
 }
 // 你當投手：相機跟著你動；滑鼠／自動測試用合成動作
 function updMePitcher(t, dt) {
-  let P = null, k = 1, shift = true;
+  let P = null, k = 1, shift = true, camHm = null;
   const d = G.delivery;
   if (d) {
     const tau = d.tau0 + (t - d.t0);
@@ -862,9 +963,9 @@ function updMePitcher(t, dt) {
   } else {
     const fr = tracker.frame;
     if (G.input === 'camera' && fr && T() - fr.t < 0.6) {
-      P = fr.Pf.map(toPitch); shift = false;
-      k = thrower.speed > 2 ? 0.95 : 1 - Math.pow(0.00005, dt);
-      if (Math.min(fr.vis[27], fr.vis[28]) < 0.5) { const D = pitcherPose(0, null, G.hand); for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) P[i] = D[i].clone().sub(D[23]).add(P[23]); }
+      const r = camPose('pitch', toCanon(fr.Pf.map(toPitch), G.hand), legsSeen(fr));
+      P = toCanon(r.P, G.hand); shift = false; camHm = r.hm; if (G.hand === 'L') camHm.x = -camHm.x;
+      k = thrower.speed > 2 ? 0.95 : 1 - Math.pow(1e-9, dt);
     } else {
       P = pitcherPose(G.pitch && ['pitch', 'pitchEnd', 'flight'].includes(G.state) ? PITCH_RELEASE + (t - G.pitch.tRel) : 0, null, G.hand);
       if (G.input === 'sim') thrower.push({ t, P });
@@ -872,7 +973,7 @@ function updMePitcher(t, dt) {
   }
   solve(mePit, P, k);
   if (shift) { const hm = V3().addVectors(P[23], P[24]).multiplyScalar(0.5); mePit.root.position.set(hm.x, 0, MOUND_Z + hm.z); }
-  else mePit.root.position.set(0, 0, MOUND_Z);
+  else mePit.root.position.set(camHm ? camHm.x : 0, 0, MOUND_Z + (camHm ? camHm.z : 0));
   plant(mePit, 0.25, 1);
 }
 const _m = V3(), _hc = V3();
@@ -1456,6 +1557,7 @@ function loop() {
   if (G.input === 'sim' && G.sim && t >= G.sim.at) { cannedSwing(G.sim.barrel, true, G.sim.at); G.sim = null; }
   if (G.input === 'sim' && G.role === 'pitch') simPitch(t);
   if (G.state === 'ready') updReady(t);
+  if (G.state === 'rec') updRec(t);
   updBatter(t, dt); updBat(dt); updSwoosh(t, false, dt);
   updPitcher(t, dt); updCatcher(t, dt); updActors(t, dt);
   if (G.state === 'pitch' || G.state === 'pitchEnd') updPitch(t);
@@ -1685,6 +1787,10 @@ const chk = (id, key, f) => { const e = $(id); e.checked = !!CFG[key]; e.onchang
 chk('onlyZone', 'onlyZone'); chk('cAssist', 'assist'); chk('batSwing', 'batSwing');
 chk('cSound', 'sound', () => { audio.on = CFG.sound; });
 chk('cVoice', 'voice', () => { audio.voice = CFG.voice; });
+chk('cMine', 'useMine', loadMine); updMineUI();
+$('recPitch').onclick = () => startRec('pitch');
+$('recSwing').onclick = () => startRec('swing');
+$('recClear').onclick = () => { for (const n of ['pitch', 'swing']) try { localStorage.removeItem(MINE(n)); } catch (e) {} loadMine(); updMineUI(); hint('已清除，改回內建動作', 1800); };
 chk('cPip', 'pip', () => { $('pip').classList.toggle('hide', G.input !== 'camera' || !CFG.pip); });
 const rng = (id, key, out, fmt, f) => { const e = $(id); e.value = CFG[key]; const u = () => { $(out).textContent = fmt(+e.value); }; e.oninput = () => { CFG[key] = +e.value; u(); save(); f && f(); }; u(); };
 rng('rLat', 'lat', 'vLat', v => (v > 0 ? '+' : '') + v + ' ms');
@@ -1744,5 +1850,5 @@ if (QS.has('sim')) {
   startGame('sim');
 }
 $('goCam').disabled = false; $('goCam').textContent = '開啟相機開始'; $('goMouse').disabled = false;
-window.__G = G; window.__D = detector; window.__TH = thrower; window.__cam = camera;
+window.__G = G; window.__D = detector; window.__TH = thrower; window.__cam = camera; window.__TR = tracker; window.__rec = startRec; window.__camM = camM;
 loop();

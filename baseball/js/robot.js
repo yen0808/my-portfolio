@@ -453,6 +453,7 @@ export async function loadClips() {
   S.A = (C[15].y + C[16].y) / 2 - hip; S.B = (C[11].y + C[12].y) / 2 - hip;
   const Pc = CLIP.pitch;
   PITCH_RELEASE = Pc.release - Pc.t0;
+  for (const C of [S, Pc]) C.feat = C.F.map(featOf);
   const R = clipAt(Pc, Pc.release), d = V3().subVectors(R[16], R[12]);
   Pc.slot = Math.atan2(d.y, Math.abs(d.x));
 }
@@ -476,15 +477,15 @@ export function batterPose(side, p, handNorm, t = 0, ld = 0, un = 0) {
   let c, P;
   if (p < 0) {
     c = loadC(ld);
-    P = clipAt(S, c);
-    if (un > 0) P = blendP(P, clipAt(S, S.stance), smooth(un));
+    P = poseAt(S, c);
+    if (un > 0) P = blendP(P, poseAt(S, S.stance), smooth(un));
   } else if (p <= 1) {
     c = S.land + p * SWING_T;
-    P = clipAt(S, c);
-    if (ld < 1) P = blendP(P, clipAt(S, loadC(ld)), (1 - ld) * (1 - smooth(p / 0.35)));
+    P = poseAt(S, c);
+    if (ld < 1) P = blendP(P, poseAt(S, loadC(ld)), (1 - ld) * (1 - smooth(p / 0.35)));
   } else {
     c = S.end;
-    P = blendP(clipAt(S, S.end), clipAt(S, S.stance), smooth((p - 1) * SWING_T / RECOVER));
+    P = blendP(poseAt(S, S.end), poseAt(S, S.stance), smooth((p - 1) * SWING_T / RECOVER));
   }
   // 預備時的小晃動：身體上下、球棒繞圈
   const idle = (p < 0 ? 1 - smooth(ld * 3) : p > 1 ? smooth((p - 1) * SWING_T / RECOVER) : 0);
@@ -496,7 +497,7 @@ export function batterPose(side, p, handNorm, t = 0, ld = 0, un = 0) {
   // 擊球高度：手（和一點肩膀）跟著球的高度上下
   // （解出 dy 讓擊球瞬間 (手-髖)/(肩-髖) 剛好等於 handNorm）
   const n = clamp(handNorm, -0.1, 1.2);
-  const dy = (n * S.B - S.A) / (0.88 - 0.23 * n) * bump(c, S.land - 0.05, S.contact + 0.12, 0.18);
+  const dy = (n * (S.uB ?? S.B) - (S.uA ?? S.A)) / (0.88 - 0.23 * n) * bump(c, S.land - 0.05, S.contact + 0.12, 0.18);
   if (Math.abs(dy) > 1e-4) {
     for (const i of [13, 14, 15, 16, 33]) P[i] && (P[i].y += dy);
     for (const i of [0, 7, 8, 11, 12]) P[i] && (P[i].y += dy * 0.35);
@@ -513,8 +514,8 @@ export function pitcherPose(tau, slot = null, hand = 'R') {
   tau = Math.max(0, tau);
   const end = (C.F.length - 1) / C.fps, BACK = 1.2;
   let P;
-  if (tau <= end) P = clipAt(C, C.t0 + tau);
-  else P = blendP(clipAt(C, C.t0 + end), clipAt(C, C.t0), smooth((tau - end) / BACK));
+  if (tau <= end) P = poseAt(C, C.t0 + tau);
+  else P = blendP(poseAt(C, C.t0 + end), poseAt(C, C.t0), smooth((tau - end) / BACK));
   // 出手角度：以右肩為軸、繞投球方向（+z）轉手臂
   if (slot != null) {
     const w = bump(tau, PITCH_RELEASE - 0.32, PITCH_RELEASE + 0.12, 0.2);
@@ -530,4 +531,120 @@ export function pitcherPose(tau, slot = null, hand = 'R') {
 export function batDirOf(P) {
   if (!P || !P[33]) return null;
   return V3().subVectors(P[33], V3().addVectors(P[15], P[16]).multiplyScalar(0.5)).normalize();
+}
+
+/* ================= 相機替身：上半身照真人、下半身跟著動作進度 ================= */
+// 動作特徵（標準方向：右打／右投）：肩線方向＋雙手、雙肘相對肩膀中點，以肩寬為單位
+const _mid = (a, b) => V3().addVectors(a, b).multiplyScalar(0.5);
+export function featOf(P) {
+  const sm = _mid(P[11], P[12]), L = V3().subVectors(P[11], P[12]);
+  const W = Math.max(0.22, L.length()), h = Math.hypot(L.x, L.z) || 1;
+  const f = [L.x / h * 1.6, L.z / h * 1.6];
+  for (const i of [15, 16, 13, 14]) {
+    const v = V3().subVectors(P[i], sm).divideScalar(W), w = i > 14 ? 1 : 0.6;
+    f.push(v.x * w, v.y * w, v.z * w * 0.6);
+  }
+  return f;
+}
+const d2 = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return s; };
+
+// 線上動作對齊：在片段裡往前找最像的那一格（只能往前、跑太快會被罰），算出目前的動作進度 c
+export class PhaseMatch {
+  constructor(name, lam = 0.6) { this.name = name; this.lam = lam; this.off = null; this.c = 0; this.lastAdv = 0; }
+  get C() { return CLIP[this.name]; }
+  reset(c, t = 0) { this.c = c; this.lastAdv = t; }
+  // 站好不動時校正：把使用者自己的預備姿勢對到片段的預備姿勢
+  calibrate(P, cRef, a = 0.08) {
+    const C = this.C; if (!C) return;
+    const fu = featOf(P), fc = C.feat[this.idx(cRef)];
+    const o = fc.map((v, i) => v - fu[i]);
+    this.off = this.off ? this.off.map((v, i) => v + (o[i] - v) * a) : o;
+  }
+  idx(c) { const C = this.C; return clamp(Math.round((c - C.t0) * C.fps), 0, C.F.length - 1); }
+  step(P, t, dt, lo, hi) {
+    const C = this.C; if (!C) return this.c;
+    if (this.c < lo) this.c = lo;
+    const fu = featOf(P); if (this.off) for (let i = 0; i < fu.length; i++) fu[i] += this.off[i];
+    const i0 = this.idx(this.c), iHi = this.idx(hi);
+    let best = i0, bc = Infinity;
+    for (let j = i0; j <= iHi; j++) {
+      const cost = d2(fu, C.feat[j]) + this.lam * (j - i0) / C.fps;
+      if (cost < bc) { bc = cost; best = j; }
+    }
+    this.cost = bc;
+    const ct = C.t0 + best / C.fps;
+    // 往前追，但最快 6 倍速（避免雜訊一下跳太遠）
+    if (ct > this.c + 1e-4) { this.c += Math.min((ct - this.c) * 0.8, clamp(dt, 0.01, 0.15) * 6); this.lastAdv = t; }
+    return this.c;
+  }
+}
+
+// 合成替身姿勢：上半身用相機（標準方向），髖和腳用片段在進度 c 的姿勢（對齊到使用者的髖）
+// 回傳 { P, hm }：hm = 片段髖部相對起點的位移（跨步時 root 跟著移動）
+const LEGS = [23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+export function camCompose(name, Pu, c, legsFromCam) {
+  const C = CLIP[name];
+  const P = Pu.slice(0, 33);
+  if (!C) return { P, hm: V3() };
+  const K = clipAt(C, c), kh = _mid(K[23], K[24]);
+  if (!legsFromCam) {
+    const off = V3().subVectors(_mid(Pu[23], Pu[24]), kh);
+    for (const i of LEGS) P[i] = K[i].clone().add(off);
+  }
+  if (K[33]) {
+    const g = _mid(K[15], K[16]), d = V3().subVectors(K[33], g).normalize();
+    P[33] = _mid(P[15], P[16]).addScaledVector(d, 0.6);
+  }
+  return { P, hm: legsFromCam ? V3() : V3(kh.x, 0, kh.z) };
+}
+export const toCanon = (P, side) => side === 'L' ? mirrorLR(P, V3(1, 0, 0)) : P;
+export const clipInfo = name => CLIP[name];
+export const poseAtPublic = (C, c) => poseAt(C, c);
+
+/* ================= 錄下來的「我的動作」：上半身取代片段的上半身 ================= */
+// 存法：每格 { c: 對到的片段進度, U: 上半身關節（相對髖中點） }，c 不會倒退
+const UPPER = [0, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+const USER = {};
+export function setUserClip(name, data) {
+  if (!data) { delete USER[name]; delete CLIP[name]?.uA; delete CLIP[name]?.uB; return; }
+  const fr = data.f.map(r => ({ c: r.c, U: UPPER.map((_, k) => r.u[k] ? V3(r.u[k][0], r.u[k][1], r.u[k][2]) : null) }));
+  USER[name] = fr;
+  const S = CLIP[name];
+  if (S && name === 'swing') {
+    const C = poseAt(S, S.contact), hip = (C[23].y + C[24].y) / 2;
+    S.uA = (C[15].y + C[16].y) / 2 - hip; S.uB = (C[11].y + C[12].y) / 2 - hip;
+  }
+}
+export const hasUserClip = name => !!USER[name];
+function userUpperAt(fr, c) {
+  if (c <= fr[0].c) return fr[0].U;
+  if (c >= fr[fr.length - 1].c) return fr[fr.length - 1].U;
+  let lo = 0, hi = fr.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (fr[m].c <= c) lo = m; else hi = m; }
+  const A = fr[lo], B = fr[hi], u = (c - A.c) / Math.max(1e-6, B.c - A.c);
+  return A.U.map((p, k) => p && B.U[k] ? p.clone().lerp(B.U[k], u) : p && p.clone());
+}
+// 片段姿勢；有錄自己的動作就把上半身換成自己的（球棒方向照片段）
+function poseAt(C, c) {
+  const P = clipAt(C, c);
+  const name = C === CLIP.swing ? 'swing' : 'pitch', fr = USER[name];
+  if (!fr) return P;
+  const U = userUpperAt(fr, c), hm = _mid(P[23], P[24]);
+  const bd = P[33] && V3().subVectors(P[33], _mid(P[15], P[16])).normalize();
+  UPPER.forEach((i, k) => { if (U[k]) P[i] = U[k].clone().add(hm); });
+  if (bd) P[33] = _mid(P[15], P[16]).addScaledVector(bd, 0.6);
+  return P;
+}
+// 錄製：把一段 { t, c, P(標準方向) } 轉成要存的格式
+export function packUserClip(name, frames) {
+  const out = [];
+  let lastC = -Infinity;
+  for (const f of frames) {
+    const hm = _mid(f.P[23], f.P[24]);
+    const e = { c: +f.c.toFixed(4), u: UPPER.map(i => f.P[i] ? [+(f.P[i].x - hm.x).toFixed(3), +(f.P[i].y - hm.y).toFixed(3), +(f.P[i].z - hm.z).toFixed(3)] : null) };
+    // 停在同一個進度就保留最新的一格（例如預備姿勢）；進度只收往前的
+    if (out.length && Math.abs(f.c - lastC) <= 1e-3) out[out.length - 1] = e;
+    else if (f.c > lastC) { out.push(e); lastC = f.c; }
+  }
+  return { v: 1, name, f: out };
 }

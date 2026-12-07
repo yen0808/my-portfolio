@@ -29,7 +29,7 @@ export class Tracker {
     this.video = video; this.pose = null; this.on = false;
     this.frame = null;          // 最新一幀 { t(秒), P(場景座標原始值), Pf(平滑後), norm, vis }
     this.listeners = [];
-    this.vbank = bank(33, 1.6, 0.9);
+    this.vbank = bank(33, 1.2, 2.2);   // 靜止時多濾抖動、動起來少延遲
     this.lastTs = 0; this.fps = 0; this._fc = 0; this._ft = 0;
   }
   async start() {
