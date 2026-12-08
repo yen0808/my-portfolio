@@ -29,7 +29,12 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   const tri = is3 && S3.views === 3;                       // 三鏡 3D
   const two = !!R.triple;                                   // 錄到兩支側拍
   const want3 = session.mode === '3d' || !!session.stereo;
-  const sideTxt = R.cams !== 'dual' ? '只有正面'
+  const p45 = R.layout === 'pair45';
+  const zh = (x) => (x === 'L' ? '左' : '右');
+  const hostPos = p45 && R.hostSide ? `${zh(R.hostSide)}前 45°` : p45 ? '斜前 45°' : '';
+  const sidePos = p45 && R.hostSide ? `${zh(R.hostSide === 'L' ? 'R' : 'L')}前 45°` : p45 ? '另一側 45°' : '';
+  const sideTxt = R.cams !== 'dual' ? (p45 ? '左右 45° 擺位，但這次沒有側拍資料' : '只有正面')
+    : p45 ? (is3 ? `左右各 45°・雙鏡 3D（主機在受測者${hostPos}、側拍在${sidePos}；兩台相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°）` : `左右各 45° 擺位，這次沒有 3D：${S3.why || '沒有校正資料'}`)
     : tri ? `正面＋兩支側拍・三鏡 3D（側拍 1 相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°；側拍 2 相距 ${f1(S3.third?.baseline)} 公尺、夾角 ${Math.round(S3.third?.axisDeg)}°）`
       : is3 ? `正面＋側拍・雙鏡 3D（兩台相距 ${f1(S3.baseline)} 公尺、夾角 ${Math.round(S3.axisDeg)}°）${two ? '・第二支側拍沒有用在 3D' : ''}`
         : `正面＋側拍${two ? '（兩支）' : ''}（看${near}腿；側拍角度：${{ side: '正側面', slight: '稍微偏斜', oblique: '太斜，矢狀面項目改為無法判斷' }[R.sideView] || '—'}）`;
@@ -95,6 +100,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
     const b = h('div', 'rp-3d ' + (is3 ? 'ok' : 'warn'));
     b.innerHTML = is3
       ? `<b>角度是${tri ? '三鏡' : '雙鏡'} 3D 量測值</b>：${tri ? '三台' : '兩台'}手機的關節點用三角定位算出空間中的真實角度（主要關節有效 ${Math.round(S3.coverage * 100)}%）。${tri ? '每隻手腳都優先用「正面＋從近側看的那支側拍」，被身體擋住的那一側不會靠猜的位置。' : ''}${R.test === 'free' ? '' : '標「3D」的數值是量測值，'}誤差範圍見下方「3D 品質」。${S3.thirdWhy ? `<br>${esc(S3.thirdWhy)}` : ''}`
+      : p45 ? `<b>這次沒有採用 3D</b>：${esc(S3.why || '沒有雙鏡校正資料')}。左右 45° 擺位沒有正面、也沒有正側面畫面，大多數角度項目會是「無法判斷」；次數和時間仍可參考。`
       : `<b>這次沒有採用 3D，角度是 2D 觀察值</b>：${esc(S3.why || '沒有雙鏡校正資料')}`;
     root.appendChild(b);
   }
@@ -134,6 +140,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   // 側拍窗格：第一支、（有的話）第二支
   const SP = [{ N: R.sideN, W: R.sideW, valid: R.sideValid, aspect: R.sideAspect || 0.5625, near: R.near, name: two ? '側拍 1' : '側拍' }];
   if (two) SP.push({ N: R.side2N, W: R.side2W, valid: R.side2Valid, aspect: R.side2Aspect || 0.5625, near: R.near2 || R.near, name: '側拍 2' });
+  if (p45) SP[0].name = `側拍（${sidePos}）`;
   SP.forEach((P) => { P.pane = h('div', 'pane light'); P.canvas = h('canvas'); P.sv = null; P.sVid = null; P.pane.style.aspectRatio = R.cams === 'dual' ? `${P.aspect}` : `${fAspect}`; });
   paneF.style.aspectRatio = `${fAspect}`;
   let vid = null;
@@ -144,7 +151,7 @@ export async function renderReport(root, { session, result: R, video, thumbs = [
   }
   const cF = h('canvas');
   paneF.appendChild(cF);
-  paneF.appendChild(h('div', 'cap', video ? '正面影片' : '正面骨架'));
+  paneF.appendChild(h('div', 'cap', p45 ? `主機${video ? '影片' : '骨架'}（${hostPos}）` : video ? '正面影片' : '正面骨架'));
   for (const P of SP) {
     P.pane.appendChild(P.canvas);
     P.pane.appendChild(h('div', 'cap', R.cams === 'dual' ? (is3 ? `${P.name}骨架` : `${P.name}骨架（${P.near === 'L' ? '左' : '右'}腿）`) : '沒有側拍'));

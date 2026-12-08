@@ -48,6 +48,10 @@
 
   <section class="block">
     <div class="label">擺位</div>
+    <div class="seg" role="group" aria-label="3D 擺位" id="layoutSeg" hidden style="margin-bottom:10px">
+      <button class="btn on" type="button" data-layout="front">正面＋斜前方（2–3 支）</button>
+      <button class="btn" type="button" data-layout="pair45">左右各 45°（2 支）</button>
+    </div>
     <div class="layout" id="layout2d">
       <svg viewBox="0 0 260 130" aria-label="俯視擺位示意：正面手機在受測者前方，側拍手機在受測者正側面" role="img">
         <rect x="0.5" y="0.5" width="259" height="129" rx="8" fill="#fff" stroke="#e4e4e7"/>
@@ -92,13 +96,37 @@
       </svg>
       <p class="cap-line">正面手機在受測者正前方；側拍手機在受測者的斜前方（左前或右前都可以），兩台夾角約 45–60°、離受測者差不多遠。<b>三鏡頭</b>：左前、右前各放一支側拍，兩邊的手腳都有一台從近側看，被身體擋住的那一側也量得準。鏡頭約在髖部高度，全身入鏡，用腳架固定。</p>
     </div>
+    <div class="layout" id="layout45" hidden>
+      <svg viewBox="0 0 260 150" aria-label="俯視擺位示意：兩支手機在受測者左前方與右前方各 45 度，兩台夾角 90 度，不放正面" role="img">
+        <rect x="0.5" y="0.5" width="259" height="149" rx="8" fill="#fff" stroke="#e4e4e7"/>
+        <text x="12" y="20" font-size="10" fill="#a1a1aa">俯視圖</text>
+        <rect x="108" y="102" width="44" height="34" rx="4" fill="#f4f4f5" stroke="#d4d4d8"/>
+        <text x="130" y="146" text-anchor="middle" font-size="10" fill="#71717a">椅子</text>
+        <circle cx="130" cy="108" r="9" fill="#18181b"/>
+        <path d="M123 100 L137 100" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
+        <path d="M130 92 L130 30" stroke="#e4e4e7" stroke-dasharray="2 3"/>
+        <text x="130" y="24" text-anchor="middle" font-size="9" fill="#a1a1aa">正前方（不放）</text>
+        <path d="M124 94 L72 46" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <path d="M136 94 L188 46" stroke="#a1a1aa" stroke-dasharray="3 3"/>
+        <rect x="46" y="28" width="38" height="20" rx="3" fill="#18181b" transform="rotate(-45 65 38)"/>
+        <text x="65" y="42" text-anchor="middle" font-size="9" fill="#fff">主機</text>
+        <rect x="176" y="28" width="38" height="20" rx="3" fill="#2563eb" transform="rotate(45 195 38)"/>
+        <text x="195" y="42" text-anchor="middle" font-size="9" fill="#fff">側拍</text>
+        <path d="M112 84 A 22 22 0 0 1 148 84" fill="none" stroke="#2563eb"/>
+        <text x="130" y="78" text-anchor="middle" font-size="10" fill="#2563eb">90°</text>
+        <text x="20" y="80" font-size="10" fill="#71717a">左右各 45°</text>
+        <text x="20" y="94" font-size="10" fill="#71717a">離受測者</text>
+        <text x="20" y="108" font-size="10" fill="#71717a">都約 2.5–3 m</text>
+      </svg>
+      <p class="cap-line">主機和側拍分別放在受測者的<b>右前方、左前方各 45°</b>（左右對調也可以），兩台夾 90°、離受測者差不多遠，不放正面。兩條腿各有一台從近側看，三角定位最準。代價是沒有真正的正面畫面：報告的主機影片是斜拍，錄影當下的即時角度只供參考。鏡頭約在髖部高度，全身入鏡，用腳架固定。</p>
+    </div>
   </section>
 
   <section class="block" id="s3Setup" hidden>
     <div class="label">3D 需要的校正</div>
     <ul class="tips">
       <li><b>1. 每支手機各做一次「鏡頭校正」</b><span id="intrState">每支手機只要做一次，結果存在那支手機裡。</span></li>
-      <li><b>2. 每次架好手機後做「3D 校正」</b><span>開鏡頭、連上側拍後，在即時畫面按「3D 校正」，在受測者站的位置揮棋盤格約 10–20 秒；兩支側拍時一起揮一次就好（先朝正面和側拍 1 中間、再朝正面和側拍 2 中間）。手機被碰到就要重做。</span></li>
+      <li><b>2. 每次架好手機後做「3D 校正」</b><span>開鏡頭、連上側拍後，在即時畫面按「3D 校正」，在受測者站的位置揮棋盤格約 10–20 秒；兩支側拍時一起揮一次就好（先朝正面和側拍 1 中間、再朝正面和側拍 2 中間）；左右 45° 擺位時棋盤格朝正前方就好。手機被碰到就要重做。</span></li>
     </ul>
     <div class="pair-row">
       <a class="btn" id="intrLink" href="./calib.html">校正這台的鏡頭</a>

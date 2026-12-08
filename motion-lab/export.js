@@ -59,6 +59,7 @@ export function buildExport(session, R) {
       test: R.test, testName: TESTS[R.test]?.name || R.test, label: session.label || '', date: session.date,
       mode: session.mode || '2d', cams: R.triple ? 'triple' : R.cams, durationSec: R.duration, fps: R.fps, frames: N, demo: !!session.demo,
       sideCameras: R.triple ? 2 : R.cams === 'dual' ? 1 : 0, cameras3d: S3.used ? S3.views : 0,
+      layout: R.layout === 'pair45' ? `左右各 45°（主機在${R.hostSide === 'L' ? '左' : '右'}前方，沒有正面）` : '正面＋斜前方／側面',
     },
     calibration: S3.coverage != null || S3.why ? {
       used3d: !!S3.used, why: S3.why || '', coverage: rd(S3.coverage, 1000), lensRmsPx: [rd(S3.rms1, 100), rd(S3.rms2, 100), ...(S3.third ? [rd(S3.third.rmsIntr, 100)] : [])],

@@ -358,7 +358,8 @@ export function analyze(session) {
   // 重心高度缺格：短缺口線性補
   fillGaps(ser.hipH, 10);
 
-  const ctx = { N, tSec, ser, test, S, F, near, sideView, sideOK, s3, goT: session.goT != null ? (session.goT - rec0) / 1000 : null };
+  const layout = session.layout === 'pair45' ? 'pair45' : 'front';
+  const ctx = { N, tSec, ser, test, S, F, near, sideView, sideOK, s3, layout, goT: session.goT != null ? (session.goT - rec0) / 1000 : null };
   const items = createItems(ctx);
   let kf = [], ph = [], reps = [], headline = null;
   // 自由錄影：不偵測事件、不自動評估，只留角度與骨架（要分析時下載資料請 Claude 看）
@@ -369,7 +370,7 @@ export function analyze(session) {
   return {
     test, N, fps: FPS, t: tSec, ser, near, sideView, sideRatio: r1(sideRatio * 100) / 100,
     sync, sync2, items: items.list, keyframes: kf, phases: ph, reps, headline, stereo: s3,
-    cams: S ? 'dual' : 'front', triple: !!S2, duration: r1((t1 - t0) / 1000),
+    cams: S ? 'dual' : 'front', triple: !!S2, duration: r1((t1 - t0) / 1000), layout, hostSide: layout === 'pair45' ? hostSideOf(session.stereo) : null,
     frontW: F.w, frontN: F.n, frontValid: F.valid, frontAspect: F.aspect,
     sideW: S?.w ?? null, sideN: S?.n ?? null, sideValid: S?.valid ?? null, sideAspect: S?.aspect ?? null,
     side2W: S2?.w ?? null, side2N: S2?.n ?? null, side2Valid: S2?.valid ?? null, side2Aspect: S2?.aspect ?? null,
@@ -388,6 +389,15 @@ function fillGaps(a, maxLen) {
 }
 
 // 雙鏡 3D：重建、品質控制、決定要不要採用；採用時把 2D 序列留著做對照
+// 左右 45° 擺位：主機在受測者的哪一側。側拍鏡頭中心（主機座標）在主機畫面右邊（+x）
+// ＝側拍在受測者的左前方 → 主機在右前方（受測者面向兩台中間）
+function hostSideOf(stereo) {
+  if (!stereo?.R || !stereo?.t) return null;
+  const { R, t } = stereo;
+  const cx = -(R[0] * t[0] + R[3] * t[1] + R[6] * t[2]);
+  return cx > 0 ? 'R' : 'L';
+}
+
 function stereoStep(session, { N, F, S, sideRaw, S2, side2Raw, ser, front }) {
   if (!session.stereo) return { used: false, why: S ? '這次沒有雙鏡校正資料，角度用 2D' : '' };
   if (!S) return { used: false, why: '這次沒有側拍資料，無法做 3D' };
@@ -432,6 +442,11 @@ function createItems(c) {
       if (need === 'side') {
         if (c.ser.sagSrc !== 'side' && c.ser.sagSrc !== 'stereo' && status !== 'note') { status = 'unknown'; why = !c.S ? '這項要有側拍手機才看得出來（單靠正面估不準前後方向）' : c.s3?.why && session3D(c) ? `這次沒有採用 3D（${c.s3.why}），側拍放斜前方時單靠 2D 看不準這項` : '側拍角度太斜（看起來像正面），這項看不準；請把側拍手機擺在身體正側面'; value = value && status === 'unknown' ? value + '（僅供參考）' : value; }
         else if (c.ser.sagSrc === 'side' && c.sideView === 'slight' && (status === 'ok' || status === 'adjust')) why = (why ? why + '；' : '') + '側拍稍微偏斜，數值僅供參考';
+      }
+      // 左右 45° 擺位沒有正面鏡頭：要正面的項目（膝內夾、左右對稱）一定要 3D
+      if (need === 'front' && c.layout === 'pair45' && c.ser.sagSrc !== 'stereo' && status !== 'note') {
+        status = 'unknown'; why = `左右 45° 擺位沒有正面鏡頭，這項要 3D 才量得準${c.s3?.why ? `（這次沒有採用 3D：${c.s3.why}）` : ''}`;
+        value = value ? value + '（僅供參考）' : value;
       }
       const va = visArr || (need === 'side' ? c.ser.visSag : c.ser.visFront);
       if (win && va) {

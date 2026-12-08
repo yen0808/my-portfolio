@@ -23,7 +23,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
 const st = {
-  test: 'free', facing: 'environment', label: '', mode: '2d', stereo: {},
+  test: 'free', facing: 'environment', label: '', mode: '2d', layout: 'front', stereo: {},
   page: 'setup',
   stream: null, pose: null, raf: 0, lastVT: -1, running: false,
   rec: null,                              // 錄製中的資料
@@ -63,15 +63,20 @@ document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click
 renderTips();
 
 // ───────────── 2D／3D 模式 ─────────────
+const pair45 = () => st.mode === '3d' && st.layout === 'pair45';   // 左右各 45°、不放正面（主機是其中一台）
 function renderMode() {
-  const is3 = st.mode === '3d';
+  const is3 = st.mode === '3d', p45 = pair45();
   document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === st.mode));
-  $('layout2d').hidden = is3; $('layout3d').hidden = !is3; $('s3Setup').hidden = !is3;
-  $('modeLine').textContent = is3
+  document.querySelectorAll('[data-layout]').forEach((b) => b.classList.toggle('on', b.dataset.layout === st.layout));
+  $('layoutSeg').hidden = !is3;
+  $('layout2d').hidden = is3; $('layout3d').hidden = !is3 || p45; $('layout45').hidden = !p45; $('s3Setup').hidden = !is3;
+  $('modeLine').textContent = p45
+    ? '兩支手機放在受測者左前、右前各 45°（兩台夾 90°），關節點用三角定位算出真正的 3D 角度（膝、髖、軀幹、膝內夾）。兩台夾 90° 時三角定位最準、左右兩條腿都有一台從近側看；沒有正面畫面，所以一定要 3D 才有結果。需要先校正：每支手機一次、每次架設一次。'
+    : is3
     ? '正面＋斜前方的側拍，關節點用三角定位算出真正的 3D 角度（膝、髖、軀幹、膝內夾）。可以接一支或兩支側拍：兩支（左前、右前各一）時，被身體擋住的那一側也量得準。需要先校正：每支手機一次、每次架設一次。'
     : '側拍看前後方向（膝、髖、軀幹前傾），正面看左右（膝內夾、對稱）。不用校正，但角度是畫面上的投影，側拍要擺正。';
-  $('pairTipB').textContent = is3 ? '側拍放在受測者斜前方（兩支時左前、右前各一）' : '側拍放在受測者正側面';
-  $('pairTipS').textContent = is3 ? '和正面這台夾角約 45–60°，全身入鏡' : '和正面這台大約成直角，全身入鏡；2D 模式只用一支';
+  $('pairTipB').textContent = p45 ? '側拍放在受測者另一側的斜前方 45°' : is3 ? '側拍放在受測者斜前方（兩支時左前、右前各一）' : '側拍放在受測者正側面';
+  $('pairTipS').textContent = p45 ? '主機在一側 45°、側拍在另一側 45°，兩台夾 90°，全身入鏡；這個擺位只用一支側拍' : is3 ? '和正面這台夾角約 45–60°，全身入鏡' : '和正面這台大約成直角，全身入鏡；2D 模式只用一支';
   updatePair();
   $('s3Btn').hidden = !is3; $('controls').classList.toggle('four', is3);
   $('s3State').hidden = !is3;
@@ -84,6 +89,11 @@ function renderMode() {
 }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
   st.mode = b.dataset.mode; try { localStorage.setItem('motlab.mode', st.mode); } catch {}
+  renderMode();
+}));
+try { if (localStorage.getItem('motlab.layout') === 'pair45') st.layout = 'pair45'; } catch {}
+document.querySelectorAll('[data-layout]').forEach((b) => b.addEventListener('click', () => {
+  st.layout = b.dataset.layout; try { localStorage.setItem('motlab.layout', st.layout); } catch {}
   renderMode();
 }));
 $('squareInput').value = squareMm();
@@ -144,7 +154,7 @@ function onConnection(c) {
   sl.conn = c; sl.latest = null; sl.lastSeq = -1; sl.clock = []; sl.nearVotes = []; sl.cam = null;
   // 視窗開著時，自動切到還沒連的那一支，方便接著掃第二支
   const other = slots[sl.n === 1 ? 2 : 1];
-  if ($('pairDialog').open && !other.conn && st.mode === '3d') { peerSt.tab = other.n; showCode(); }
+  if ($('pairDialog').open && !other.conn && st.mode === '3d' && !pair45()) { peerSt.tab = other.n; showCode(); }
   c.on('open', () => {
     updatePair();
     burstPing(8, sl);
@@ -230,6 +240,7 @@ function updatePair() {
   for (const b of [$('pairBtn'), $('pairBtn2')]) { b.classList.toggle('on', c); }
   $('pairBtn').textContent = open.length === 2 ? '兩支側拍已連線' : c ? '側拍手機已連線' : '加側拍手機';
   $('pairState').textContent = c ? open.map(slotLine).join('；')
+    : pair45() ? '左右 45° 擺位要接一支側拍，放在受測者另一側的斜前方；沒有側拍就無法做 3D'
     : st.mode === '3d' ? '3D 模式可以接兩支側拍（左前、右前各一支）；沒有側拍時只用正面，前後方向的項目會標成「無法判斷」'
       : '沒有側拍時只用正面，前後方向的項目會標成「無法判斷」';
   document.querySelectorAll('[data-slot]').forEach((b) => { const sl = slots[+b.dataset.slot]; b.querySelector('i').className = sl.conn ? (sl.latest ? 'ok' : 'warn') : ''; });
@@ -246,7 +257,7 @@ function updatePair() {
   else if (!fr.length) { text = open.some((x) => x.latest) ? '側拍訊號延遲' : '側拍還沒看到人'; cls = 'warn'; }
   else {
     const rtt = Math.max(...fr.map((x) => x.rtt || 0));
-    text = `${fr.length === 2 ? '三鏡頭' : '雙鏡頭'}${rtt ? `・延遲 ${Math.round(rtt / 2)} ms` : ''}${open.length > fr.length ? `・側拍 ${open.find((x) => !fresh(x)).n} 沒看到人` : ''}`;
+    text = `${pair45() ? '左右 45°' : fr.length === 2 ? '三鏡頭' : '雙鏡頭'}${rtt ? `・延遲 ${Math.round(rtt / 2)} ms` : ''}${open.length > fr.length ? `・側拍 ${open.find((x) => !fresh(x)).n} 沒看到人` : ''}`;
     cls = open.length > fr.length ? 'warn' : 'ok';
   }
   const b = $('badge'); b.textContent = text; b.className = 'badge ' + cls;
@@ -255,7 +266,7 @@ setInterval(updatePair, 400);
 
 function openPair() {
   $('pairDialog').showModal();
-  $('pairTabs').hidden = st.mode !== '3d' && !slots[2].conn;
+  $('pairTabs').hidden = (st.mode !== '3d' || pair45()) && !slots[2].conn;
   if ($('pairTabs').hidden) peerSt.tab = 1;
   showCode(); updatePair();
   ensurePeer().catch((e) => { console.error(e); setPairState('無法連到連線伺服器，請檢查網路後重試'); });
@@ -403,7 +414,8 @@ function live(w, now) {
   if (s && s.vis > 0.4) { $('hKnee').textContent = deg(s.knee); $('hHip').textContent = deg(s.hip); $('hTrunk').textContent = deg(s.trunk); }
   else if (f) {
     $('hKnee').textContent = deg((f.kneeL + f.kneeR) / 2); $('hHip').textContent = deg((f.hipL + f.hipR) / 2); $('hTrunk').textContent = deg(f.trunk);
-    src = st.mode === '3d' ? `正面推估（即時用；錄完的報告會用${openSlots().length === 2 ? '三' : '兩'}台算 3D）` : '正面推估（前後方向不準，建議加側拍）';
+    src = pair45() ? '主機斜拍推估（只供參考；錄完的報告會用兩台算 3D）'
+      : st.mode === '3d' ? `正面推估（即時用；錄完的報告會用${openSlots().length === 2 ? '三' : '兩'}台算 3D）` : '正面推估（前後方向不準，建議加側拍）';
   } else { $('hKnee').textContent = $('hHip').textContent = $('hTrunk').textContent = '—'; src = '還沒看到人：請讓全身入鏡'; }
   $('hSrc').textContent = '角度來源：' + src + '・膝角、髖角 180° 為伸直';
 }
@@ -451,7 +463,7 @@ async function startStereoCalib() {
   const i1 = getIntrinsics(st.facing, w, h);
   const problems = [], skipped = [];
   if (!i1) problems.push(`這台手機（${st.facing === 'user' ? '前鏡頭' : '後鏡頭'}、${w > h ? '橫拿' : '直拿'}）還沒做鏡頭校正：回設定頁按「校正這台的鏡頭」`);
-  const open = openSlots();
+  const open = pair45() ? openSlots().slice(0, 1) : openSlots();
   if (!open.length) problems.push('還沒連上側拍手機：按「側拍」連線');
   const active = [];
   for (const sl of open) {
@@ -474,7 +486,9 @@ async function startStereoCalib() {
   showCalibPanel();
   $('cbSide2').hidden = !sl3[2] || !sl3[1];
   $('cbRes').hidden = true; $('cbDone').textContent = '完成'; $('cbCancel').textContent = '取消';
-  updateCalibUI(Object.keys(sl3).length === 2
+  updateCalibUI(pair45()
+    ? '拿著棋盤格站在受測者的位置，朝正前方（兩台中間），慢慢移動、每個位置停一下。'
+    : Object.keys(sl3).length === 2
     ? '拿著棋盤格站在受測者的位置，先朝正面和側拍 1 中間、再朝正面和側拍 2 中間，慢慢移動、每個位置停一下。'
     : '拿著棋盤格站在受測者的位置，朝向兩台手機中間，慢慢移動、每個位置停一下。');
 }
@@ -692,7 +706,7 @@ function grabThumb(v, t) {
 
 async function startRecording() {
   if (s3.on || !$('calibPanel').hidden) return;
-  if (st.mode === '3d' && !SLOTS.some((n) => currentStereo(n)) && !confirm('這次架設還沒做 3D 校正（或畫面方向改變了），報告會改用 2D 數值。仍要錄嗎？')) return;
+  if (st.mode === '3d' && !SLOTS.some((n) => currentStereo(n)) && !confirm(pair45() ? '這次架設還沒做 3D 校正（或畫面方向改變了）。左右 45° 擺位沒有正面畫面，沒有 3D 的話大多數項目會是「無法判斷」。仍要錄嗎？' : '這次架設還沒做 3D 校正（或畫面方向改變了），報告會改用 2D 數值。仍要錄嗎？')) return;
   beep(600, 0.01, 0.001);                 // 讓 iOS 先解鎖聲音
   const now = performance.now();
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -703,6 +717,7 @@ async function startRecording() {
     front: { t: [], w: [], n: [], aspect: 0.75, size: [$('video').videoWidth, $('video').videoHeight] },
     sides: {}, clocks: {},
     stereoBy: st.mode === '3d' ? { 1: currentStereo(1), 2: currentStereo(2) } : {},
+    layout: st.mode === '3d' ? st.layout : 'front',
   };
   for (const sl of slotList()) {
     st.rec.sides[sl.n] = { s: [], recv: [], w: [], n: [], aspect: 0.5625, size: sl.cam ? [sl.cam.w, sl.cam.h] : null };
@@ -782,7 +797,8 @@ async function stopRecording(reason) {
   for (const sl of slotList()) { const r = rec.sides[sl.n]; if (sl.cam && !r.size) r.size = [sl.cam.w, sl.cam.h]; }
   // 有資料的側拍排順序：有 3D 校正的優先，其次是側拍 1
   const order = SLOTS.filter((n) => rec.sides[n].s.length > 20)
-    .sort((a, b) => (!!rec.stereoBy[b] - !!rec.stereoBy[a]) || a - b);
+    .sort((a, b) => (!!rec.stereoBy[b] - !!rec.stereoBy[a]) || a - b)
+    .slice(0, rec.layout === 'pair45' ? 1 : 2);
   const [o1, o2] = order;
   let stereo = null;
   if (st.mode === '3d' && o1 && rec.stereoBy[o1]) {
@@ -791,7 +807,7 @@ async function stopRecording(reason) {
     if (c2) stereo.third = { intr: c2.intr2, R: c2.R, t: c2.t, rms: c2.rms, n: c2.n, baseline: c2.baseline, axisDeg: c2.axisDeg, size: c2.size2 };
   }
   const session = {
-    v: 1, id: rec.id, test: st.test, label: st.label, date: new Date().toISOString(), mode: st.mode, stereo,
+    v: 1, id: rec.id, test: st.test, label: st.label, date: new Date().toISOString(), mode: st.mode, layout: rec.layout, stereo,
     front: rec.front, side: o1 ? rec.sides[o1] : null, clock: o1 ? rec.clocks[o1] : [],
     side2: o2 ? rec.sides[o2] : null, clock2: o2 ? rec.clocks[o2] : null, sideSlots: order,
     goT: rec.goT, rec0: rec.rec0,
@@ -874,7 +890,7 @@ $('recBtn').addEventListener('click', () => (st.rec ? stopRecording() : startRec
 $('backBtn').addEventListener('click', () => { stopCamera(); show('setup'); updatePair(); });
 $('demoBtn').addEventListener('click', async () => {
   const { makeDemoSession } = await import('./demo.js');
-  const session = makeDemoSession(st.test, { stereo: st.mode === '3d', triple: st.mode === '3d' });
+  const session = makeDemoSession(st.test, { stereo: st.mode === '3d', triple: st.mode === '3d' && !pair45(), layout: pair45() ? 'pair45' : 'front' });
   session.label = '示範資料（模擬）';
   const result = analyze(session);
   await finishReport(session, result, null, [], false);

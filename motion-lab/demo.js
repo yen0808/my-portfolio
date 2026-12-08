@@ -122,13 +122,17 @@ function projPx(cam, Xw) {
   const [k1, k2] = cam.intr.d, r2 = x * x + y * y, f = 1 + k1 * r2 + k2 * r2 * r2;
   return [cam.intr.fx * x * f + cam.intr.cx, cam.intr.fy * y * f + cam.intr.cy];
 }
-export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true, triple = false } = {}) {
+export function demoRig({ angleDeg = 50, dist = 2.8, perturb = true, triple = false, pair45 = false } = {}) {
   const I1 = { fx: 1010, fy: 1008, cx: 362, cy: 636, d: [0.06, -0.12, 0, 0, 0], w: 720, h: 1280, rms: 0.31 };
   const I2 = { fx: 985, fy: 987, cx: 357, cy: 646, d: [0.05, -0.09, 0, 0, 0], w: 720, h: 1280, rms: 0.36 };
   const target = [0, 0.75, 0];
   const a = angleDeg * Math.PI / 180;
   // 側拍在受測者的右前方（從正面手機看是畫面左邊）
-  const c1 = camOf([0, 0.9, dist], target, I1), c2 = camOf([-Math.sin(a) * dist, 0.88, Math.cos(a) * dist], target, I2);
+  //   pair45：不放正面，主機在右前方 45°、側拍在左前方 45°（兩台夾 90°）
+  const h45 = Math.PI / 4;
+  const c1 = pair45 ? camOf([-Math.sin(h45) * dist, 0.9, Math.cos(h45) * dist], target, I1) : camOf([0, 0.9, dist], target, I1);
+  const c2 = pair45 ? camOf([Math.sin(h45) * dist, 0.88, Math.cos(h45) * dist], target, I2) : camOf([-Math.sin(a) * dist, 0.88, Math.cos(a) * dist], target, I2);
+  if (pair45) { angleDeg = 90; triple = false; }
   // 校正結果：X2 = R·X1 + t
   const R1t = [c1.R[0], c1.R[3], c1.R[6], c1.R[1], c1.R[4], c1.R[7], c1.R[2], c1.R[5], c1.R[8]];
   let R = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => c2.R[i * 3] * R1t[j] + c2.R[i * 3 + 1] * R1t[3 + j] + c2.R[i * 3 + 2] * R1t[6 + j]));
@@ -190,9 +194,10 @@ function poseFn(test) {
   return (t) => test === 'squat' ? squatPose(t, 1.2, 4) : stsPose(t, test === 'sts5' ? 0.95 : 1.0, test === 'sts5' ? 5 : 2,
     ...(test === 'sts5' ? [1.05, 0.3, 1.0, 0.25] : [1.3, 1.2, 1.4, 0.6]));
 }
-function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency = 35, angleDeg = 50, px = 2.0, rig: rigIn, triple = false, farFake = false, farVis = 0.78, clockOffset2 = -412877.25 } = {}) {
+function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency = 35, angleDeg = 50, px = 2.0, rig: rigIn, triple = false, farFake = false, farVis = 0.78, clockOffset2 = -412877.25, layout = 'front' } = {}) {
   const r = rng(seed);
-  const rig = rigIn || demoRig({ angleDeg, triple });
+  const p45 = layout === 'pair45';
+  const rig = rigIn || demoRig({ angleDeg, triple: triple && !p45, pair45: p45 });
   const rec0 = 100000;
   const goT = test === 'sts5' ? rec0 + 600 : null;
   const dur = test === 'squat' ? 14 : test === 'sts5' ? 17 : 9;
@@ -202,21 +207,21 @@ function makeStereoSession(test, { seed = 7, clockOffset = 873214.5, sideLatency
   let tf = 0;
   while (tf < dur * 1000) {
     tf += 33.3 + gauss(r) * 4;
-    const p = viewOf(body(pose(tf / 1000)), rig.c1, r, { px, farSide: null });
+    const p = viewOf(body(pose(tf / 1000)), rig.c1, r, { px, farSide: p45 ? 'L' : null, farFake: p45 && farFake, farVis });
     front.t.push(rec0 + tf + 40); front.w.push(p.w); front.n.push(p.n);
   }
   let ts = 10;
   while (ts < dur * 1000) {
     ts += 40 + gauss(r) * 6;
     if (r() < 0.03) continue;
-    const p = viewOf(body(pose(ts / 1000)), rig.c2, r, { px, farSide: 'L', farFake, farVis });
+    const p = viewOf(body(pose(ts / 1000)), rig.c2, r, { px, farSide: p45 ? 'R' : 'L', farFake, farVis });
     sd.s.push(rec0 + ts + 40 + sideLatency + clockOffset);
     sd.recv.push(rec0 + ts + 40 + sideLatency + 60 + r() * 80);
     sd.w.push(p.w); sd.n.push(p.n);
   }
   const clockOf = (off) => { const c = []; for (let i = 0; i < 14; i++) { const d1 = 8 + r() * 60, d2 = 8 + r() * 60; c.push([d1 + d2, off + (d1 - d2) / 2]); } return c; };
   const clock = clockOf(clockOffset);
-  const out = { v: 1, test, label: '示範', date: new Date().toISOString(), demo: true, front, side: sd, clock, goT, rec0, stereo: rig.stereo };
+  const out = { v: 1, test, label: '示範', date: new Date().toISOString(), demo: true, mode: '3d', layout: p45 ? 'pair45' : 'front', front, side: sd, clock, goT, rec0, stereo: rig.stereo };
   if (rig.c3) {
     // 第二支側拍（左前方，遠側是右手右腳），時鐘和第一支不同
     const s2 = { s: [], recv: [], w: [], n: [], aspect: 720 / 1280, size: [720, 1280] };
