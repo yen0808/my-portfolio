@@ -235,6 +235,13 @@ tr.cur td{color:var(--acc)}
   </div>
   <div class="note" id="compNote" style="margin:-4px 0 12px"></div>
 
+  <div class="row"><label>只認一位長輩（畫面裡有其他長輩或家屬時，只算鏡頭正前方那位的手）</label>
+    <div class="seg" data-key="lock">
+      <button data-v="on">開<small>建議</small></button>
+      <button data-v="off">關</button>
+    </div>
+  </div>
+
   <div class="row"><label>自動調整難度（表現好就變難，吃力就放寬）</label>
     <div class="seg" data-key="adaptive">
       <button data-v="on">開</button>
@@ -365,6 +372,7 @@ tr.cur td{color:var(--acc)}
 
 <script type="module">
 import {FilesetResolver, HandLandmarker, PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import {createPersonLock} from "./lock.js";
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
@@ -378,7 +386,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.elders = db.elders || {};
-const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random'}, db.settings || {});
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random',lock:'on'}, db.settings || {});
 function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 
 // ================= 設定畫面 =================
@@ -444,21 +452,31 @@ async function initCamera(){
 }
 function stopCamera(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
 let visionFS = null, poseLandmarker = null;
+let poseN = 0;   // 姿勢模型建立時設定的人數
+const wantPoseN = () => S.lock === 'off' ? 1 : 3;
 async function initPose(){
-  if (poseLandmarker || S.comp === 'off') return;
+  if (S.comp === 'off' && S.lock === 'off') return;
+  if (poseLandmarker && poseN === wantPoseN()) return;
+  if (poseLandmarker){ try { poseLandmarker.close(); } catch (e) {} poseLandmarker = null; }
   $('#loading').style.display = 'flex';
-  $('#loadTxt').textContent = '載入姿勢辨識中…（代償偵測用）';
+  $('#loadTxt').textContent = S.comp === 'off' ? '載入姿勢辨識中…（只認一位長輩用）' : '載入姿勢辨識中…（代償偵測用）';
   visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
-  const opt = d => ({baseOptions:{modelAssetPath:POSE_MODEL, delegate:d}, runningMode:'VIDEO', numPoses:1,
+  poseN = wantPoseN();
+  // 只認一位時同時找 3 人，再由 personLock 挑出鏡頭正前方那位
+  const opt = d => ({baseOptions:{modelAssetPath:POSE_MODEL, delegate:d}, runningMode:'VIDEO', numPoses:poseN,
     minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.5, minTrackingConfidence:0.5});
   try { poseLandmarker = await PoseLandmarker.createFromOptions(visionFS, opt('GPU')); }
   catch (e) { poseLandmarker = await PoseLandmarker.createFromOptions(visionFS, opt('CPU')); }
 }
+let handN = 0;
 async function initModel(){
-  if (landmarker) return;
+  const want = S.lock === 'off' ? 2 : 4;   // 只認一位時多找幾隻手，別人的手才不會把長輩的手擠掉
+  if (landmarker && handN === want) return;
+  if (landmarker){ try { landmarker.close(); } catch (e) {} landmarker = null; }
   $('#loadTxt').textContent = '載入手部辨識中…（第一次約 5–15 秒）';
   const fs = visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
-  const opt = d => ({baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numHands:2,
+  handN = want;
+  const opt = d => ({baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numHands:handN,
     minHandDetectionConfidence:0.4, minHandPresenceConfidence:0.4, minTrackingConfidence:0.4});
   try { landmarker = await HandLandmarker.createFromOptions(fs, opt('GPU')); }
   catch (e) { landmarker = await HandLandmarker.createFromOptions(fs, opt('CPU')); }
@@ -481,8 +499,37 @@ function detect(now){
     if (S.swap === 'on') h = h === 'left' ? 'right' : 'left';
     return {h, pts: lm.map(p => ({x: W - (p.x * dw + ox), y: p.y * dh + oy}))};
   });
-  if (hands.length) lastSeen = now;
   if (poseLandmarker && (poseFrame++ & 1) === 0) runPose(now);
+  hands = keepTargetHands(hands, now);
+  if (hands.length) lastSeen = now;
+}
+
+// ================= 只認一位長輩 =================
+// 姿勢同時找 3 人，鎖定鏡頭正前方（最大、最靠中間）那位；手要靠近他的手腕（或在他手臂伸得到的範圍）才算
+const personLock = createPersonLock();
+let target = null;   // 鎖定那位在畫面上的肩膀與手腕（畫面座標）
+function lockOn(){ return S.lock !== 'off' && !!poseLandmarker && poseN > 1; }
+function lockStatus(now){ return lockOn() ? personLock.status(now) : {state: 'off', others: 0, lostMs: 0}; }
+function keepTargetHands(list, now){
+  if (!lockOn()) return list;
+  const st = personLock.status(now);
+  if (st.state === 'none') return list;          // 還沒看到任何人：先不過濾
+  if (st.state === 'lost' || !target) return []; // 跟丟了：誰的手都不算
+  const near = (w) => {
+    const sw = Math.max(target.sw, 40 * DPR);
+    for (const pw of [target.wL, target.wR]) if (pw && Math.hypot(w.x - pw.x, w.y - pw.y) < 0.9 * sw) return true;
+    const mx = (target.sL.x + target.sR.x) / 2, my = (target.sL.y + target.sR.y) / 2;
+    return !(target.wL || target.wR) && Math.hypot(w.x - mx, w.y - my) < 2.8 * sw;
+  };
+  return list.filter(hd => near(hd.pts[0]));
+}
+function resetLock(){ personLock.reset(); target = null; }
+function drawLockTag(now){
+  if (!lockOn() || !target) return;
+  const st = personLock.status(now);
+  if (st.state !== 'locked' || st.others < 1) return;
+  const mx = (target.sL.x + target.sR.x) / 2, y = Math.min(target.sL.y, target.sR.y) - 1.3 * target.sw;
+  label(`只算這位・已忽略其他 ${st.others} 人`, mx, Math.max(30 * DPR, y), '#7cfc9a', 20);
 }
 
 // ================= 姿勢（代償偵測） =================
@@ -490,11 +537,19 @@ let pose = null, poseSeen = 0, poseFrame = 0, fakePose = null;
 function runPose(now){
   let res;
   try { res = poseLandmarker.detectForVideo(video, now); } catch (e) { return; }
-  const lm = res.landmarks && res.landmarks[0]; if (!lm) return;
+  const all = res.landmarks || [];
+  let k = 0;
+  if (lockOn()) {
+    k = personLock.choose(all, now, video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1);
+    if (k < 0){ target = null; return; }
+  }
+  const lm = all[k]; if (!lm) return;
   const vis = i => (lm[i].visibility ?? 1) > .5;
   if (!vis(11) || !vis(12)) return;
   const P = i => ({x: W - (lm[i].x * dw + ox), y: lm[i].y * dh + oy});
-  setPose(P(11), P(12), P(7), P(8), vis(7) && vis(8), now);
+  const sL = P(11), sR = P(12);
+  target = {sL, sR, sw: Math.hypot(sR.x - sL.x, sR.y - sL.y), wL: (lm[15].visibility ?? 1) > .3 ? P(15) : null, wR: (lm[16].visibility ?? 1) > .3 ? P(16) : null};
+  setPose(sL, sR, P(7), P(8), vis(7) && vis(8), now);
 }
 // 以「畫面左右」分肩膀與耳朵；畫面是鏡像，所以畫面左＝長輩的左邊
 function setPose(a, b, e1, e2, earOk, now){
@@ -573,6 +628,7 @@ function drawPose(){
 // ---- 坐姿基準 ----
 function beginGame(){
   skipComp = false;
+  resetLock();   // 每回合開始重新鎖定鏡頭正前方那位
   if (S.comp !== 'off' && (poseLandmarker || fakePose)) beginPosture(); else beginCountOrAudio();
 }
 function beginCountOrAudio(){ if (S.mode === 'rhythm') beginRhythmCheck(); else beginCount(); }
@@ -735,6 +791,7 @@ async function start(useSaved){
 const CAL_SEC = 12;
 function beginCalib(){
   phase = 'calib'; setBanner('');
+  resetLock();
   cal = {left:[], right:[], all_h:null, remain:CAL_SEC, frame:0};
   $('#hud').style.visibility = 'hidden';
   panel('校正範圍', '請用要練習的手，慢慢伸到最遠的地方，在空中畫一個大圈（上、下、左、右都要到）。', [
@@ -1744,7 +1801,9 @@ function updatePlay(dt, now){
   M[S.mode].update(dt);
   game.targets = game.targets.filter(t => !t.dead);
   setBanner(M[S.mode].banner ? M[S.mode].banner() : '');
-  if (now - lastSeen > 3000 && hintT <= 0) hint('請把手舉到鏡頭前 🙌', 2);
+  const ls = lockStatus(now);
+  if (ls.state === 'lost' && ls.lostMs > 1000){ if (hintT <= 0) hint('看不到你了，請坐回鏡頭正前方 🙂（其他人碰到不算）', 2); }
+  else if (now - lastSeen > 3000 && hintT <= 0) hint('請把手舉到鏡頭前 🙌', 2);
   if (game.t >= game.dur) finish();
   updHud();
 }
@@ -1759,7 +1818,7 @@ function loop(now){
     ctx.fillStyle = 'rgba(8,16,30,.22)'; ctx.fillRect(0, 0, W, H);
   }
   if (hintT > 0){ hintT -= dt; if (hintT <= 0) $('#hint').style.display = 'none'; }
-  if (phase === 'calib'){ updateCalib(dt, now); drawCalib(); drawHands(); }
+  if (phase === 'calib'){ updateCalib(dt, now); drawCalib(); drawHands(); drawLockTag(now); }
   else if (phase === 'posture'){ updatePosture(dt, now); drawPose(); }
   else if (phase === 'count'){
     countT -= dt;
@@ -1773,7 +1832,7 @@ function loop(now){
     if (countT <= -.4) phase = 'play';
     drawHands();
   }
-  else if (phase === 'play'){ updatePlay(dt, now); drawPose(); M[S.mode].draw(); drawHands(); drawFx(dt); }
+  else if (phase === 'play'){ updatePlay(dt, now); drawPose(); M[S.mode].draw(); drawHands(); drawFx(dt); drawLockTag(now); }
   else if (phase === 'pause'){ M[S.mode].draw(); drawHands(); }
   requestAnimationFrame(loop);
 }
@@ -2064,7 +2123,8 @@ window.__rs = {
   ac: () => ac, master: () => master,
   loadSong: async (k) => { const x = await loadSong(k); return {dur: x.buf.duration, beats: x.info.beats.length, hits: buildHits(x.info, 2).length}; },
   sample: (n) => { const out = []; for (let i = 0; i < n; i++){ const p = sampleTarget(null, radius(), {avoid: game.lastPos ? [game.lastPos] : []}); game.lastPos = p; out.push({x: p.x / W, y: p.y / H}); } return out; },
-  game: () => game, phase: () => phase, finish, M
+  game: () => game, phase: () => phase, finish, M,
+  lock: () => ({personLock, target, keepTargetHands, lockOn: lockOn()})
 };
 </script>
 </body>
