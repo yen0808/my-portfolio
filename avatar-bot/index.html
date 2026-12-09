@@ -161,6 +161,9 @@ body.coach #pip{width:min(32vw,340px)}
 .seg button{height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:14px}
 .seg button.on{background:var(--acc);color:#04121c;font-weight:700;border-color:transparent}
 #exList h4{margin:18px 0 6px;font-size:15px;color:var(--acc)}
+#exList details{margin-top:18px;border-top:1px solid var(--line);padding-top:6px}
+#exList summary{cursor:pointer;font-weight:700;color:#c3cad6;padding:8px 0;font-size:15px}
+#exList summary small{font-weight:400;color:#9aa3b2;margin-left:6px}
 .exrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:6px;border:1px solid transparent}
 .exrow.on{background:rgba(46,197,255,.1);border-color:rgba(46,197,255,.35)}
 .chk{display:flex;align-items:center;gap:10px;cursor:pointer;flex:1 1 200px}
@@ -1491,6 +1494,7 @@ function captureBase(samples) {
 
 /* ---------- exercise library ---------- */
 // mode: both = two sides together (symmetry scored) · alt = sides take turns · single = one whole-body value · balance = hold time
+// adv: 進階動作——設定頁預設收起來（單鏡頭較不準、和其他動作重疊，或站姿平衡在日照需要人顧）
 const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
 const EX = [
   { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
@@ -1499,20 +1503,20 @@ const EX = [
   { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
     need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true, plane: 'side',
     robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
-  { id: 'chest_open', cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
+  { id: 'chest_open', adv: true, cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
     need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
     val3: (G, s, B0) => G.W[15].distanceTo(G.W[16]) / B0.shW3,
     robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.08, 1.3, p), elbow: 0.1, pro: 0 }) },
-  { id: 'curl', cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
+  { id: 'curl', adv: true, cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
     need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s), w3: true,
     robot: p => bothArms(SIT(), { flex: 0.08, abd: 0.12, elbow: lerp(0.12, 2.25, p), pro: -1.45 }) },
-  { id: 'trunk_rot', cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
+  { id: 'trunk_rot', adv: true, cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
     need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist), w3: true,
     robot: (p, s) => Object.assign(crossArms(SIT()), { rot: s * 0.6 * p }) },
   { id: 'side_bend', cat: 'trunk', name: '坐姿側彎', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面', tip: '坐直，身體往一側彎，手往地板方向滑',
     need: [11, 12, 23, 24], comps: ['sag'], val: (G, s, B0) => -s * (G_.lat(G) - B0.lat),
     robot: (p, s) => { const o = bothArms(SIT(), { flex: 0.03, abd: 0.12, elbow: 0.1, pro: 0 }); o.bend = s * 0.42 * p; return o; } },
-  { id: 'forward_reach', cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
+  { id: 'forward_reach', adv: true, cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
     need: [11, 12, 23, 24], comps: ['lat'],
     val: (G, s, B0) => Math.max(Math.acos(clamp(G_.torso(G) / B0.torso, 0, 1)) * D, Math.abs(G_.sag(G) - B0.sag)),
     val3: (G, s, B0) => Math.abs(G_.sag(G) - B0.sag),   // trunk flexion straight from 3D
@@ -1535,13 +1539,13 @@ const EX = [
     need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
     val3: (G, s, B0) => G3.avg(G3.knee, G) - B0.kneeAvg3,   // knee flexion straight from 3D
     robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 1.3, p), abd: 0.08, elbow: 0.1, pro: lerp(0, 1.5, p) }); o.anchor = 0; for (const s of SIDES) { o.leg[s].hip = 0.8 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.4 * p; return o; } },
-  { id: 'side_leg', cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
+  { id: 'side_leg', adv: true, cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
     need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: (G, s, B0) => -s * (G_.legAng(G, s) - B0.legAng[s]),
     robot: (p, s) => { const o = STAND(); o.leg[s].abd = lerp(0.05, 0.55, p); o.bend = -s * 0.05 * p; return o; } },
-  { id: 'weight_shift', cat: 'stand', name: '重心左右移', pos: 'stand', mode: 'alt', unit: '%肩寬', def: 30, start: 0, cam: '正面，全身入鏡', tip: '雙腳打開與肩同寬，身體保持直立，骨盆移到一側',
+  { id: 'weight_shift', adv: true, cat: 'stand', name: '重心左右移', pos: 'stand', mode: 'alt', unit: '%肩寬', def: 30, start: 0, cam: '正面，全身入鏡', tip: '雙腳打開與肩同寬，身體保持直立，骨盆移到一側',
     need: [11, 12, 23, 24], comps: ['lat'], val: (G, s, B0) => -s * (G_.hip(G).x - B0.hipX) / B0.shW * 100,
     robot: (p, s) => { const o = STAND(); for (const t of SIDES) o.leg[t].abd = 0.12; o.tilt = -s * 0.16 * p; o.shift = s * 0.1 * p; return o; } },
-  { id: 'single_leg', cat: 'stand', name: '單腳站', pos: 'stand', mode: 'balance', unit: '秒', def: 10, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，一隻腳抬離地面，盡量站穩',
+  { id: 'single_leg', adv: true, cat: 'stand', name: '單腳站', pos: 'stand', mode: 'balance', unit: '秒', def: 10, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，一隻腳抬離地面，盡量站穩',
     need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: () => 0,
     robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.1, 0.4, p), elbow: 0.2, pro: 0 }); o.anchor = 0; o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
 ];
@@ -1969,20 +1973,30 @@ function renderExList() {
   const st = loadStore(), er = st.elders[curElder()] || { targets: {}, plan: null };
   const plan = er.plan || { items: [{ id: 'arms_up' }, { id: 'side_raise' }, { id: 'knee_ext' }] };
   const chosen = Object.fromEntries(plan.items.map(i => [i.id, i]));
-  let h = '';
-  for (const [cat, cn] of CATS) {
-    h += `<h4>${cn}</h4>`;
-    for (const e of EX.filter(x => x.cat === cat)) {
+  const row = e => {
       const c = chosen[e.id], tg = (er.targets && er.targets[e.id]) ?? e.def;
-      h += `<div class="exrow ${c ? 'on' : ''}" data-id="${e.id}">
+      return `<div class="exrow ${c ? 'on' : ''}" data-id="${e.id}">
         <label class="chk"><input type="checkbox" ${c ? 'checked' : ''}><span>${e.name}</span><em>${e.pos === 'sit' ? '坐' : '站'}${e.mode === 'alt' || e.mode === 'balance' ? '・左右輪流' : ''}</em></label>
         <div class="ctl">
           <label>組<input type="number" class="sets" min="1" max="6" value="${(c && c.sets) || 2}"></label>
           <label>${e.mode === 'balance' ? '次' : '下'}<input type="number" class="reps" min="1" max="20" value="${(c && c.reps) || (e.mode === 'balance' ? 4 : 8)}"></label>
           <label>目標<input type="number" class="tgt" step="${e.unit === '倍肩寬' ? 0.1 : 1}" value="${tg}"><small>${e.unit}</small></label>
         </div></div>`;
-    }
+  };
+  let h = '';
+  for (const [cat, cn] of CATS) {
+    const list = EX.filter(x => x.cat === cat && !x.adv);
+    if (list.length) h += `<h4>${cn}</h4>` + list.map(row).join('');
   }
+  // 進階動作：預設收起來；這位長輩的計畫裡有用到時自動展開
+  const adv = EX.filter(x => x.adv);
+  const advUsed = adv.some(e => chosen[e.id]);
+  h += `<details ${advUsed ? 'open' : ''}><summary>進階動作<small>${adv.length} 個・單鏡頭較不準、和其他動作重疊，或站姿平衡需要有人在旁邊</small></summary>`;
+  for (const [cat, cn] of CATS) {
+    const list = adv.filter(x => x.cat === cat);
+    if (list.length) h += `<h4>${cn}</h4>` + list.map(row).join('');
+  }
+  h += '</details>';
   $('exList').innerHTML = h;
   $('exList').querySelectorAll('.exrow input[type=checkbox]').forEach(cb => cb.onchange = () => cb.closest('.exrow').classList.toggle('on', cb.checked));
   if (er.plan) { setupState.tempo = er.plan.tempo || 'slow'; setupState.rest = er.plan.rest || 20; }
