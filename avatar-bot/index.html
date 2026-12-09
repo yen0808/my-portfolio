@@ -144,6 +144,7 @@ body.coach #pip{width:min(38vw,440px)}
 #cBanCount:empty{display:none}
 #coachHud .cCtl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;gap:8px;pointer-events:auto}
 .cCtl button{white-space:nowrap;height:44px;padding:0 16px;border-radius:14px;background:rgba(14,16,22,.7);border:1px solid var(--line);font-weight:700;font-size:15px}
+@media (max-width:480px){.cCtl{gap:6px}.cCtl button{padding:0 10px;font-size:13px}}
 .sheetL{place-items:start center}
 .sheet{width:min(720px,100%);padding:8px 0 40px}
 .sh{display:flex;justify-content:space-between;align-items:center}
@@ -219,7 +220,7 @@ body.coach #pip{width:min(38vw,440px)}
   <div id="cBanner" class="panel hide"><h3 id="cBanTitle"></h3><p id="cBanSub"></p><div id="cBanCount"></div></div>
   <div id="cDots"></div>
   <div id="cBar"><i id="cBarFill"></i><b></b></div>
-  <div class="cCtl"><button id="cPause">暫停</button><button id="cSkip">跳過動作</button><button id="cEnd">結束看報告</button></div>
+  <div class="cCtl"><button id="cPause">暫停</button><button id="cSkip">跳過動作</button><button id="cRelock" title="改鎖定畫面中最大、最靠中間的那位">重新鎖定</button><button id="cEnd">結束看報告</button></div>
 </div>
 
 <footer class="bottom">
@@ -304,6 +305,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createPersonLock } from './lock.js';
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MOBILE = matchMedia('(pointer:coarse)').matches;
@@ -956,22 +958,25 @@ function solve(frame, dt, now) {
 
 /* ================= vision ================= */
 const video = $('cam');
+const personLock = createPersonLock();
 let pose = null, hands = null, camOn = false, demo = false, fingerOn = true, frameNo = 0, lastVT = -1, lastFrame = null;
 async function loadModels() {
   const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
   const mk = async (Cls, opts) => { try { return await Cls.createFromOptions(files, opts('GPU')); } catch (e) { return await Cls.createFromOptions(files, opts('CPU')); } };
   return Promise.all([
-    mk(PoseLandmarker, d => ({ baseOptions: { modelAssetPath: POSE_MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: 1,
+    // 同時找多人（日照中心常有其他長輩入鏡），再由 personLock 只跟住一位
+    mk(PoseLandmarker, d => ({ baseOptions: { modelAssetPath: POSE_MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: MOBILE ? 2 : 3,
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 })),
-    mk(HandLandmarker, d => ({ baseOptions: { modelAssetPath: HAND_MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2,
+    mk(HandLandmarker, d => ({ baseOptions: { modelAssetPath: HAND_MODEL, delegate: d }, runningMode: 'VIDEO', numHands: MOBILE ? 3 : 4,
       minHandDetectionConfidence: 0.45, minHandPresenceConfidence: 0.45, minTrackingConfidence: 0.45 })),
   ]);
 }
 // assign detected hands to avatar sides by nearest pose wrist on the image
-function matchHands(hr, poseNorm) {
+function matchHands(hr, poseNorm, strict = false) {
   const out = {};
   if (!hr || !hr.landmarks || !hr.landmarks.length) return out;
+  if (!poseNorm && strict) return out;   // 畫面裡有別人、又沒抓到鎖定的人：不認任何手
   hr.landmarks.forEach((nl, i) => {
     const w = nl[0];
     let best = null, bd = 0.2;
@@ -990,11 +995,17 @@ function detect(now) {
   lastVT = video.currentTime;
   const ts = performance.now();
   let pr = pose.detectForVideo(video, ts);
+  // 只跟住一位：其他入鏡的人一律忽略
+  const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
+  const k = personLock.choose(pr.landmarks, ts, aspect);
+  const ls = personLock.status(ts);
+  if (!C.active && ls.state === 'lost' && ls.lostMs > 4000) personLock.reset();   // 自由玩：人換了就改跟新的人
+  pr = k >= 0 ? { ...pr, landmarks: [pr.landmarks[k]], worldLandmarks: [pr.worldLandmarks[k]] } : { ...pr, landmarks: [], worldLandmarks: [] };
   if (dual) pr = dual.fuse(pr);   // side phone connected: fuse its landmarks (better front/back depth)
   const fr = { pose: null, hands: null };
   if (pr.worldLandmarks && pr.worldLandmarks.length) fr.pose = { world: pr.worldLandmarks[0], norm: pr.landmarks[0], fused: pr.fused || 0 };
   if (fingerOn && hands && (!MOBILE || frameNo % 2 === 0)) {
-    fr.hands = matchHands(hands.detectForVideo(video, ts), fr.pose && fr.pose.norm);
+    fr.hands = matchHands(hands.detectForVideo(video, ts), fr.pose && fr.pose.norm, ls.others > 0 || ls.state === 'lost');
   } else if (fingerOn && lastFrame) fr.hands = lastFrame.hands;
   frameNo++;
   lastFrame = fr;
@@ -1254,12 +1265,16 @@ if (window.RTCPeerConnection && !/[?&]nodual/.test(location.search)) {
 
 let shownBody = '', shownHands = -1;
 function updateStatus() {
-  const bodyKey = (C.active ? 'c' : '') + status.body;
+  const ls = camOn ? personLock.status(performance.now()) : { state: 'none', others: 0 };
+  const lost = ls.state === 'lost' && ls.lostMs > 600;
+  const bodyKey = (C.active ? 'c' : '') + status.body + (lost ? 'L' : '') + ls.others;
   if (bodyKey !== shownBody) {
     shownBody = bodyKey;
     const map = C.active ? { full: ['ok', '偵測到長輩'], upper: ['ok', '偵測到長輩'], none: ['', '看不到長輩，請調整鏡頭'] }
       : { full: ['ok', '全身同步中'], upper: ['warn', '上半身模式'], none: ['', '找不到人，請退後一點'] };
-    const [cls, txt] = map[status.body];
+    let [cls, txt] = map[status.body];
+    if (lost) { cls = 'warn'; txt = C.active ? '看不到正在做的長輩（其他人不會被計分）' : '鎖定的人離開了，4 秒後改跟新的人'; }
+    else if (ls.others > 0 && ls.state === 'locked') txt += `・已忽略其他 ${ls.others} 人`;
     $('bodyDot').className = 'dot ' + cls; $('bodyTxt').textContent = txt;
     $('cDet').textContent = '● ' + txt; $('cDet').className = cls;
   }
@@ -1527,6 +1542,7 @@ const C = { active: false, sim: /[?&]sim/.test(location.search), simDual: /[?&]d
 const repCurve = (u, bal) => bal ? (u < bal.r ? smooth(u / bal.r) : u < 1 - bal.r ? 1 : smooth((1 - u) / bal.r)) : (u < 0.4 ? smooth(u / 0.4) : u < 0.6 ? 1 : smooth((1 - u) / 0.4));
 
 function startCoach(plan) {
+  personLock.reset();   // 開始時鎖定最大、最靠中間的那位
   Object.assign(C, { active: true, plan, items: plan.items, ei: 0, ph: null, ct: 0, paused: false, results: plan.items.map(() => ({ reps: [], base: null })), simBuf: [] });
   document.body.classList.add('coach');
   $('coachHud').classList.remove('hide');
@@ -1645,6 +1661,12 @@ function coachStep(dt, live) {
     }
   }
   if (!C.active) return null;   // session just finished
+  // 跟丟提示：鎖定的長輩被擋住或離開時，暫停計分（這段的樣本都算「看不到」）並提醒一次
+  if (!C.sim && camOn) {
+    const ls = personLock.status(performance.now());
+    if (ls.state === 'lost' && ls.lostMs > 1500 && !C.lostSaid && (C.ph === 'set' || C.ph === 'ready')) { C.lostSaid = true; say('看不到你了，請回到位置。'); }
+    else if (ls.state === 'locked') C.lostSaid = false;
+  }
   updateHud(G);
   // chair: shown for seated exercises (and during sit-to-stand)
   chair.visible = e.pos === 'sit';
@@ -1943,6 +1965,7 @@ $('coachGo').onclick = async () => {
   startCoach(plan);
 };
 $('cPause').onclick = () => { C.paused = !C.paused; if (C.paused) { window.speechSynthesis && speechSynthesis.cancel(); banner('暫停中', '按「繼續」接著做'); } else banner(''); };
+$('cRelock').onclick = () => { personLock.reset(); C.lostSaid = false; shownBody = ''; };
 $('cSkip').onclick = () => { C.paused = false; if (window.speechSynthesis) speechSynthesis.cancel(); nextExercise(); };
 $('cEnd').onclick = () => { C.paused = false; finishCoach(); };
 

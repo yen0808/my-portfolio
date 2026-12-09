@@ -1,5 +1,6 @@
 // 側拍手機（替身機器人）：鏡頭 → MediaPipe 姿勢 → 33 個關節點世界座標＋縮小畫面 → 點對點傳給主機
 import { PEER_PREFIX, loadPeer } from './peerlink.js';
+import { createPersonLock } from './lock.js';
 
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35';
 const POSE_MODEL = (lite) => `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${lite ? 'lite' : 'full'}/float16/1/pose_landmarker_${lite ? 'lite' : 'full'}.task`;
@@ -110,7 +111,7 @@ function retry() {
 async function loadPose() {
   const { FilesetResolver, PoseLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
   const fs = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
-  const opts = (delegate) => ({ baseOptions: { modelAssetPath: POSE_MODEL(params.has('lite')), delegate }, runningMode: 'VIDEO', numPoses: 1,
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: POSE_MODEL(params.has('lite')), delegate }, runningMode: 'VIDEO', numPoses: 2,   // 側面也可能拍到其他長輩：找兩人，只跟住一位
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   try { pose = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
   catch { pose = await PoseLandmarker.createFromOptions(fs, opts('CPU')); }
@@ -148,13 +149,18 @@ function stop() {
   status('已停止');
 }
 
+const personLock = createPersonLock();
 function loop() {
   if (!running) return;
   raf = requestAnimationFrame(loop);
   if (video.readyState < 2 || video.currentTime === lastTime) return;
   lastTime = video.currentTime;
-  const r = pose.detectForVideo(video, performance.now());
-  const pl = r.landmarks?.[0], pw = r.worldLandmarks?.[0];
+  const now = performance.now();
+  const r = pose.detectForVideo(video, now);
+  const k = personLock.choose(r.landmarks, now, video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1);
+  const ls = personLock.status(now);
+  if (ls.state === 'lost' && ls.lostMs > 4000) personLock.reset();
+  const pl = k >= 0 ? r.landmarks[k] : null, pw = k >= 0 ? r.worldLandmarks?.[k] : null;
   const was = seen;
   seen = !!(pl && pw);
   if (seen !== was) refreshStatus();
