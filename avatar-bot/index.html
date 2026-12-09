@@ -35,6 +35,9 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #pip{position:fixed;z-index:5;top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 10px);width:min(30vw,260px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#111;box-shadow:0 8px 30px rgba(0,0,0,.45);transition:opacity .2s,transform .2s}
 #pip.off{opacity:0;transform:scale(.9);pointer-events:none}
 #pipInner{position:relative;width:100%;transform:scaleX(-1)}
+#pipSize{position:absolute;left:5px;bottom:5px;z-index:2;width:30px;height:30px;border-radius:10px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.25);display:grid;place-items:center;touch-action:none;cursor:nesw-resize;padding:0}
+#pipSize svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pip.sizing{transition:none}
 #pipInner video,#pipInner canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #pipInner video{object-fit:cover}
 #pipTag{position:absolute;left:8px;bottom:6px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:rgba(0,0,0,.5)}
@@ -118,7 +121,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .d3tag{font-size:12px;font-weight:700;color:#1f9bd1;border:1px solid #9fd8ef;border-radius:99px;padding:1px 8px;margin-left:8px;vertical-align:middle;white-space:nowrap}
 /* ---------- coach mode ---------- */
 body.coach .bottom,body.coach .top{display:none!important}
-body.coach #pip{width:min(38vw,440px)}
+body.coach #pip{width:min(32vw,340px)}
 #coachHud{position:fixed;inset:0;z-index:4;pointer-events:none}
 #coachHud .cTop{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);padding:8px 20px;text-align:center;border-radius:18px;max-width:46vw}
 #cName{display:block;font-size:clamp(22px,3.4vw,36px);font-weight:900;line-height:1.2}
@@ -207,7 +210,7 @@ body.coach #pip{width:min(38vw,440px)}
   <div class="panel pill hide" id="dualPill"><span class="dot" id="dualDot"></span><span id="dualTxt"></span></div>
 </div>
 
-<div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span></div>
+<div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span><button id="pipSize" type="button" aria-label="拖曳調整小畫面大小（點兩下恢復預設）" title="拖曳調整大小・點兩下恢復預設"><svg viewBox="0 0 16 16"><path d="M2 14 L14 2"/><path d="M2 8 V14 H8"/><path d="M8 2 H14 V8"/></svg></button></div>
 <div id="sidePips" hidden></div>
 <button id="sideShow" type="button" hidden>顯示側拍</button>
 
@@ -1115,7 +1118,38 @@ function sizePip() {
   pipInner.style.height = h + 'px';
   pipCv.width = Math.round(w * dpr); pipCv.height = Math.round(h * dpr);
 }
-addEventListener('resize', sizePip);
+addEventListener('resize', () => { applyPipW(false); sizePip(); });
+// 小畫面可以拖左下角調整大小（平常和運動教練模式各記一個大小；點兩下恢復預設）
+const pipKey = () => document.body.classList.contains('coach') ? 'avatarBot.pipWCoach' : 'avatarBot.pipW';
+const pipMax = () => Math.max(120, Math.min(innerWidth * 0.75, innerHeight * 0.75 * pipAspect, 680));
+function applyPipW(resize = true) {
+  let w = 0; try { w = +localStorage.getItem(pipKey()) || 0; } catch (e) {}
+  pip.style.width = w ? Math.round(clamp(w, 90, pipMax())) + 'px' : '';
+  if (resize) sizePip();
+}
+{
+  const h = $('pipSize'); let st = null;
+  h.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    h.setPointerCapture(e.pointerId);
+    st = { w: pip.getBoundingClientRect().width, x: e.clientX, y: e.clientY };
+    pip.classList.add('sizing');
+  });
+  h.addEventListener('pointermove', e => {
+    if (!st) return;
+    const dx = st.x - e.clientX, dy = (e.clientY - st.y) * pipAspect;   // 往左、往下拖＝變大
+    const w = clamp(st.w + (Math.abs(dx) > Math.abs(dy) ? dx : dy), 90, pipMax());
+    pip.style.width = Math.round(w) + 'px'; sizePip();
+  });
+  const end = () => {
+    if (!st) return; st = null; pip.classList.remove('sizing');
+    try { localStorage.setItem(pipKey(), String(Math.round(pip.getBoundingClientRect().width))); } catch (e) {}
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', e => { e.stopPropagation(); try { localStorage.removeItem(pipKey()); } catch (er) {} applyPipW(); });
+  h.addEventListener('click', e => e.stopPropagation());
+}
+applyPipW();
 function drawPip(frame) {
   const W = pipCv.width, H = pipCv.height, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#2ec5ff';
   pctx.clearRect(0, 0, W, H);
@@ -1422,6 +1456,11 @@ const G_ = {
   twist: G => wrap(G_.yaw(G, 12, 11) - G_.yaw(G, 24, 23)),
   hip: G => mid(G.N[23], G.N[24]),
   elev: (G, s) => { const L = PL[s]; const down = G.W[23].clone().add(G.W[24]).sub(G.W[11]).sub(G.W[12]); return G.W[L.el].clone().sub(G.W[L.sh]).angleTo(down) * D; },
+  // 上臂往「外側」的分量（以靜止時上臂長為 1）：往前抬 ≈ 0、往旁邊抬到肩高 ≈ 1。分得出前舉還是側舉
+  // 只用左右方向（肩膀連線），不靠單鏡頭最不準的前後深度
+  armOut: (G, s, B0) => { const L = PL[s], other = s === 1 ? PL[-1] : PL[1];
+    const out = G.W[L.sh].clone().sub(G.W[other.sh]).normalize();
+    return G.W[L.el].clone().sub(G.W[L.sh]).dot(out) / B0.uarm[s]; },
   elbow: (G, s) => { const L = PL[s]; return 180 - G.W[L.sh].clone().sub(G.W[L.el]).angleTo(G.W[L.wr].clone().sub(G.W[L.el])) * D; },
   ear: (G, s) => (G.N[PL[s].sh].y - G.N[s === 1 ? 8 : 7].y) / G_.shW(G),
   legAng: (G, s) => { const L = PL[s]; return Math.atan2(G.N[L.an].x - G.N[L.hip].x, G.N[L.an].y - G.N[L.hip].y) * D; },
@@ -1431,8 +1470,9 @@ function captureBase(samples) {
   const B0 = {
     n: samples.length, shW: avg(G_.shW), torso: avg(G_.torso), lat: avg(G_.lat), sag: avg(G_.sag),
     hipYaw: avg(G => G_.yaw(G, 24, 23)), twist: avg(G_.twist), hipX: avg(G => G_.hip(G).x), hipY: avg(G => G_.hip(G).y),
-    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {},
+    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {}, uarm: {},
   };
+  for (const s of SIDES) B0.uarm[s] = avg(G => G.W[PL[s].el].distanceTo(G.W[PL[s].sh])) || 0.28;
   for (const s of SIDES) {
     const L = PL[s];
     B0.shin[s] = avg(G => G.N[L.an].y - G.N[L.kn].y);
@@ -1454,10 +1494,10 @@ function captureBase(samples) {
 const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
 const EX = [
   { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true,
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true, plane: 'front',
     robot: p => bothArms(SIT(), { flex: lerp(0.06, 2.6, p), abd: lerp(0.02, 0.12, p), elbow: lerp(1.0, 0.08, Math.min(1, p * 1.6)), pro: lerp(1.5, 0, Math.min(1, p * 1.6)) }) },
   { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true,
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true, plane: 'side',
     robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
   { id: 'chest_open', cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
     need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
@@ -1506,7 +1546,14 @@ const EX = [
     robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.1, 0.4, p), elbow: 0.2, pro: 0 }); o.anchor = 0; o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
 ];
 const EXM = Object.fromEntries(EX.map(e => [e.id, e]));
-const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃', pelvisRot: '骨盆跟著轉', handKnee: '手撐膝蓋', hipShift: '重心偏一側', valgus: '膝蓋內夾' };
+const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃', pelvisRot: '骨盆跟著轉', handKnee: '手撐膝蓋', hipShift: '重心偏一側', valgus: '膝蓋內夾',
+  planeSide: '方向不對（變成側舉）', planeFront: '方向不對（變成前舉）' };
+// 抬手的方向：上臂抬到 50–130° 之間時才判斷（太低、太高時前舉和側舉看起來差不多）
+//   前舉：往外分量 > 0.6（約偏離正前方 37° 以上，連「肩胛平面」斜前舉都還算對）就算變成側舉
+//   側舉：往外分量 < 0.45（約偏到正前方 27° 以內）就算變成前舉
+const PLANE = { front: { bad: (o) => o > 0.6, comp: 'planeSide', say: '手往正前方抬，不是往旁邊。' },
+  side: { bad: (o) => o < 0.45, comp: 'planeFront', say: '手往兩側打開，不是往前。' } };
+const planeRange = (el) => el >= 50 && el <= 130;
 const COMP = {
   shrug: (G, B0, s) => (s ? [s] : SIDES).some(t => G_.ear(G, t) < B0.ear[t] * 0.65),
   lat: (G, B0) => Math.abs(G_.lat(G) - B0.lat) > 12,
@@ -1544,7 +1591,7 @@ const repCurve = (u, bal) => bal ? (u < bal.r ? smooth(u / bal.r) : u < 1 - bal.
 function startCoach(plan) {
   personLock.reset();   // 開始時鎖定最大、最靠中間的那位
   Object.assign(C, { active: true, plan, items: plan.items, ei: 0, ph: null, ct: 0, paused: false, results: plan.items.map(() => ({ reps: [], base: null })), simBuf: [] });
-  document.body.classList.add('coach');
+  document.body.classList.add('coach'); applyPipW();
   $('coachHud').classList.remove('hide');
   resetHeadCal();
   enterPhase('demo');
@@ -1586,7 +1633,7 @@ function nextExercise() {
 }
 function finishCoach() {
   C.active = false; C.ph = 'done';
-  document.body.classList.remove('coach'); $('coachHud').classList.add('hide'); chair.visible = false;
+  document.body.classList.remove('coach'); applyPipW(); $('coachHud').classList.add('hide'); chair.visible = false;
   say('今天的運動完成了，做得很好！');
   showReport(buildSession());
 }
@@ -1694,6 +1741,16 @@ function sample(G, e, it, s, dt) {
   } else o.v = val(G, 1, B0);
   if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
   o.comps = e.comps.filter(c => COMP[c](G, B0, e.mode === 'alt' ? s : 0));
+  if (e.plane && ok) {
+    // 每一側：抬到判斷範圍內時，方向對不對
+    o.pl = {};
+    for (const t of SIDES) { const el = G_.elev(G, t); if (planeRange(el)) o.pl[t] = PLANE[e.plane].bad(G_.armOut(G, t, B0)); }
+    const bad = Object.values(o.pl).some(Boolean);
+    const key = C.ei + '-' + C.set;
+    if (C.planeKey !== key) { C.planeKey = key; C.planeBad = 0; C.planeSaid = false; }
+    C.planeBad = bad ? C.planeBad + dt : Math.max(0, C.planeBad - dt * 0.5);
+    if (C.planeBad > 0.6 && !C.planeSaid && !C.sim) { C.planeSaid = true; say(PLANE[e.plane].say); }
+  }
   return o;
 }
 function evalRep(i) {
@@ -1709,6 +1766,15 @@ function evalRep(i) {
   const cnt = {};
   okW.forEach(x => { if ((x.prog ?? 0) > 0.3 || c_any(e)) for (const c of x.comps) cnt[c] = (cnt[c] || 0) + 1; });
   r.comps = Object.keys(cnt).filter(c => cnt[c] >= 6);
+  // 抬手方向：在判斷範圍內的樣本，有一側多半方向不對 → 這下不算完成
+  let planeWrong = false;
+  if (e.plane) {
+    for (const t of SIDES) {
+      const xs = okW.filter(x => x.pl && t in x.pl);
+      if (xs.length >= 4 && xs.filter(x => x.pl[t]).length / xs.length > 0.5) planeWrong = true;
+    }
+    if (planeWrong) r.comps.push(PLANE[e.plane].comp);
+  }
   const q = Math.max(0, 1 - 0.35 * r.comps.length);
   if (e.mode === 'balance') {
     const lifted = okW.filter(x => x.lift);
@@ -1723,7 +1789,7 @@ function evalRep(i) {
   if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[s]; x.prog = progOf(e, it, x.v); });
   let pk = okW[0];
   for (const x of okW) if (x.prog > pk.prog) pk = x;
-  const peak = pk.prog;
+  const peak = planeWrong ? Math.min(pk.prog, 0.5) : pk.prog;   // 方向不對：最多算「未完成」
   r.status = peak >= 0.7 ? '完成' : peak >= 0.3 ? '未完成' : '漏做';
   r.val = +pk.v.toFixed(e.unit === '倍肩寬' ? 2 : 0);
   r.lag = +(pk.t - tPeak).toFixed(2);
