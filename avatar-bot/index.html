@@ -1,0 +1,2131 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07080c">
+<title>替身機器人</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+/* VOICE: playful tech toy — "the robot does whatever you do"
+   IDEA: a little stage where a robot double mirrors you; your real self watches from a corner window
+   PICTURE: the 3D robot itself, full bleed, lit like a product shot
+   COLOUR and TYPE: night stage, white robot, one switchable neon accent; Noto Sans TC 900 titles
+   LAYOUT: works portrait and landscape; status top-left, camera window top-right, tools bottom */
+:root{--glass:rgba(14,16,22,.58);--line:rgba(255,255,255,.16);--acc:#2ec5ff;--ink:#fff;--rec:#ff3b5c}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#07080c;color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:20px}
+.top{position:fixed;top:0;left:0;z-index:5;padding:calc(env(safe-area-inset-top) + 10px) 0 0 calc(env(safe-area-inset-left) + 10px);display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none}
+.pill{font-size:13px;padding:5px 12px;border-radius:99px;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.pill b{font-weight:900;letter-spacing:.04em}
+.dot{width:8px;height:8px;border-radius:50%;background:#666;flex:none}
+.dot.ok{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.dot.warn{background:#ffd23f}
+#pip{position:fixed;z-index:5;top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 10px);width:min(30vw,260px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#111;box-shadow:0 8px 30px rgba(0,0,0,.45);transition:opacity .2s,transform .2s}
+#pip.off{opacity:0;transform:scale(.9);pointer-events:none}
+#pipInner{position:relative;width:100%;transform:scaleX(-1)}
+#pipSize{position:absolute;left:5px;bottom:5px;z-index:2;width:30px;height:30px;border-radius:10px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.25);display:grid;place-items:center;touch-action:none;cursor:nesw-resize;padding:0}
+#pipSize svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pip.sizing{transition:none}
+#pipInner video,#pipInner canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pipInner video{object-fit:cover}
+#pipTag{position:absolute;left:8px;bottom:6px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:rgba(0,0,0,.5)}
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:0 10px calc(env(safe-area-inset-bottom) + 12px);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.bottom>*{pointer-events:auto}
+#hint{font-size:13px;padding:5px 14px;border-radius:99px;max-width:100%;text-align:center;pointer-events:none}
+.tools{display:flex;align-items:center;gap:2px;padding:6px}
+.tools button{width:62px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:14px;font-size:12px;white-space:nowrap}
+.tools button:active{background:rgba(255,255,255,.14)}
+.tools button.on svg{stroke:var(--acc)}
+.tools button:disabled{opacity:.35}
+@media (max-width:420px){.tools button{width:47px;font-size:11px}.tools .rec{width:60px}}
+.tools svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tools .rec{width:76px}
+.rec i{width:46px;height:46px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center}
+.rec i::after{content:"";width:30px;height:30px;border-radius:50%;background:var(--rec);transition:all .2s}
+.rec.going i::after{width:18px;height:18px;border-radius:5px}
+#swatch{width:20px;height:20px;border-radius:50%;background:var(--acc);border:2px solid #fff;margin:2px}
+#recPill{position:fixed;z-index:6;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);font-weight:900;font-size:15px;padding:5px 14px;border-radius:99px;background:var(--rec);display:flex;gap:8px;align-items:center}
+#recPill::before{content:"";width:9px;height:9px;border-radius:50%;background:#fff;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+#count{position:fixed;inset:0;z-index:7;display:grid;place-items:center;font-size:min(40vw,220px);font-weight:900;color:#fff;text-shadow:0 0 40px var(--acc);pointer-events:none}
+.layer{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;overflow:auto;background:radial-gradient(120% 80% at 50% 25%,#11263a 0%,#07080c 70%)}
+.card{max-width:380px;width:100%;text-align:center}
+.card h1{font-size:46px;font-weight:900;line-height:1.05;margin:0 0 10px;letter-spacing:.02em}
+.card h1 span{background:linear-gradient(90deg,#2ec5ff,#8b5cf6,#ff3b6b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.card p{margin:0 0 18px;color:#c3cad6;font-size:16px}
+.legend{display:grid;gap:9px;margin:0 0 22px;text-align:start}
+.legend div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.06);font-size:15px}
+.legend svg{flex:none;width:32px;height:32px;fill:none;stroke:#2ec5ff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.go{width:100%;height:54px;border-radius:18px;background:#2ec5ff;color:#04121c;font-weight:900;font-size:18px}
+.go:disabled{opacity:.6}
+.ghost{width:100%;height:46px;margin-top:10px;border-radius:16px;background:rgba(255,255,255,.1);font-weight:700}
+#msg{min-height:22px;margin-top:14px;font-size:14px;color:#ffb3c4}
+#result{background:rgba(5,6,9,.94)}
+#result video{width:100%;max-height:60vh;border-radius:16px;background:#000;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#result .acts{display:flex;gap:8px;margin-top:14px}
+#result .acts button{flex:1;height:48px;border-radius:14px;background:rgba(255,255,255,.12);font-weight:700}
+#result .acts .go{background:#2ec5ff}
+#result small{display:block;margin-top:10px;color:#a9b0bd;font-size:13px}
+.hide{display:none!important}
+@media (orientation:landscape) and (max-height:500px){
+  .card h1{font-size:34px}.legend{grid-template-columns:1fr 1fr}.legend div{font-size:13px;padding:8px 10px}
+  #pip{width:min(24vw,220px)}
+}
+/* ---------- dual camera (side phone) ---------- */
+#sidePips{position:fixed;z-index:5;top:0;right:calc(env(safe-area-inset-right) + 10px);display:flex;gap:8px}
+#sidePips[hidden],#sideShow[hidden],.sidePip[hidden]{display:none}
+.sidePip{position:relative;width:min(26vw,150px);aspect-ratio:3/4;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#111;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+#sidePips.two .sidePip{width:min(19vw,120px)}
+.sidePip video,.sidePip canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.sidePip span{position:absolute;left:0;right:0;bottom:0;padding:3px 8px;font-size:11px;font-weight:700;background:linear-gradient(transparent,rgba(0,0,0,.6));pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidePip button{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:8px;background:rgba(0,0,0,.5);font-size:16px;line-height:26px}
+#sideShow{position:fixed;z-index:5;right:calc(env(safe-area-inset-right) + 10px);font-size:12px;padding:4px 12px;border-radius:99px;background:var(--glass);border:1px solid var(--line)}
+.dual-dlg{width:min(380px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;border:1px solid var(--line);border-radius:22px;padding:20px;background:#0e121b;color:#fff;font:15px/1.5 "Noto Sans TC",system-ui,sans-serif}
+.dual-dlg::backdrop{background:rgba(5,6,9,.6);backdrop-filter:blur(4px)}
+.dual-dlg h2{margin:0 0 6px;font-size:22px;font-weight:900}
+.dual-sub{margin:0 0 12px;font-size:13px;color:#c3cad6;line-height:1.6}
+.dual-qr{width:190px;aspect-ratio:1;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden}
+.dual-qr svg{display:block;width:100%;height:100%}
+.dual-code{text-align:center;margin-top:10px}
+.dual-code span{display:block;font-size:12px;color:#9aa3b2}
+.dual-code b{display:block;font-size:26px;letter-spacing:.2em;margin:2px 0}
+.dual-code a{font-size:12px;color:#9aa3b2;word-break:break-all}
+.dual-lbl{margin:14px 0 6px;font-size:13px;font-weight:700;color:#c3cad6}
+.dual-tabs{display:grid;grid-template-columns:1fr 1fr;margin:0 0 12px}
+.dual-tabs button{display:flex;align-items:center;justify-content:center;gap:6px}
+.dual-tabs i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.3);flex:none}
+.dual-tabs i.ok{background:#3ddc84;box-shadow:0 0 6px #3ddc84}.dual-tabs i.warn{background:#ffd23f}
+.dual-tabs button.on i{background:rgba(4,18,28,.35)}.dual-tabs button.on i.ok{background:#0b7a3e}.dual-tabs button.on i.warn{background:#8a6500}
+.dual-state{margin:12px 0 0;font-size:13px;border-left:3px solid var(--acc);padding:2px 0 2px 10px;line-height:1.6}
+.dual-row{display:flex;gap:8px;margin-top:14px}
+.dual-row button{flex:1;height:44px;border-radius:14px;background:rgba(255,255,255,.1);font-weight:700;font-size:14px;white-space:nowrap}
+.dual-row .go{height:44px;font-size:15px;border-radius:14px}
+.dual-fine{margin:12px 0 0;font-size:11px;color:#9aa3b2;line-height:1.6}
+.dualSetup{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dualSetup button{height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:14px}
+.dualSetup button.on{background:var(--acc);color:#04121c;font-weight:700;border-color:transparent}
+#dualSetupTxt{font-size:13px;color:#9aa3b2}
+#cDual{display:block;font-size:13px;color:#ffd23f}#cDual.ok{color:#3ddc84}#cDual:empty{display:none}
+.d3tag{font-size:12px;font-weight:700;color:#1f9bd1;border:1px solid #9fd8ef;border-radius:99px;padding:1px 8px;margin-left:8px;vertical-align:middle;white-space:nowrap}
+/* ---------- coach mode ---------- */
+body.coach .bottom,body.coach .top{display:none!important}
+body.coach #pip{width:min(32vw,340px)}
+#coachHud{position:fixed;inset:0;z-index:4;pointer-events:none}
+#coachHud .cTop{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);padding:8px 20px;text-align:center;border-radius:18px;max-width:46vw}
+#cName{display:block;font-size:clamp(22px,3.4vw,36px);font-weight:900;line-height:1.2}
+#cSet{font-size:14px;color:#c3cad6}
+#cDet{display:block;font-size:13px;color:#ffb3c4}#cDet.ok{color:#3ddc84}
+@media (orientation:portrait){#coachHud .cTop{left:calc(env(safe-area-inset-left) + 10px);transform:none;text-align:left;max-width:calc(62vw - 30px)}#cBanner{top:30%}}
+#coachHud .cLeft{position:absolute;left:calc(env(safe-area-inset-left) + 14px);top:50%;transform:translateY(-50%);text-align:center}
+#cBig{font-size:clamp(64px,11vw,140px);font-weight:900;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+#cBig small{font-size:.35em;color:#a9b0bd;margin-left:4px}
+#cSide{font-size:clamp(26px,4vw,44px);font-weight:900;color:var(--acc)}
+#cBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);width:min(70vw,560px);height:22px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;border:1px solid var(--line)}
+#cBar i{position:absolute;left:0;top:0;bottom:0;width:0;background:#8b95a7;transition:width .1s;border-radius:99px}
+#cBar.hit i{background:#3ddc84}
+#cBar.bad{border-color:#ff5d6c;background:rgba(255,93,108,.18)}
+#cBar b{position:absolute;top:-2px;bottom:-2px;left:83.3%;width:3px;background:#fff;opacity:.85}
+#cBar b:after{content:"目標";position:absolute;bottom:24px;left:-12px;font-size:12px}
+#cDots{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 106px);display:flex;gap:6px}
+#cDots i{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3)}
+#cDots i.ok{background:#3ddc84}#cDots i.mid{background:#ffd23f}#cDots i.no{background:#ff3b5c}
+#cBanner{position:absolute;left:50%;top:24%;transform:translateX(-50%);padding:18px 26px;text-align:center;width:min(86vw,560px)}
+#cBanTitle{margin:0;font-size:clamp(26px,4.2vw,44px);font-weight:900;line-height:1.2}
+#cBanSub{margin:6px 0 0;font-size:clamp(15px,2vw,19px);color:#d7dde7}
+#cBanCount{font-size:clamp(50px,9vw,96px);font-weight:900;line-height:1.1;color:var(--acc)}
+#cBanCount:empty{display:none}
+#coachHud .cCtl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;gap:8px;pointer-events:auto}
+.cCtl button{white-space:nowrap;height:44px;padding:0 16px;border-radius:14px;background:rgba(14,16,22,.7);border:1px solid var(--line);font-weight:700;font-size:15px}
+@media (max-width:480px){.cCtl{gap:6px}.cCtl button{padding:0 10px;font-size:13px}}
+.sheetL{place-items:start center}
+.sheet{width:min(720px,100%);padding:8px 0 40px}
+.sh{display:flex;justify-content:space-between;align-items:center}
+.sh h2{font-size:30px;font-weight:900;margin:0}
+.x{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.1);font-size:18px}
+.muted{color:#9aa3b2;font-size:14px}
+.field{display:flex;align-items:center;gap:12px;margin:12px 0;flex-wrap:wrap}
+.field>span{width:72px;font-weight:700;color:#c3cad6}
+.field select,.field input{height:44px;border-radius:12px;border:1px solid var(--line);background:#141a26;color:#fff;font:inherit;padding:0 12px;min-width:180px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:14px}
+.seg button.on{background:var(--acc);color:#04121c;font-weight:700;border-color:transparent}
+#exList h4{margin:18px 0 6px;font-size:15px;color:var(--acc)}
+#exList details{margin-top:18px;border-top:1px solid var(--line);padding-top:6px}
+#exList summary{cursor:pointer;font-weight:700;color:#c3cad6;padding:8px 0;font-size:15px}
+#exList summary small{font-weight:400;color:#9aa3b2;margin-left:6px}
+.exrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:6px;border:1px solid transparent}
+.exrow.on{background:rgba(46,197,255,.1);border-color:rgba(46,197,255,.35)}
+.chk{display:flex;align-items:center;gap:10px;cursor:pointer;flex:1 1 200px}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.chk span{font-weight:700;font-size:17px}.chk em{font-style:normal;font-size:12px;color:#9aa3b2}
+.ctl{display:flex;gap:8px;opacity:.45}.exrow.on .ctl{opacity:1}
+.ctl label{display:flex;align-items:center;gap:4px;font-size:13px;color:#c3cad6}
+.ctl input{width:58px;height:36px;border-radius:10px;border:1px solid var(--line);background:#141a26;color:#fff;font:inherit;text-align:center}
+.ctl small{font-size:11px;color:#9aa3b2}
+#setupMsg{min-height:22px;color:#ffb3c4;margin-top:10px}
+.sacts{display:flex;gap:10px;margin-top:8px}.sacts .go{flex:2}.ghost2{flex:1;height:54px;border-radius:18px;background:rgba(255,255,255,.1);font-weight:700}
+#report{background:#eef1f5;color:#1b2230;place-items:start center}
+.rep{width:min(860px,100%);padding:6px 0 40px}
+.rep header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.rep h2{margin:0;font-size:28px;font-weight:900}.rep header p{margin:2px 0 0;color:#5b6475}
+.total{text-align:center;background:#1b2230;color:#fff;border-radius:18px;padding:8px 18px}.total b{display:block;font-size:40px;line-height:1}.total span{font-size:12px}
+.legend2{font-size:13px;color:#5b6475;margin:10px 0 14px}
+.exr{background:#fff;border-radius:18px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.06);break-inside:avoid}
+.exh{display:flex;justify-content:space-between;align-items:baseline}.exh h3{margin:0;font-size:20px}.sc{font-size:28px;font-weight:900}.sc small{font-size:13px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0}
+.kv div{background:#f4f6f9;border-radius:12px;padding:8px 10px}.kv span{display:block;font-size:12px;color:#5b6475}.kv b{font-size:20px}.kv b.sm{font-size:15px}.kv small{display:block;font-size:11px;color:#5b6475}
+.subs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 14px}
+.sub{display:flex;align-items:center;gap:8px;font-size:13px}.sub span{width:60px}.sub i{flex:1;height:8px;border-radius:9px;background:#e3e7ee;overflow:hidden}.sub i b{display:block;height:100%;background:#1f9bd1}.sub em{font-style:normal;width:26px;text-align:right;font-weight:700}
+.cp{font-size:14px;margin:10px 0 6px}
+.bars{width:100%;height:70px;display:block;background:#f7f9fb;border-radius:10px}
+.bars rect.ok{fill:#2fbf71}.bars rect.mid{fill:#f0b429}.bars rect.no{fill:#e5484d}.bars rect.na{fill:#c2c8d2}
+.bars .tl{stroke:#1b2230;stroke-dasharray:4 3;stroke-width:1}.bars .sl{stroke:#9aa3b2;stroke-width:1}
+.spark{width:140px;height:34px;display:block}.spark polyline{fill:none;stroke:#1f9bd1;stroke-width:2}.spark circle{fill:#1f9bd1}
+#report .muted{color:#5b6475}
+.racts{display:flex;gap:10px;margin:16px 0 8px}.racts button{flex:1;height:50px;border-radius:14px;background:#dfe4ec;font-weight:700;color:#1b2230}.racts .go{background:#1f9bd1;color:#fff}
+@media print{
+  body{overflow:visible;background:#fff}
+  body>*:not(#report){display:none!important}
+  #report{position:static;display:block;background:#fff;padding:0;overflow:visible}
+  .noprint{display:none!important}.exr{box-shadow:none;border:1px solid #ddd}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="top">
+  <div class="panel pill"><b>替身機器人</b></div>
+  <div class="panel pill"><span class="dot" id="bodyDot"></span><span id="bodyTxt">等待開始</span></div>
+  <div class="panel pill" id="handPill"><span class="dot" id="handDot"></span><span id="handTxt">手指：關</span></div>
+  <div class="panel pill hide" id="dualPill"><span class="dot" id="dualDot"></span><span id="dualTxt"></span></div>
+</div>
+
+<div id="pip"><div id="pipInner"><video id="cam" playsinline muted autoplay></video><canvas id="pipCv"></canvas></div><span id="pipTag">你</span><button id="pipSize" type="button" aria-label="拖曳調整小畫面大小（點兩下恢復預設）" title="拖曳調整大小・點兩下恢復預設"><svg viewBox="0 0 16 16"><path d="M2 14 L14 2"/><path d="M2 8 V14 H8"/><path d="M8 2 H14 V8"/></svg></button></div>
+<div id="sidePips" hidden></div>
+<button id="sideShow" type="button" hidden>顯示側拍</button>
+
+<div id="recPill" class="hide">REC <span id="recTime">0:00</span></div>
+<div id="count" class="hide"></div>
+
+<div id="coachHud" class="hide">
+  <div class="cTop panel"><b id="cName"></b><span id="cSet"></span><span id="cDet"></span><span id="cDual"></span></div>
+  <div class="cLeft"><div id="cBig"></div><div id="cSide"></div></div>
+  <div id="cBanner" class="panel hide"><h3 id="cBanTitle"></h3><p id="cBanSub"></p><div id="cBanCount"></div></div>
+  <div id="cDots"></div>
+  <div id="cBar"><i id="cBarFill"></i><b></b></div>
+  <div class="cCtl"><button id="cPause">暫停</button><button id="cSkip">跳過動作</button><button id="cRelock" title="改鎖定畫面中最大、最靠中間的那位">重新鎖定</button><button id="cEnd">結束看報告</button></div>
+</div>
+
+<footer class="bottom">
+  <div id="hint" class="panel">往後站，讓鏡頭看到全身；坐著只拍上半身也可以</div>
+  <div class="panel tools">
+    <button id="pipBtn" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1.5"/></svg>小畫面</button>
+    <button id="handBtn" class="on"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 12v-2a1.5 1.5 0 0 1 3 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4 14.5a1.5 1.5 0 0 1 2.4-1.8L8 15"/></svg>手指</button>
+    <button id="recBtn" class="rec" aria-label="錄影"><i></i></button>
+    <button id="dualBtn" class="hide" aria-label="側拍手機"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/><path d="M2 9v6M22 9v6"/></svg>側拍</button>
+    <button id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>視角</button>
+    <button id="colorBtn"><span id="swatch"></span>配色</button>
+  </div>
+</footer>
+
+<section class="layer" id="intro">
+  <div class="card">
+    <h1>替身<span>機器人</span></h1>
+    <p>你動，它就跟著動。全身、頭、手指都會同步，還能錄成影片。</p>
+    <div class="legend">
+      <div><svg viewBox="0 0 32 32"><circle cx="16" cy="6" r="3"/><path d="M16 9v10M9 13l7-2 7 2M12 29l4-10 4 10"/></svg>站遠一點讓全身入鏡；坐著就只跟上半身</div>
+      <div><svg viewBox="0 0 32 32"><path d="M11 17V8a2 2 0 0 1 4 0v8M15 15V6a2 2 0 0 1 4 0v9M19 15V8a2 2 0 0 1 4 0v10a9 9 0 0 1-9 9 8 8 0 0 1-7-4l-3-5a2 2 0 0 1 3-2l3 3"/></svg>手靠近鏡頭一點，手指會比較準</div>
+      <div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="5" fill="#2ec5ff"/></svg>按紅鍵倒數 3 秒開始錄影，再按一次停止</div>
+      <div><svg viewBox="0 0 32 32"><path d="M5 16a11 11 0 1 0 3.2-7.8L5 11"/><path d="M5 5v6h6"/></svg>拖曳畫面可以轉視角、雙指縮放</div>
+    </div>
+    <button class="go" id="start">開啟相機</button>
+    <button class="ghost" id="coachBtn">運動教練模式（治療師設定）</button>
+    <button class="ghost" id="demo">先看示範（不用相機）</button>
+    <div id="msg"></div>
+  </div>
+</section>
+
+<section class="layer hide sheetL" id="setup">
+  <div class="sheet">
+    <div class="sh"><h2>運動教練</h2><button class="x" id="setupBack" aria-label="返回">✕</button></div>
+    <p class="muted">機器人先示範，長輩跟著做，系統依鏡頭關節點評分，做完產生治療師報告。</p>
+    <div class="field"><span>長輩</span><select id="elderSel"></select><input id="elderNew" class="hide" placeholder="輸入長輩名字" maxlength="20"></div>
+    <div class="field"><span>節奏</span><div class="seg" id="tempoSeg"><button data-v="slow">慢（5 秒一下）</button><button data-v="mid">中（3.5 秒一下）</button></div></div>
+    <div class="field"><span>組間休息</span><div class="seg" id="restSeg"><button data-v="10">10 秒</button><button data-v="20">20 秒</button><button data-v="30">30 秒</button><button data-v="60">60 秒</button></div></div>
+    <div class="field hide" id="dualField"><span>側拍手機</span><div class="dualSetup"><button id="dualSetupBtn" type="button">連線側拍手機（選用）</button><span id="dualSetupTxt">沒連就用單鏡頭；連一支（雙鏡頭）前後方向的動作（伸膝、抬膝、前彎、坐到站、微蹲）會改用 3D 評分；左右各一支（三鏡頭）左右對稱也最準</span></div></div>
+    <div class="field"><span>語音口令</span><div class="seg" id="voiceSeg"><button data-v="1" class="on">開</button><button data-v="0">關</button></div></div>
+    <div id="exList"></div>
+    <div id="setupMsg"></div>
+    <div class="sacts"><button class="ghost2" id="histBtn">上次報告</button><button class="go" id="coachGo">開始</button></div>
+  </div>
+</section>
+
+<section class="layer hide" id="report"><div class="rep" id="reportBody"></div></section>
+
+<dialog id="dualDlg" class="dual-dlg" aria-labelledby="dualTitle">
+  <h2 id="dualTitle">加側拍手機（最多兩支）</h2>
+  <p class="dual-sub">正面鏡頭看不清楚前後方向（手往前抬、踢腳、前彎、站起來），從側面再拍就能補上。一支放一側就有雙鏡頭；左右各一支就是三鏡頭，兩邊的手腳都看得清楚。</p>
+  <div class="seg dual-tabs" role="group" aria-label="側拍位置">
+    <button type="button" data-slot="L"><i></i>左手邊的手機</button>
+    <button type="button" data-slot="R"><i></i>右手邊的手機</button>
+  </div>
+  <div class="dual-qr" id="dualQr"></div>
+  <div class="dual-code"><span>用放在這一側的手機掃，或輸入代碼後選擺位</span><b id="dualCode">——</b><a id="dualLink" target="_blank" rel="noopener"></a></div>
+  <p class="dual-state" id="dualState">準備連線…</p>
+  <div class="dual-row">
+    <button id="dualRealign" type="button">重新對齊</button>
+    <button id="dualStop" type="button">全部中斷（回單鏡頭）</button>
+  </div>
+  <div class="dual-row"><button class="go" id="dualClose" type="button">好了</button></div>
+  <p class="dual-fine">左右是以人面向這台主機時來算。側拍手機的關節點和一個縮小的畫面會點對點直接傳到這台，不會上傳到任何伺服器；PeerJS 公用伺服器只負責讓兩台找到對方。兩台在同一個 Wi‑Fi 最順。</p>
+</dialog>
+
+<section class="layer hide" id="result">
+  <div class="card">
+    <video id="resVid" controls playsinline loop></video>
+    <div class="acts">
+      <button id="resClose">再錄一次</button>
+      <button id="resShare" class="hide">分享</button>
+      <button class="go" id="resSave">下載影片</button>
+    </div>
+    <small id="resInfo"></small>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createPersonLock } from './lock.js';
+
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MOBILE = matchMedia('(pointer:coarse)').matches;
+const POSE_MODEL = `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${MOBILE ? 'lite' : 'full'}/float16/1/pose_landmarker_${MOBILE ? 'lite' : 'full'}.task`;
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const ACCENTS = ['#2ec5ff', '#ff3b6b', '#3ddc84', '#ffd23f', '#8b5cf6', '#ff9f1c'];
+const $ = id => document.getElementById(id);
+const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const QI = new THREE.Quaternion();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ================= three.js stage ================= */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0a0d14');
+scene.fog = new THREE.Fog('#0a0d14', 7, 16);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+const controls = new OrbitControls(camera, canvas);
+controls.enablePan = false; controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 1.6; controls.maxDistance = 9; controls.maxPolarAngle = Math.PI * 0.53;
+
+scene.add(new THREE.HemisphereLight('#cfe6ff', '#1a1420', 0.9));
+const key = new THREE.DirectionalLight('#ffffff', 2.2);
+key.position.set(2.5, 5, 4); key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -1, near: 1, far: 15 });
+key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
+scene.add(key);
+const rim = new THREE.DirectionalLight('#2ec5ff', 1.6); rim.position.set(-3, 2.5, -3); scene.add(rim);
+
+// floor
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.MeshStandardMaterial({ color: '#10141d', roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(12, 24, '#24304a', '#182032'); grid.position.y = 0.002; scene.add(grid);
+const ringMat = new THREE.MeshBasicMaterial({ color: ACCENTS[0], transparent: true, opacity: 0.55 });
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.6, 64), ringMat);
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.004; scene.add(ring);
+
+/* ================= robot ================= */
+const matBody = new THREE.MeshStandardMaterial({ color: '#e9edf3', metalness: 0.25, roughness: 0.32 });
+const matJoint = new THREE.MeshStandardMaterial({ color: '#2a303c', metalness: 0.6, roughness: 0.35 });
+const matVisor = new THREE.MeshStandardMaterial({ color: '#0b0e14', metalness: 0.8, roughness: 0.15 });
+const matGlow = new THREE.MeshStandardMaterial({ color: ACCENTS[0], emissive: ACCENTS[0], emissiveIntensity: 2.2, roughness: 0.4 });
+
+const TH = 0.44, SH = 0.43, ANK = 0.09, HIP_H = TH + SH + ANK + 0.04; // thighs hang 4 cm below the hip node
+const UA = 0.28, FA = 0.26;
+
+function mesh(geo, mat, parent, pos) {
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true;
+  if (pos) m.position.set(...pos);
+  parent.add(m); return m;
+}
+function limb(parent, len, r, dir, mat = matBody) {
+  const g = new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 6, 14);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
+  g.translate(dir.x * len / 2, dir.y * len / 2, dir.z * len / 2);
+  return mesh(g, mat, parent);
+}
+// tapered capsule (r0 at the joint, r1 at the far end); flat < 1 flattens it across the palm plane
+function limbT(parent, len, r0, r1, dir, mat = matBody, flat = 1) {
+  const pts = [];
+  for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(r0 * Math.cos(a), 1e-4), r0 * Math.sin(a))); }
+  for (let i = 1; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(r1 * Math.cos(a), 1e-4), len + r1 * Math.sin(a))); }
+  const g = new THREE.LatheGeometry(pts, 18);
+  if (flat !== 1) g.scale(flat, 1, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
+  g.computeVertexNormals();
+  return mesh(g, mat, parent);
+}
+const joint = (parent, r, mat = matJoint) => mesh(new THREE.SphereGeometry(r, 18, 12), mat, parent);
+function node(parent, pos, rest) {
+  const n = new THREE.Group(); n.position.set(...pos); parent.add(n);
+  n.userData.rest = rest || null; return n;
+}
+
+const root = new THREE.Group(); scene.add(root);
+const B = {};
+const ellip = (parent, sx, sy, sz, pos, mat = matBody) => mesh(new THREE.SphereGeometry(1, 28, 18).scale(sx, sy, sz), mat, parent, pos);
+// pelvis + 3-segment spine (lumbar / lower thoracic / chest) with overlapping soft shapes, so the waist bends like a person
+B.hips = node(root, [0, HIP_H, 0]);
+ellip(B.hips, 0.165, 0.1, 0.115, [0, -0.02, 0]);
+mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.028, 32).scale(1, 1, 0.72), matJoint, B.hips, [0, 0.035, 0]);
+const lumbar = node(B.hips, [0, 0.06, 0]);
+ellip(lumbar, 0.122, 0.085, 0.09, [0, 0.05, 0]);
+mesh(new THREE.BoxGeometry(0.045, 0.008, 0.01), matGlow, lumbar, [0, 0.05, 0.088]);
+const thor = node(lumbar, [0, 0.11, 0]);
+ellip(thor, 0.142, 0.09, 0.1, [0, 0.05, 0]);
+B.chest = node(thor, [0, 0.1, 0]);
+{
+  const g = new RoundedBoxGeometry(0.38, 0.27, 0.22, 4, 0.07), pa = g.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const t = (pa.getY(i) + 0.135) / 0.27; pa.setX(i, pa.getX(i) * (0.8 + 0.2 * t)); pa.setZ(i, pa.getZ(i) * (0.9 + 0.1 * t)); }
+  g.computeVertexNormals(); mesh(g, matBody, B.chest, [0, 0.11, 0]);
+}
+mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 24).rotateX(Math.PI / 2), matGlow, B.chest, [0, 0.14, 0.112]);
+mesh(new THREE.BoxGeometry(0.2, 0.012, 0.01), matGlow, B.chest, [0, 0.05, 0.106]);
+B.spine = [lumbar, thor, B.chest];
+B.neck = node(B.chest, [0, 0.24, 0]);
+mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 14), matJoint, B.neck, [0, 0.03, 0]);
+B.head = node(B.neck, [0, 0.07, 0]);
+mesh(new RoundedBoxGeometry(0.25, 0.23, 0.24, 4, 0.07), matBody, B.head, [0, 0.11, 0]);
+mesh(new RoundedBoxGeometry(0.21, 0.09, 0.03, 3, 0.012), matVisor, B.head, [0, 0.12, 0.115]);
+for (const x of [-0.05, 0.05]) mesh(new THREE.SphereGeometry(0.018, 12, 8), matGlow, B.head, [x, 0.12, 0.13]);
+mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 8), matJoint, B.head, [0, 0.26, 0]);
+mesh(new THREE.SphereGeometry(0.022, 12, 8), matGlow, B.head, [0, 0.305, 0]);
+for (const x of [-0.13, 0.13]) mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 16).rotateZ(Math.PI / 2), matJoint, B.head, [x, 0.11, 0]);
+
+// finger layout in hand-local units: base = [along a, along t (thumb side), along palm normal]; tapered human proportions
+const FINGERS = [
+  { lm: [1, 2, 3, 4], base: [0.022, 0.03, -0.01], len: [0.042, 0.032, 0.026], r: 0.0108 },
+  { lm: [5, 6, 7, 8], base: [0.092, 0.031, 0], len: [0.04, 0.024, 0.019], r: 0.0092 },
+  { lm: [9, 10, 11, 12], base: [0.097, 0.01, 0], len: [0.045, 0.028, 0.02], r: 0.0095 },
+  { lm: [13, 14, 15, 16], base: [0.093, -0.011, 0], len: [0.042, 0.026, 0.019], r: 0.009 },
+  { lm: [17, 18, 19, 20], base: [0.083, -0.03, 0], len: [0.032, 0.019, 0.017], r: 0.008 },
+];
+const matNail = new THREE.MeshStandardMaterial({ color: '#cfd6e2', metalness: 0.15, roughness: 0.12 });
+const SIDES = [1, -1];
+for (const s of SIDES) {
+  const S = B[s] = {};
+  const ax = V3(s, 0, 0);
+  // shoulder pad + arm
+  S.ua = node(B.chest, [s * 0.215, 0.17, 0], ax.clone());
+  joint(S.ua, 0.065);
+  mesh(new RoundedBoxGeometry(0.14, 0.1, 0.16, 3, 0.04), matBody, S.ua, [s * 0.04, 0.035, 0]);
+  limbT(S.ua, UA, 0.055, 0.046, ax);
+  S.fa = node(S.ua, [s * UA, 0, 0], ax.clone());
+  joint(S.fa, 0.047);
+  mesh(new THREE.TorusGeometry(0.046, 0.007, 8, 24).rotateY(Math.PI / 2), matGlow, S.fa, [s * 0.09, 0, 0]);
+  limbT(S.fa, FA, 0.046, 0.032, ax, matBody, 0.78);                       // flattened forearm, so pronation/supination shows
+  mesh(new THREE.BoxGeometry(FA * 0.5, 0.004, 0.012), matGlow, S.fa, [s * FA * 0.55, 0.03, 0]); // stripe on the back of the forearm
+  S.hand = node(S.fa, [s * FA, 0, 0]);
+  ellip(S.hand, 0.03, 0.022, 0.034, [s * 0.004, 0, 0]);                  // wrist
+  {
+    // palm: narrower at the wrist, wider at the knuckles
+    const g = new RoundedBoxGeometry(0.1, 0.03, 0.086, 3, 0.013), pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const t = (s * pa.getX(i) + 0.05) / 0.1; pa.setZ(i, pa.getZ(i) * (0.74 + 0.26 * t)); pa.setY(i, pa.getY(i) * (1.12 - 0.15 * t)); }
+    g.computeVertexNormals(); mesh(g, matBody, S.hand, [s * 0.052, 0, 0]);
+  }
+  ellip(S.hand, 0.032, 0.016, 0.022, [s * 0.036, -0.01, 0.026]);         // thenar (thumb) pad
+  ellip(S.hand, 0.034, 0.013, 0.016, [s * 0.045, -0.009, -0.03]);        // hypothenar pad
+  // rest frame of the hand: a = along fingers, t = toward thumb (+Z, palms down), n = a x t
+  S.handRest = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, V3(0, 0, 1), V3().crossVectors(ax, V3(0, 0, 1))));
+  S.fingers = FINGERS.map((f, fi) => {
+    let parent = node(S.hand, [s * f.base[0], f.base[2], f.base[1]]);
+    const segs = [];
+    f.len.forEach((L, j) => {
+      const n = j === 0 ? parent : node(parent, [s * f.len[j - 1], 0, 0]);
+      n.userData.rest = ax.clone();
+      const r0 = f.r * (1 - 0.1 * j), r1 = f.r * (0.9 - 0.1 * j);
+      mesh(new THREE.SphereGeometry(r0 * (j === 0 ? 1.12 : 1.04), 14, 10), matBody, n); // knuckle
+      limbT(n, L, r0, r1, ax);
+      if (j === 2) mesh(new RoundedBoxGeometry(L * 0.55, 0.003, r1 * 1.5, 1, 0.0012), matNail, n, [s * L * 0.62, r1 * 0.88, 0]);
+      segs.push(n); parent = n;
+    });
+    // relaxed curl: rotate a toward palm (-Y)
+    const k = V3().crossVectors(ax, V3(0, -1, 0)).normalize();
+    const curl = fi === 0 ? [0.25, 0.2, 0.15] : [0.3, 0.35, 0.25];
+    segs.forEach((n, j) => { n.userData.relax = new THREE.Quaternion().setFromAxisAngle(k, curl[j]); n.quaternion.copy(n.userData.relax); });
+    const grip = fi === 0 ? [0.35, 0.35, 0.25] : [0.95, 1.05, 0.6];   // fingers wrapped over the other hand
+    segs.forEach((n, j) => { n.userData.grip = new THREE.Quaternion().setFromAxisAngle(k, grip[j]); });
+    if (fi === 0) segs[0].userData.relax.premultiply(new THREE.Quaternion().setFromAxisAngle(ax, -0.5 * s)); // thumb opens forward
+    return segs;
+  });
+  // leg
+  S.th = node(B.hips, [s * 0.1, -0.04, 0], V3(0, -1, 0));
+  joint(S.th, 0.07);
+  limb(S.th, TH, 0.068, V3(0, -1, 0));
+  S.sh = node(S.th, [0, -TH, 0], V3(0, -1, 0));
+  joint(S.sh, 0.062);
+  mesh(new RoundedBoxGeometry(0.09, 0.08, 0.04, 2, 0.015), matGlow, S.sh, [0, 0.0, 0.06]);
+  limb(S.sh, SH, 0.058, V3(0, -1, 0));
+  S.ft = node(S.sh, [0, -SH, 0], V3(0, -0.45, 1).normalize());
+  joint(S.ft, 0.05);
+  mesh(new RoundedBoxGeometry(0.12, 0.07, 0.25, 3, 0.03), matBody, S.ft, [0, -0.055, 0.06]);
+  // idle pose (arms down at the sides)
+  S.ua.userData.idle = new THREE.Quaternion().setFromUnitVectors(ax, V3(s * 0.18, -1, 0.02).normalize());
+  S.fa.userData.idle = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), 0);
+}
+
+function setAccent(c) {
+  document.documentElement.style.setProperty('--acc', c);
+  matGlow.color.set(c); matGlow.emissive.set(c); ringMat.color.set(c); rim.color.set(c);
+}
+
+/* ================= robot model (Blender: avatar_robot.glb) =================
+   Hard-surface humanoid robot built in Blender (blender/build_avatar_robot.py). It has a bone at every rig node above, at
+   the same rest positions; each frame the rig is solved as before (the simple placeholder meshes are hidden) and every
+   bone copies its node's rotation. Every shell piece rides 100% on one bone, so nothing stretches. Glow strips use the
+   accent colour; the thumb follows the tracked direction. If the model fails to load, the placeholder robot stays. */
+const robotMeshes = []; root.traverse(o => { if (o.isMesh) robotMeshes.push(o); });
+const avatar = { ready: false, on: true, pairs: [], scene: null };
+new GLTFLoader().load('avatar_robot.glb', g => {
+  const hs = g.scene; root.add(hs); hs.updateMatrixWorld(true);
+  const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;   // soft reflections on the shell
+  const bone = {}; let rigNode = null;
+  hs.traverse(o => {
+    if (o.isBone) bone[o.name] = o;
+    if (o.isMesh) {
+      o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
+      if (o.material.name === 'Glow') o.material = matGlow;
+      else { o.material.envMap = env; o.material.envMapIntensity = o.material.name === 'Shell' ? 0.55 : 0.9; }
+    }
+  });
+  rigNode = bone.hips.parent;
+  const rootQi = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
+  const wp = o => root.worldToLocal(o.getWorldPosition(V3()));
+  avatar.baseQ = wq(rigNode);
+  const add = (name, node, opt = {}) => {
+    const b = bone[name]; if (!b) return;
+    avatar.pairs.push(Object.assign({ b, node, rest: wq(b) }, opt));
+  };
+  add('hips', B.hips); add('spine1', B.spine[0]); add('spine2', B.spine[1]); add('chest', B.chest);
+  add('neck', B.neck); add('head', B.head);
+  const FN = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+  for (const s of SIDES) {
+    const S = B[s], n = s === 1 ? 'L' : 'R';
+    add('shoulder_' + n, S.ua, { half: B.chest });
+    add('upperarm_' + n, S.ua); add('forearm_' + n, S.fa); add('hand_' + n, S.hand);
+    S.fingers.forEach((segs, fi) => segs.forEach((nd, j) => {
+      const nm = FN[fi] + (j + 1) + '_' + n;
+      const o = {};
+      if (fi === 0) { // thumb: rest direction of the whole (straight) thumb in the model
+        o.side = S; o.dir = wp(bone['thumb2_' + n]).sub(wp(bone['thumb1_' + n])).normalize();
+      }
+      add(nm, nd, o);
+    }));
+    add('hipjoint_' + n, S.th, { half: B.hips });
+    add('thigh_' + n, S.th); add('shin_' + n, S.sh); add('foot_' + n, S.ft);
+  }
+  // parent-first order so each bone's parent world rotation is known when we get to it
+  const depth = o => { let d = 0; while (o.parent) { d++; o = o.parent; } return d; };
+  avatar.pairs.sort((a, b) => depth(a.b) - depth(b.b));
+  avatar.scene = hs; avatar.ready = true;
+  robotMeshes.forEach(m => { m.visible = false; });
+}, undefined, e => console.warn('robot model failed to load, keeping the placeholder robot', e));
+
+if (new URLSearchParams(location.search).has('debug')) window.__bot = { B, root, THREE };   // tests read the rig
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hd = V3(), _hW = new Map();
+function syncAvatar(dt) {
+  if (!avatar.ready || !avatar.on) return;
+  root.updateMatrixWorld(true);
+  const rootQi = root.getWorldQuaternion(_hq2).invert().clone();
+  _hW.clear();
+  for (const p of avatar.pairs) {
+    let nq;
+    if (p.half) nq = p.half.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi).multiply(QI.clone().slerp(p.node.quaternion, 0.5));
+    else nq = p.node.getWorldQuaternion(new THREE.Quaternion()).premultiply(rootQi);
+    const want = nq.clone().multiply(p.rest);             // bone rides rigidly on its node
+    if (p.dir) {
+      // tracked hand: point the thumb where the real thumb points (its model rest pose is opened, the robot's is not)
+      const S = p.side;
+      S.thumbMix = (S.thumbMix || 0) + ((S.handTracked ? 1 : 0) - (S.thumbMix || 0)) * Math.min(1, dt * 6);
+      if (S.thumbMix > 0.01) {
+        _hd.copy(p.node.userData.rest).applyQuaternion(nq);
+        const aimQ = new THREE.Quaternion().setFromUnitVectors(p.dir, _hd).multiply(p.rest);
+        want.slerp(aimQ, S.thumbMix);
+      }
+    }
+    const pw = _hW.get(p.b.parent) || avatar.baseQ;
+    p.b.quaternion.copy(pw.clone().invert().multiply(want));
+    _hW.set(p.b, want);
+  }
+}
+
+/* ================= camera framing ================= */
+function frameView(reset) {
+  const w = innerWidth, h = innerHeight, aspect = w / h;
+  renderer.setSize(w, h, false);
+  camera.aspect = aspect;
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const wide = aspect > 1;
+  const dist = Math.max(2.15 / 2 / t, 1.5 / 2 / (t * aspect)) * (wide ? 1.28 : 1.12);
+  camera.updateProjectionMatrix();
+  if (reset) {
+    controls.target.set(0, wide ? 0.82 : 0.95, 0);
+    camera.position.set(0, 1.15, dist);
+  }
+  controls.update();
+}
+addEventListener('resize', () => frameView(false));
+frameView(true);
+
+/* ================= filters ================= */
+class OneEuro {
+  constructor(minCut = 1.5, beta = 0.6, dCut = 1.0) { Object.assign(this, { minCut, beta, dCut, x: null, dx: 0 }); }
+  a(cut, dt) { const r = 2 * Math.PI * cut * dt; return r / (r + 1); }
+  f(v, dt) {
+    if (this.x === null || dt <= 0 || dt > 0.5) { this.x = v; this.dx = 0; return v; }
+    const d = (v - this.x) / dt;
+    this.dx += this.a(this.dCut, dt) * (d - this.dx);
+    const cut = this.minCut + this.beta * Math.abs(this.dx);
+    this.x += this.a(cut, dt) * (v - this.x);
+    return this.x;
+  }
+}
+const makeBank = (n, mc, b) => Array.from({ length: n * 3 }, () => new OneEuro(mc, b));
+const poseBank = makeBank(33, 1.4, 0.7);
+const handBanks = { 1: makeBank(21, 2.0, 1.2), [-1]: makeBank(21, 2.0, 1.2) };
+// MediaPipe (x right, y down, z away from camera) → three (mirror view: x left/right flipped, y up, z toward viewer)
+function toThree(list, bank, dt) {
+  return list.map((p, i) => V3(-bank[i * 3].f(p.x, dt), -bank[i * 3 + 1].f(p.y, dt), -bank[i * 3 + 2].f(p.z, dt)));
+}
+
+/* ================= solver ================= */
+// pose landmark ids per avatar side: +1 → person's right (shows on screen right, like a mirror)
+const PL = {
+  1: { sh: 12, el: 14, wr: 16, pk: 18, ix: 20, hip: 24, kn: 26, an: 28, hl: 30, ft: 32 },
+  [-1]: { sh: 11, el: 13, wr: 15, pk: 17, ix: 19, hip: 23, kn: 25, an: 27, hl: 29, ft: 31 },
+};
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = V3();
+function basisQ(xAxis, upHint, out = new THREE.Quaternion()) {
+  const x = xAxis.clone().normalize();
+  const z = V3().crossVectors(x, upHint).normalize();
+  const y = V3().crossVectors(z, x).normalize();
+  return out.setFromRotationMatrix(_m.makeBasis(x, y, z));
+}
+function handQ(a, t, out = new THREE.Quaternion()) {
+  const A = a.clone().normalize();
+  const T = t.clone().addScaledVector(A, -t.dot(A)).normalize();
+  const N = V3().crossVectors(A, T);
+  return out.setFromRotationMatrix(_m.makeBasis(A, T, N));
+}
+// point node (with userData.rest dir) toward world dir d, given parent world quat pw; returns new world quat
+function aim(n, pw, d, k, gain = 1, maxA = Math.PI) {
+  const local = d.clone().normalize().applyQuaternion(_q.copy(pw).invert());
+  _q2.setFromUnitVectors(n.userData.rest, local);
+  if (gain !== 1) amp(_q2, gain, maxA);
+  n.quaternion.slerp(_q2, k);
+  return pw.clone().multiply(n.quaternion);
+}
+// scale a rotation's angle by g (capped at maxA)
+function amp(q, g, maxA = Math.PI) {
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  const a = 2 * Math.acos(clamp(q.w, -1, 1));
+  if (a < 1e-5) return q;
+  const na = Math.min(a * g, maxA), f = Math.sin(na / 2) / Math.sin(a / 2);
+  return q.set(q.x * f, q.y * f, q.z * f, Math.cos(na / 2));
+}
+// split q into the twist around unit axis ax and the remaining swing (q = swing * twist)
+function twistAbout(q, ax) {
+  const p = ax.x * q.x + ax.y * q.y + ax.z * q.z;
+  const t = new THREE.Quaternion(ax.x * p, ax.y * p, ax.z * p, q.w);
+  if (t.lengthSq() < 1e-10) return new THREE.Quaternion();
+  t.normalize(); if (t.w < 0) t.set(-t.x, -t.y, -t.z, -t.w);
+  return t;
+}
+// like aim(), but also twists the segment about its own axis so the next segment bends in one plane only
+// (elbow and knee are hinges) — this is what makes the upper arm / thigh rotate like a real humerus / femur
+function aimHinge(n, pw, d, dChild, flexLocal, k) {
+  const rest = n.userData.rest;
+  const local = d.clone().normalize().applyQuaternion(_q.copy(pw).invert());
+  const qa = new THREE.Quaternion().setFromUnitVectors(rest, local);
+  if (dChild) {
+    const bend = d.angleTo(dChild) * D;
+    const w = smooth((bend - 12) / 25);
+    if (w > 0) {
+      const c = dChild.clone().normalize().applyQuaternion(pw.clone().multiply(qa).invert());
+      const perp = c.addScaledVector(rest, -c.dot(rest));
+      if (perp.lengthSq() > 1e-6) {
+        perp.normalize();
+        const phi = Math.atan2(rest.dot(V3().crossVectors(flexLocal, perp)), flexLocal.dot(perp));
+        qa.multiply(new THREE.Quaternion().setFromAxisAngle(rest, phi * w));
+      }
+    }
+  }
+  n.quaternion.slerp(qa, k);
+  return pw.clone().multiply(n.quaternion);
+}
+function settle(n, pw, target, k) { n.quaternion.slerp(target || QI, k); return pw.clone().multiply(n.quaternion); }
+const vis = (lm, i) => (lm[i].visibility ?? 1);
+
+const HEAD_GAIN = 1.8, WAIST_GAIN = 1.5, HAND_GAIN = 1.5;
+// how flexion (x) / rotation (y) / side bend (z) spreads over lumbar, lower thoracic, chest — like a real spine
+const SPINE_W = [{ x: 0.45, y: 0.15, z: 0.35 }, { x: 0.3, y: 0.4, z: 0.35 }, { x: 0.25, y: 0.45, z: 0.3 }];
+const PELVIS_SHARE = 0.4; // part of the trunk lean taken by the pelvis (hip flexion); the rest bends the spine
+const spineWorld = Wh => B.spine.reduce((q, n) => q.multiply(n.quaternion), Wh.clone());
+const headBank = makeBank(3, 1.2, 0.8);
+const headCal = { sum: 0, n: 0, p0: 0, edSum: 0, ed: 1 };
+const resetHeadCal = () => Object.assign(headCal, { sum: 0, n: 0, p0: 0, edSum: 0, ed: 1 });
+let trackSince = 0;
+let lastSeen = -1e9, legsOn = false, handsOn = { 1: false, [-1]: false };
+const status = { body: 'none', hands: 0 };
+
+// A camera in front sees depth poorly: in a squat the thighs point toward the lens and MediaPipe's 3D points often
+// keep them far too upright, so the robot barely bends. The picture still shows it — the thigh looks shorter — so the
+// missing forward/back part is put back from that foreshortening (only when it says "more bent" than the 3D points).
+const legLen = { 1: { th: 0, sh: 0 }, [-1]: { th: 0, sh: 0 } };
+const legHold = { 1: false, [-1]: false };
+function legDepthFix(P, N, a, b, s, key, fwd, dt, scale) {
+  const v = P[b].clone().sub(P[a]);
+  if (!scale) return v;
+  const Lw = v.length();
+  const li = Math.hypot((N[b].x - N[a].x) * pipAspect, N[b].y - N[a].y) / scale;   // length seen on the picture (m)
+  const st = legLen[s];
+  st[key] = Math.max(st[key] - 0.006 * dt, Lw, Math.min(li, Lw * 1.25));             // slowly forgetting max = straight length
+  const L = st[key];
+  if (L < 0.2) return v;
+  const aImg = Math.acos(clamp(li / L, 0, 1));
+  const aEff = aImg * smooth((aImg - 0.3) / 0.35);                                    // ignore small noise near straight
+  const xy = Math.hypot(v.x, v.y), aW = Math.atan2(Math.abs(v.z), xy);
+  if (aEff <= aW || xy < 1e-4) return v;
+  const sign = Math.abs(v.z) > 0.04 ? Math.sign(v.z) : fwd;
+  const f = (L * Math.cos(aEff)) / xy;
+  return V3(v.x * f, v.y * f, sign * L * Math.sin(aEff));
+}
+
+// Your arms and the robot's have different proportions (its shoulders are wider), and each joint only copies a
+// direction — so hands that touch in real life end up apart on the robot. When your wrists are close, move the
+// robot's two wrists to their common middle, spaced like yours, with a two-bone IK; the hands keep their world
+// orientation and elbows keep bending the same way.
+let handContact = 0;
+const _wp = o => o.getWorldPosition(V3());
+function reachTogether(sepReal, w) {
+  root.updateMatrixWorld(true);
+  const W1 = _wp(B[1].hand), W2 = _wp(B[-1].hand);
+  const mid = W1.clone().add(W2).multiplyScalar(0.5);
+  const sep = sepReal.clone();
+  if (sep.length() < 0.045) sep.setLength(0.045);   // keep the palms from sinking into each other
+  for (const s of SIDES) {
+    const S = B[s];
+    const T = mid.clone().addScaledVector(sep, s * 0.5);
+    const Sp = _wp(S.ua), E = _wp(S.fa), Wc = _wp(S.hand);
+    const handW = S.hand.getWorldQuaternion(new THREE.Quaternion());
+    const toT = T.clone().sub(Sp);
+    const d = clamp(toT.length(), Math.abs(UA - FA) + 0.01, UA + FA - 0.005);
+    const dir = toT.normalize();
+    let pole = E.clone().sub(Sp); pole.addScaledVector(dir, -pole.dot(dir));
+    if (pole.lengthSq() < 1e-6) pole.set(0, -1, -0.3); pole.normalize();
+    const a = Math.acos(clamp((UA * UA + d * d - FA * FA) / (2 * UA * d), -1, 1));
+    const E2 = Sp.clone().addScaledVector(dir, UA * Math.cos(a)).addScaledVector(pole, UA * Math.sin(a));
+    const W2t = Sp.clone().addScaledVector(dir, d);
+    // upper arm: swing from the old elbow direction to the new one (in world space), blended by w
+    const qU = new THREE.Quaternion().setFromUnitVectors(E.clone().sub(Sp).normalize(), E2.clone().sub(Sp).normalize());
+    const uaW = S.ua.getWorldQuaternion(new THREE.Quaternion());
+    const uaParent = S.ua.parent.getWorldQuaternion(new THREE.Quaternion());
+    S.ua.quaternion.slerp(uaParent.clone().invert().multiply(qU.multiply(uaW)), w);
+    S.ua.updateMatrixWorld(true);
+    // forearm: point from the (new) elbow to the target wrist
+    const E3 = _wp(S.fa), W3 = _wp(S.hand);
+    const qF = new THREE.Quaternion().setFromUnitVectors(W3.clone().sub(E3).normalize(), W2t.clone().sub(E3).normalize());
+    const faW = S.fa.getWorldQuaternion(new THREE.Quaternion());
+    const faParent = S.ua.getWorldQuaternion(new THREE.Quaternion());
+    S.fa.quaternion.slerp(faParent.clone().invert().multiply(qF.multiply(faW)), w);
+    S.fa.updateMatrixWorld(true);
+    // hand keeps the orientation it had
+    S.hand.quaternion.copy(S.fa.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(handW));
+  }
+}
+
+function solve(frame, dt, now) {
+  const k = 1 - Math.pow(0.0004, dt); // frame-rate independent smoothing (~0.12 s)
+  const kIdle = 1 - Math.pow(0.05, dt);
+  const P = frame && frame.pose ? toThree(frame.pose.world, poseBank, dt) : null;
+  const lm = frame && frame.pose ? frame.pose.world : null;
+  if (P && now - lastSeen > 2) { resetHeadCal(); trackSince = now; } // person (re)entered: relearn neutral head position
+  if (P) lastSeen = now;
+  const tracking = !!P;
+  // the coach robot copies exact demo angles, so no amplification there
+  const exact = !!(frame && frame.puppet), gW = exact ? 1 : WAIST_GAIN, gH = exact ? 1 : HEAD_GAIN, gHa = exact ? 1 : HAND_GAIN;
+
+  // ---- torso ----
+  let Wh;
+  if (P) {
+    const hipVis = Math.min(vis(lm, 23), vis(lm, 24));
+    const hipMid = P[23].clone().add(P[24]).multiplyScalar(0.5);
+    const shMid = P[11].clone().add(P[12]).multiplyScalar(0.5);
+    // trunk lean (forward/back/sideways) = tilt of the hip→shoulder line, amplified
+    const Y = V3(0, 1, 0), upRaw = shMid.clone().sub(hipMid).normalize();
+    const lean = Math.acos(clamp(upRaw.dot(Y), -1, 1)), leanAx = V3().crossVectors(Y, upRaw);
+    let upAmp = Y.clone(), upPel = Y.clone();
+    if (leanAx.lengthSq() > 1e-8) {
+      leanAx.normalize();
+      const la = Math.min(lean * gW, 1.6);
+      upAmp.applyAxisAngle(leanAx, la);
+      if (hipVis > 0.5) upPel.applyAxisAngle(leanAx, la * (exact ? 0.35 : PELVIS_SHARE));
+    }
+    const chestQ = basisQ(P[12].clone().sub(P[11]), upAmp);
+    const chestTrueQ = basisQ(P[12].clone().sub(P[11]), upRaw);   // your real (unamplified) chest, for the head
+    const hipsQ = hipVis > 0.5 ? basisQ(P[24].clone().sub(P[23]), upPel)
+      : basisQ(V3(P[12].x - P[11].x, 0, P[12].z - P[11].z), Y); // seated: pelvis upright, follows shoulder yaw
+    B.hips.quaternion.slerp(hipsQ, k);
+    Wh = B.hips.quaternion.clone();
+    // pelvis→chest rotation, twist amplified, then spread over the three spine segments
+    const e = new THREE.Euler().setFromQuaternion(Wh.clone().invert().multiply(chestQ), 'YXZ');
+    e.y = clamp(e.y * gW, -1.2, 1.2);
+    B.spine.forEach((n, i) => {
+      const w = SPINE_W[i];
+      n.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(e.x * w.x, e.y * w.y, e.z * w.z, 'YXZ')), k);
+    });
+    // head: angles read from the camera image (nose vs. ears), which reacts far more than the 3D ear points,
+    // then made relative to your real chest, amplified, and put on the robot's chest. (Measuring against the robot's
+    // amplified chest made the head tip up whenever you leaned forward, e.g. in a squat.)
+    const N = frame.pose.norm;
+    if ((N[0].visibility ?? 1) > 0.4 && Math.max(N[7].visibility ?? 1, N[8].visibility ?? 1) > 0.2) {
+      const [nose, eL, eR] = [0, 7, 8].map((i, j) => ({ x: headBank[j * 3].f(N[i].x * pipAspect, dt), y: headBank[j * 3 + 1].f(N[i].y, dt) }));
+      const mx = (eL.x + eR.x) / 2, my = (eL.y + eR.y) / 2;
+      const ed = Math.hypot(eR.x - eL.x, eR.y - eL.y) + 1e-4;
+      const ux = (eR.x - eL.x) / ed, uy = (eR.y - eL.y) / ed;           // ear axis on the image
+      const ox = nose.x - mx, oy = nose.y - my;
+      const along = ox * ux + oy * uy, down = ox * uy - oy * ux;          // nose offset along / across the ear axis
+      const yaw = Math.atan(1.5 * along / ed);
+      const face = ed / Math.max(Math.cos(yaw), 0.35);                    // ear distance as if facing the camera
+      let pitch = Math.asin(clamp(down / face / 0.674, -1, 1)) - 0.149;
+      // camera below (or above) your face sees it tilted up (or down): undo that from where the face sits in the picture
+      if (!demo) pitch += (0.5 - my) * (MOBILE ? 1.0 : 0.72);
+      // learn your neutral nod — only once you've been in view a moment and face the camera; relearn after moving
+      // much closer / farther (ear spacing changes), e.g. stepping back from the keyboard
+      if (headCal.n >= 36 && Math.abs(Math.log(ed / headCal.ed)) > 0.4) resetHeadCal();
+      if (headCal.n < 36 && now - trackSince > 0.8 && Math.abs(yaw) < 0.35) {
+        headCal.sum += pitch; headCal.edSum += ed; headCal.n++;
+        headCal.p0 = headCal.sum / headCal.n; headCal.ed = headCal.edSum / headCal.n;
+      }
+      pitch -= headCal.p0;
+      const roll = Math.atan2(-uy, -ux);
+      const headQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+      const he = new THREE.Euler().setFromQuaternion(chestTrueQ.clone().invert().multiply(headQ), 'YXZ');
+      he.set(clamp(he.x * gH, -1.0, 1.0), clamp(he.y * gH, -1.5, 1.5), clamp(he.z * gH, -0.8, 0.8), 'YXZ');
+      const hf = new THREE.Quaternion().setFromEuler(he);
+      B.neck.quaternion.slerp(QI.clone().slerp(hf, 0.35), k);
+      B.head.quaternion.slerp(QI.clone().slerp(hf, 0.65), k);
+    }
+  } else {
+    // idle: gentle breathing
+    const br = Math.sin(now * 1.6) * 0.02;
+    B.hips.quaternion.slerp(QI, kIdle);
+    B.spine.forEach((n, i) => n.quaternion.slerp(i === 1 ? new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), br) : QI, kIdle));
+    B.neck.quaternion.slerp(QI, kIdle);
+    B.head.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.sin(now * 0.5) * 0.25), kIdle);
+    Wh = B.hips.quaternion.clone();
+  }
+  const Wc = spineWorld(Wh);
+
+  // ---- arms + hands ----
+  let legCount = 0, handCount = 0;
+  // hands together (palms pressed, fingers interlaced): how close your two wrists are
+  let contact = 0;
+  if (P && !exact && Math.min(vis(lm, 15), vis(lm, 16)) > 0.3) contact = smooth((0.24 - P[15].distanceTo(P[16])) / 0.1);
+  handContact += (contact - handContact) * Math.min(1, dt * 8);
+  let imgScale = 0;
+  if (P && !exact && frame.pose.norm) {
+    const N = frame.pose.norm, wx = P[12].x - P[11].x, wy = P[12].y - P[11].y;
+    const wXY = Math.hypot(wx, wy);
+    if (wXY > 0.2) imgScale = Math.hypot((N[12].x - N[11].x) * pipAspect, N[12].y - N[11].y) / wXY;  // skip when turned sideways
+  }
+  for (const s of SIDES) {
+    const S = B[s], L = PL[s];
+    // hand orientation target: hand model if present, else pose knuckles
+    const H = frame && frame.hands ? frame.hands[s] : null;
+    let Hp = null, tq = null;
+    S.handTracked = !!H;
+    if (H) {
+      Hp = toThree(H.world, handBanks[s], dt);
+      tq = handQ(Hp[9].clone().sub(Hp[0]), Hp[5].clone().sub(Hp[17]));
+      handCount++;
+    } else if (P && vis(lm, L.wr) > 0.4) {
+      const knuck = P[L.ix].clone().add(P[L.pk]).multiplyScalar(0.5);
+      tq = handQ(knuck.sub(P[L.wr]), P[L.ix].clone().sub(P[L.pk]));
+    }
+    if (tq) tq.multiply(S.handRest.clone().invert());
+
+    let Wua, Wfa;
+    const armVis = P ? Math.min(vis(lm, L.sh), vis(lm, L.el)) : 0;
+    if (P && armVis > 0.35) {
+      Wua = aimHinge(S.ua, Wc, P[L.el].clone().sub(P[L.sh]), vis(lm, L.wr) > 0.3 ? P[L.wr].clone().sub(P[L.el]) : null, V3(0, 0, 1), k);
+      if (vis(lm, L.wr) > 0.3) {
+        // elbow bend, plus forearm pronation/supination: the twist of the hand around the forearm goes into the forearm
+        const dl = P[L.wr].clone().sub(P[L.el]).normalize().applyQuaternion(Wua.clone().invert());
+        const qa = new THREE.Quaternion().setFromUnitVectors(S.fa.userData.rest, dl);
+        if (tq) {
+          const tw = twistAbout(Wua.clone().multiply(qa).invert().multiply(tq), S.fa.userData.rest);
+          amp(tw, 1, 2.0);
+          qa.multiply(tw);
+        }
+        S.fa.quaternion.slerp(qa, k);
+        Wfa = Wua.clone().multiply(S.fa.quaternion);
+      } else Wfa = settle(S.fa, Wua, null, kIdle);
+    } else {
+      Wua = settle(S.ua, Wc, S.ua.userData.idle, kIdle);
+      Wfa = settle(S.fa, Wua, S.fa.userData.idle, kIdle);
+    }
+    // wrist: flexion/extension + side deviation (no twist — that lives in the forearm), amplified
+    if (tq) {
+      const loc = Wfa.clone().invert().multiply(tq);
+      const tw = twistAbout(loc, S.fa.userData.rest);
+      const swing = loc.multiply(tw.invert());
+      S.hand.quaternion.slerp(amp(swing, gHa + (1 - gHa) * handContact, 1.45), k);   // no extra bend while hands touch, so palms stay facing
+    } else S.hand.quaternion.slerp(QI, kIdle);
+    const Wha = Wfa.clone().multiply(S.hand.quaternion);
+    S.fingers.forEach((segs, fi) => {
+      let pw = Wha;
+      segs.forEach((n, j) => {
+        if (Hp) {
+          const ids = FINGERS[fi].lm;
+          pw = aim(n, pw, Hp[ids[j + 1]].clone().sub(Hp[ids[j]]), Math.min(1, k * 1.3), HAND_GAIN, fi === 0 ? 1.3 : 1.75);
+        } else pw = settle(n, pw, handContact > 0.5 && P ? n.userData.grip : n.userData.relax, kIdle);
+      });
+    });
+
+    // legs: a joint counts as seen if either the 3D or the picture result says so; once tracked, a leg stays
+    // tracked down to a lower confidence (squatting often dips it for a moment and the legs used to snap straight)
+    const lv = i => Math.max(vis(lm, i), frame.pose.norm[i].visibility ?? 0);
+    const legVis = P ? Math.min(lv(L.hip), lv(L.kn), lv(L.an)) : 0;
+    legHold[s] = legVis > (legHold[s] ? 0.3 : 0.5);
+    if (P && legHold[s]) {
+      legCount++;
+      const thD = legDepthFix(P, frame.pose.norm, L.hip, L.kn, s, 'th', 1, dt, imgScale);
+      const shD = legDepthFix(P, frame.pose.norm, L.kn, L.an, s, 'sh', -1, dt, imgScale);
+      const Wt = aimHinge(S.th, Wh, thD, shD, V3(0, 0, -1), k);
+      const Ws = aim(S.sh, Wt, shD, k);
+      if (vis(lm, L.ft) > 0.4) aim(S.ft, Ws, P[L.ft].clone().sub(P[L.an]), k); else settle(S.ft, Ws, null, kIdle);
+    } else {
+      // keep legs standing straight in world space even if hips tilt
+      const Wt = aim(S.th, Wh, V3(s * 0.03, -1, 0), kIdle);
+      const Ws = aim(S.sh, Wt, V3(0, -1, 0), kIdle);
+      aim(S.ft, Ws, V3(0, -0.45, 1), kIdle);
+    }
+  }
+  legsOn = legCount === 2;
+  if (P && handContact > 0.01) reachTogether(P[16].clone().sub(P[15]), handContact);
+
+  // ---- root: ground the feet & follow sideways movement ----
+  root.updateMatrixWorld(true);
+  let targetY = 0;
+  if (legsOn) {
+    let minY = Infinity;
+    for (const s of SIDES) minY = Math.min(minY, B[s].ft.getWorldPosition(_v).y - root.position.y - ANK);
+    targetY = -minY;
+  }
+  root.position.y += (clamp(targetY, -0.9, 0.3) - root.position.y) * (1 - Math.pow(0.002, dt));
+  let targetX = 0;
+  if (frame && frame.pose && legsOn) {
+    const n = frame.pose.norm;
+    targetX = clamp(-((n[23].x + n[24].x) / 2 - 0.5) * 2.4, -1.3, 1.3);
+  }
+  root.position.x += (targetX - root.position.x) * (1 - Math.pow(0.02, dt));
+  const targetZ = frame && frame.rootZ != null ? frame.rootZ : 0;   // coach demos keep the feet planted (e.g. sit-to-stand)
+  root.position.z += (targetZ - root.position.z) * (1 - Math.pow(0.002, dt));
+  ring.position.set(root.position.x, ring.position.y, root.position.z);
+
+  status.body = tracking ? (legsOn ? 'full' : 'upper') : (now - lastSeen < 1 ? 'upper' : 'none');
+  status.hands = handCount;
+}
+
+/* ================= vision ================= */
+const video = $('cam');
+const personLock = createPersonLock();
+let pose = null, hands = null, camOn = false, demo = false, fingerOn = true, frameNo = 0, lastVT = -1, lastFrame = null;
+async function loadModels() {
+  const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
+  const mk = async (Cls, opts) => { try { return await Cls.createFromOptions(files, opts('GPU')); } catch (e) { return await Cls.createFromOptions(files, opts('CPU')); } };
+  return Promise.all([
+    // 同時找多人（日照中心常有其他長輩入鏡），再由 personLock 只跟住一位
+    mk(PoseLandmarker, d => ({ baseOptions: { modelAssetPath: POSE_MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: MOBILE ? 2 : 3,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 })),
+    mk(HandLandmarker, d => ({ baseOptions: { modelAssetPath: HAND_MODEL, delegate: d }, runningMode: 'VIDEO', numHands: MOBILE ? 3 : 4,
+      minHandDetectionConfidence: 0.45, minHandPresenceConfidence: 0.45, minTrackingConfidence: 0.45 })),
+  ]);
+}
+// assign detected hands to avatar sides by nearest pose wrist on the image
+function matchHands(hr, poseNorm, strict = false) {
+  const out = {};
+  if (!hr || !hr.landmarks || !hr.landmarks.length) return out;
+  if (!poseNorm && strict) return out;   // 畫面裡有別人、又沒抓到鎖定的人：不認任何手
+  hr.landmarks.forEach((nl, i) => {
+    const w = nl[0];
+    let best = null, bd = 0.2;
+    for (const s of SIDES) {
+      let d;
+      if (poseNorm) { const p = poseNorm[PL[s].wr]; d = Math.hypot(p.x - w.x, p.y - w.y); }
+      else { const lab = hr.handednesses?.[i]?.[0]?.categoryName; d = (lab === 'Left') === (s === 1) ? 0 : 1; } // selfie-flipped labels
+      if (d < bd && !out[s]) { bd = d; best = s; }
+    }
+    if (best !== null) out[best] = { world: hr.worldLandmarks[i], norm: nl };
+  });
+  return out;
+}
+function detect(now) {
+  if (!camOn || video.readyState < 2 || video.currentTime === lastVT) return lastFrame;
+  lastVT = video.currentTime;
+  const ts = performance.now();
+  let pr = pose.detectForVideo(video, ts);
+  // 只跟住一位：其他入鏡的人一律忽略
+  const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
+  const k = personLock.choose(pr.landmarks, ts, aspect);
+  const ls = personLock.status(ts);
+  if (!C.active && ls.state === 'lost' && ls.lostMs > 4000) personLock.reset();   // 自由玩：人換了就改跟新的人
+  pr = k >= 0 ? { ...pr, landmarks: [pr.landmarks[k]], worldLandmarks: [pr.worldLandmarks[k]] } : { ...pr, landmarks: [], worldLandmarks: [] };
+  if (dual) pr = dual.fuse(pr);   // side phone connected: fuse its landmarks (better front/back depth)
+  const fr = { pose: null, hands: null };
+  if (pr.worldLandmarks && pr.worldLandmarks.length) fr.pose = { world: pr.worldLandmarks[0], norm: pr.landmarks[0], fused: pr.fused || 0 };
+  if (fingerOn && hands && (!MOBILE || frameNo % 2 === 0)) {
+    fr.hands = matchHands(hands.detectForVideo(video, ts), fr.pose && fr.pose.norm, ls.others > 0 || ls.state === 'lost');
+  } else if (fingerOn && lastFrame) fr.hands = lastFrame.hands;
+  frameNo++;
+  lastFrame = fr;
+  return fr;
+}
+
+/* ================= demo (synthetic landmarks, no camera) ================= */
+const FLATZ = new URLSearchParams(location.search).has('flatz'), CLASP = new URLSearchParams(location.search).has('clasp');
+function demoFrame(t) {
+  const P = new Array(33);
+  const yaw = 0.35 * Math.sin(t * 0.55);
+  const sq = Math.pow(Math.max(0, Math.sin(t * 0.8)), 2);
+  const lean = sq * 0.35;
+  const torsoQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean, 0.4 * Math.sin(t * 0.9), 0.18 * Math.sin(t * 0.6 + 1), 'YXZ'));
+  const rotL = v => v.applyQuaternion(torsoQ); // waist: lean, twist and side bend
+  const up = rotL(V3(0, 1, 0));
+  const tx = rotL(V3(1, 0, 0));
+  P[24] = V3(0.1, 0, 0); P[23] = V3(-0.1, 0, 0);
+  const sh = up.clone().multiplyScalar(0.5);
+  P[12] = sh.clone().addScaledVector(tx, 0.18); P[11] = sh.clone().addScaledVector(tx, -0.18);
+  const neck = up.clone().multiplyScalar(0.58);
+  const headTurn = Math.sin(t * 1.1) * 0.4;
+  const hx = rotL(V3(Math.cos(headTurn), 0, -Math.sin(headTurn))), hz = rotL(V3(Math.sin(headTurn), 0, Math.cos(headTurn)));
+  P[0] = neck.clone().addScaledVector(up, 0.09).addScaledVector(hz, 0.1);
+  P[8] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, 0.075);
+  P[7] = neck.clone().addScaledVector(up, 0.11).addScaledVector(hx, -0.075);
+  for (let i = 1; i <= 6; i++) P[i] = P[0].clone().addScaledVector(up, 0.03).addScaledVector(hx, (i <= 3 ? -1 : 1) * 0.015 * ((i - 1) % 3 + 1));
+  P[9] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(hx, -0.02); P[10] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(hx, 0.02);
+  const handPts = {};
+  for (const s of SIDES) {
+    const L = PL[s];
+    let d1, d2;
+    if (s === 1) { // wave
+      const a = 2.3, b = 2.75 + 0.45 * Math.sin(t * 5);
+      d1 = V3(s * Math.sin(a), -Math.cos(a), 0.1); d2 = V3(s * Math.sin(b) * 0.5, -Math.cos(b), 0.15);
+    } else { // punch forward
+      const p = (Math.sin(t * 1.6) + 1) / 2;
+      d1 = V3(s * (0.55 - 0.4 * p), -0.8 + 0.8 * p, 0.25 + 0.75 * p); d2 = V3(s * 0.25 * (1 - p), 0.4 * (1 - p), 0.25 + 0.9 * p);
+    }
+    d1 = rotL(d1.normalize()); d2 = rotL(d2.normalize());
+    P[L.el] = P[L.sh].clone().addScaledVector(d1, 0.28);
+    P[L.wr] = P[L.el].clone().addScaledVector(d2, 0.26);
+    const tvec = V3(0, 0, 1).addScaledVector(d2, -d2.z).normalize();
+    const palm = V3().crossVectors(d2, tvec).multiplyScalar(s);
+    P[L.ix] = P[L.wr].clone().addScaledVector(d2, 0.08).addScaledVector(tvec, 0.03);
+    P[L.pk] = P[L.wr].clone().addScaledVector(d2, 0.07).addScaledVector(tvec, -0.03);
+    P[s === 1 ? 22 : 21] = P[L.wr].clone().addScaledVector(d2, 0.03).addScaledVector(tvec, 0.05);
+    // hand landmarks
+    const c = (Math.sin(t * 2.2 + (s === 1 ? 0 : 1.5)) + 1) / 2;
+    const H = [V3()];
+    const thumbDir = j => d2.clone().multiplyScalar(Math.cos(0.7 - c * 0.3 * j)).addScaledVector(tvec, Math.sin(0.7 - c * 0.3 * j) * 0.9).addScaledVector(palm, c * 0.25 * j).normalize();
+    let p = d2.clone().multiplyScalar(0.025).addScaledVector(tvec, 0.035); H[1] = p.clone();
+    [0.04, 0.032, 0.026].forEach((len, j) => { p = p.clone().addScaledVector(thumbDir(j + 1), len); H[2 + j] = p; });
+    FINGERS.slice(1).forEach((f, fi) => {
+      let q = d2.clone().multiplyScalar(f.base[0]).addScaledVector(tvec, f.base[1]);
+      H[f.lm[0]] = q.clone();
+      let ang = 0;
+      f.len.forEach((len, j) => {
+        ang += c * [0.9, 1.3, 1.0][j] + (fi === 3 ? 0.1 : 0);
+        const d = d2.clone().multiplyScalar(Math.cos(ang)).addScaledVector(palm, Math.sin(ang));
+        q = q.clone().addScaledVector(d, len * 1.4); H[f.lm[j + 1]] = q;
+      });
+    });
+    handPts[s] = H.map(v => v.add(P[L.wr]));
+  }
+  if (CLASP) {   // ?clasp: wrists together in front of the chest (like palms pressed / fingers interlaced), hands not tracked
+    for (const s of SIDES) {
+      const L = PL[s], Sh = P[L.sh], Tw = V3(s * 0.025, 0.24, 0.3);
+      const dd = Tw.clone().sub(Sh), dl = dd.length(), dn = dd.clone().normalize();
+      const ca = clamp((0.28 * 0.28 + dl * dl - 0.26 * 0.26) / (2 * 0.28 * dl), -1, 1), sa = Math.sqrt(1 - ca * ca);
+      const pole = V3(s * 0.3, -1, 0); pole.addScaledVector(dn, -pole.dot(dn)).normalize();
+      P[L.el] = Sh.clone().addScaledVector(dn, 0.28 * ca).addScaledVector(pole, 0.28 * sa);
+      P[L.wr] = Tw.clone();
+      P[L.ix] = Tw.clone().add(V3(0, 0.08, -0.02)); P[L.pk] = Tw.clone().add(V3(0, 0.07, 0.02));   // thumbs toward the chest
+      P[s === 1 ? 22 : 21] = Tw.clone().add(V3(0, 0.03, 0.04));
+      delete handPts[s];
+    }
+  }
+  const th = sq * 1.05, kn = th - sq * 1.9;
+  for (const s of SIDES) {
+    const L = PL[s];
+    const d1 = V3(s * 0.04, -Math.cos(th), Math.sin(th)).normalize(), d2 = V3(0, -Math.cos(kn), Math.sin(kn));
+    P[L.kn] = P[L.hip].clone().addScaledVector(d1, 0.42);
+    P[L.an] = P[L.kn].clone().addScaledVector(d2, 0.42);
+    P[L.hl] = P[L.an].clone().add(V3(0, -0.05, -0.06));
+    P[L.ft] = P[L.an].clone().add(V3(s * 0.02, -0.07, 0.15));
+  }
+  const yawQ = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), yaw);
+  const drop = (0.42 + 0.42) - (P[28].y < P[27].y ? -P[28].y : -P[27].y); // hip lowers when squatting
+  const sway = Math.sin(t * 0.35) * 0.12;
+  const toMP = v => { const r = v.clone().applyQuaternion(yawQ); return { x: -r.x, y: -r.y, z: -r.z, visibility: 0.99 }; };
+  const toNorm = v => { const r = v.clone().applyQuaternion(yawQ); return { x: 0.5 - r.x * 0.32 / pipAspect - sway, y: 0.42 - r.y * 0.32 + drop * 0.32, z: 0 }; };   // x in picture-width units
+  const world = P.map(toMP), norm = P.map(toNorm);
+  if (FLATZ) world.forEach(p => { p.z *= 0.2; });   // ?flatz: mimic a front camera that misses most of the depth
+  const handsOut = {};
+  if (fingerOn) for (const s of SIDES) if (handPts[s]) handsOut[s] = { world: handPts[s].map(toMP), norm: handPts[s].map(toNorm) };
+  return { pose: { world, norm }, hands: handsOut };
+}
+
+/* ================= picture-in-picture skeleton ================= */
+const pipCv = $('pipCv'), pctx = pipCv.getContext('2d'), pip = $('pip'), pipInner = $('pipInner');
+const POSE_CONN = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32], [7, 8]];
+const HAND_CONN = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+let pipAspect = 4 / 3;
+function sizePip() {
+  const w = pip.clientWidth, h = w / pipAspect, dpr = Math.min(devicePixelRatio, 2);
+  pipInner.style.height = h + 'px';
+  pipCv.width = Math.round(w * dpr); pipCv.height = Math.round(h * dpr);
+}
+addEventListener('resize', () => { applyPipW(false); sizePip(); });
+// 小畫面可以拖左下角調整大小（平常和運動教練模式各記一個大小；點兩下恢復預設）
+const pipKey = () => document.body.classList.contains('coach') ? 'avatarBot.pipWCoach' : 'avatarBot.pipW';
+const pipMax = () => Math.max(120, Math.min(innerWidth * 0.75, innerHeight * 0.75 * pipAspect, 680));
+function applyPipW(resize = true) {
+  let w = 0; try { w = +localStorage.getItem(pipKey()) || 0; } catch (e) {}
+  pip.style.width = w ? Math.round(clamp(w, 90, pipMax())) + 'px' : '';
+  if (resize) sizePip();
+}
+{
+  const h = $('pipSize'); let st = null;
+  h.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    h.setPointerCapture(e.pointerId);
+    st = { w: pip.getBoundingClientRect().width, x: e.clientX, y: e.clientY };
+    pip.classList.add('sizing');
+  });
+  h.addEventListener('pointermove', e => {
+    if (!st) return;
+    const dx = st.x - e.clientX, dy = (e.clientY - st.y) * pipAspect;   // 往左、往下拖＝變大
+    const w = clamp(st.w + (Math.abs(dx) > Math.abs(dy) ? dx : dy), 90, pipMax());
+    pip.style.width = Math.round(w) + 'px'; sizePip();
+  });
+  const end = () => {
+    if (!st) return; st = null; pip.classList.remove('sizing');
+    try { localStorage.setItem(pipKey(), String(Math.round(pip.getBoundingClientRect().width))); } catch (e) {}
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', e => { e.stopPropagation(); try { localStorage.removeItem(pipKey()); } catch (er) {} applyPipW(); });
+  h.addEventListener('click', e => e.stopPropagation());
+}
+applyPipW();
+function drawPip(frame) {
+  const W = pipCv.width, H = pipCv.height, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#2ec5ff';
+  pctx.clearRect(0, 0, W, H);
+  if (demo || C.sim) { pctx.fillStyle = '#141a26'; pctx.fillRect(0, 0, W, H); }
+  if (!frame) return;
+  const lw = Math.max(2, W / 90);
+  if (frame.pose) {
+    const n = frame.pose.norm;
+    pctx.strokeStyle = acc; pctx.lineWidth = lw; pctx.lineCap = 'round';
+    pctx.beginPath();
+    for (const [a, b] of POSE_CONN) {
+      if ((n[a].visibility ?? 1) < 0.4 || (n[b].visibility ?? 1) < 0.4) continue;
+      pctx.moveTo(n[a].x * W, n[a].y * H); pctx.lineTo(n[b].x * W, n[b].y * H);
+    }
+    pctx.stroke();
+    pctx.fillStyle = '#fff';
+    for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+      if ((n[i].visibility ?? 1) < 0.4) continue;
+      pctx.beginPath(); pctx.arc(n[i].x * W, n[i].y * H, lw * 1.1, 0, 7); pctx.fill();
+    }
+  }
+  if (frame.hands) for (const s of SIDES) {
+    const h = frame.hands[s]; if (!h) continue;
+    const n = h.norm;
+    pctx.strokeStyle = '#fff'; pctx.lineWidth = lw * 0.6; pctx.beginPath();
+    for (const [a, b] of HAND_CONN) { pctx.moveTo(n[a].x * W, n[a].y * H); pctx.lineTo(n[b].x * W, n[b].y * H); }
+    pctx.stroke();
+  }
+}
+
+/* ================= recording ================= */
+const recCv = document.createElement('canvas'), rctx = recCv.getContext('2d');
+let recorder = null, chunks = [], recStart = 0, recMime = '', recURL = null, recBlob = null, counting = false;
+const REC_MAX = 60;
+function pickMime() {
+  const list = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4;codecs=avc1', 'video/mp4'];
+  return list.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+function composite() {
+  const W = recCv.width, H = recCv.height, sx = W / innerWidth;
+  rctx.drawImage(canvas, 0, 0, W, H);
+  if (!pip.classList.contains('off')) {
+    const r = pip.getBoundingClientRect();
+    const x = r.left * sx, y = r.top * sx, w = r.width * sx, h = (r.width / pipAspect) * sx;
+    rctx.save();
+    rctx.beginPath(); rctx.roundRect ? rctx.roundRect(x, y, w, h, 14 * sx) : rctx.rect(x, y, w, h); rctx.clip();
+    rctx.translate(x + w, y); rctx.scale(-1, 1);
+    if (camOn && video.readyState >= 2) rctx.drawImage(video, 0, 0, w, h); else { rctx.fillStyle = '#141a26'; rctx.fillRect(0, 0, w, h); }
+    rctx.drawImage(pipCv, 0, 0, w, h);
+    rctx.restore();
+    rctx.strokeStyle = 'rgba(255,255,255,.35)'; rctx.lineWidth = 2 * sx;
+    rctx.beginPath(); rctx.roundRect ? rctx.roundRect(x, y, w, h, 14 * sx) : rctx.rect(x, y, w, h); rctx.stroke();
+  }
+  rctx.font = `900 ${Math.round(18 * sx)}px "Noto Sans TC", sans-serif`;
+  rctx.fillStyle = 'rgba(255,255,255,.75)'; rctx.textBaseline = 'bottom';
+  rctx.fillText('替身機器人', 16 * sx, H - 14 * sx);
+}
+function startRec() {
+  recMime = pickMime();
+  if (!recMime || !canvas.captureStream) { hint('這個瀏覽器不支援錄影，請改用 Chrome 或新版 Safari。'); return; }
+  const scale = Math.min(1, 1280 / Math.max(innerWidth, innerHeight)) * Math.min(devicePixelRatio, 2);
+  recCv.width = Math.round(innerWidth * scale / 2) * 2; recCv.height = Math.round(innerHeight * scale / 2) * 2;
+  composite();
+  const stream = recCv.captureStream(30);
+  recorder = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: 6e6 });
+  chunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = showResult;
+  recorder.start(500);
+  recStart = performance.now();
+  $('recBtn').classList.add('going'); $('recPill').classList.remove('hide');
+}
+function stopRec() {
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  $('recBtn').classList.remove('going'); $('recPill').classList.add('hide');
+}
+function countdown() {
+  counting = true; const el = $('count'); let n = 3;
+  el.classList.remove('hide'); el.textContent = n;
+  const iv = setInterval(() => {
+    n--;
+    if (n > 0) { el.textContent = n; return; }
+    clearInterval(iv); el.classList.add('hide'); counting = false; startRec();
+  }, 1000);
+}
+function showResult() {
+  const type = recMime.split(';')[0];
+  recBlob = new Blob(chunks, { type });
+  if (recURL) URL.revokeObjectURL(recURL);
+  recURL = URL.createObjectURL(recBlob);
+  const v = $('resVid'); v.src = recURL; v.play().catch(() => {});
+  const secs = Math.round((performance.now() - recStart) / 1000);
+  $('resInfo').textContent = `${secs} 秒・${(recBlob.size / 1048576).toFixed(1)} MB・${type === 'video/webm' ? 'WebM' : 'MP4（這台裝置不支援 WebM）'}`;
+  const file = new File([recBlob], fileName(), { type });
+  $('resShare').classList.toggle('hide', !(navigator.canShare && navigator.canShare({ files: [file] })));
+  $('result').classList.remove('hide');
+}
+const fileName = () => {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `替身機器人_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${recMime.includes('mp4') ? 'mp4' : 'webm'}`;
+};
+$('resSave').onclick = () => { const a = document.createElement('a'); a.href = recURL; a.download = fileName(); document.body.appendChild(a); a.click(); a.remove(); };
+$('resShare').onclick = async () => { try { await navigator.share({ files: [new File([recBlob], fileName(), { type: recBlob.type })], title: '替身機器人' }); } catch (e) {} };
+$('resClose').onclick = () => { $('resVid').pause(); $('result').classList.add('hide'); };
+$('recBtn').onclick = () => {
+  if (counting) return;
+  if (recorder && recorder.state === 'recording') stopRec(); else countdown();
+};
+
+/* ================= UI ================= */
+let hintTimer = 0;
+function hint(t, ms = 3500) { const h = $('hint'); h.textContent = t; h.classList.remove('hide'); clearTimeout(hintTimer); if (ms) hintTimer = setTimeout(() => h.classList.add('hide'), ms); }
+$('pipBtn').onclick = e => { const off = pip.classList.toggle('off'); e.currentTarget.classList.toggle('on', !off); };
+$('handBtn').onclick = e => {
+  fingerOn = !fingerOn; e.currentTarget.classList.toggle('on', fingerOn);
+  hint(fingerOn ? '手指同步：開' : '手指同步：關（比較省電、比較順）', 2000);
+};
+$('viewBtn').onclick = () => { frameView(true); resetHeadCal(); if (camOn) hint('視角已重設；頭擺正看鏡頭 1 秒，重新校正頭部', 2500); };
+let accIdx = 0;
+$('colorBtn').onclick = () => { accIdx = (accIdx + 1) % ACCENTS.length; setAccent(ACCENTS[accIdx]); };
+
+/* ================= dual camera: optional side phone (single camera keeps working without it) ================= */
+let dual = null;
+const DUAL_TIP = $('dualSetupTxt').textContent;
+if (window.RTCPeerConnection && !/[?&]nodual/.test(location.search)) {
+  import('./dualcam.js').then(({ createDualCam }) => {
+    dual = createDualCam({
+      isCameraOn: () => camOn,
+      buttons: [$('dualBtn'), $('dualSetupBtn')],
+      el: {
+        dialog: $('dualDlg'), qr: $('dualQr'), code: $('dualCode'), link: $('dualLink'), state: $('dualState'),
+        tabs: [...document.querySelectorAll('#dualDlg [data-slot]')], realign: $('dualRealign'), disconnect: $('dualStop'), close: $('dualClose'),
+        sidePips: $('sidePips'), sideShow: $('sideShow'), anchor: pip,
+      },
+      onStatus: st => {   // st.cams: 1 = only the front camera, 2 = front + one side phone, 3 = front + both
+        $('dualPill').classList.toggle('hide', !st.text);
+        $('dualDot').className = 'dot ' + st.cls; $('dualTxt').textContent = st.text;
+        $('cDual').textContent = st.connected ? '● ' + st.short : ''; $('cDual').className = st.cls;
+        $('dualSetupBtn').textContent = st.connected ? '側拍手機：已連線' : '連線側拍手機（選用）';
+        $('dualSetupTxt').textContent = st.connected ? st.text : DUAL_TIP;
+      },
+    });
+    window.__dual = dual;
+    $('dualBtn').classList.remove('hide'); $('dualField').classList.remove('hide');
+  }).catch(e => console.warn('side camera unavailable', e));
+}
+
+let shownBody = '', shownHands = -1;
+function updateStatus() {
+  const ls = camOn ? personLock.status(performance.now()) : { state: 'none', others: 0 };
+  const lost = ls.state === 'lost' && ls.lostMs > 600;
+  const bodyKey = (C.active ? 'c' : '') + status.body + (lost ? 'L' : '') + ls.others;
+  if (bodyKey !== shownBody) {
+    shownBody = bodyKey;
+    const map = C.active ? { full: ['ok', '偵測到長輩'], upper: ['ok', '偵測到長輩'], none: ['', '看不到長輩，請調整鏡頭'] }
+      : { full: ['ok', '全身同步中'], upper: ['warn', '上半身模式'], none: ['', '找不到人，請退後一點'] };
+    let [cls, txt] = map[status.body];
+    if (lost) { cls = 'warn'; txt = C.active ? '看不到正在做的長輩（其他人不會被計分）' : '鎖定的人離開了，4 秒後改跟新的人'; }
+    else if (ls.others > 0 && ls.state === 'locked') txt += `・已忽略其他 ${ls.others} 人`;
+    $('bodyDot').className = 'dot ' + cls; $('bodyTxt').textContent = txt;
+    $('cDet').textContent = '● ' + txt; $('cDet').className = cls;
+  }
+  const hc = fingerOn ? status.hands : -1;
+  if (hc !== shownHands) {
+    shownHands = hc;
+    $('handDot').className = 'dot ' + (hc > 0 ? 'ok' : '');
+    $('handTxt').textContent = hc < 0 ? '手指：關' : hc > 0 ? `手指：抓到 ${hc} 隻手` : '手指：舉手靠近一點';
+  }
+}
+
+function enter() {
+  $('intro').classList.add('hide');
+  sizePip(); frameView(true);
+  hint(demo ? '示範模式：拖曳畫面轉視角，也可以試錄影' : '往後站，讓鏡頭看到全身；坐著只拍上半身也可以', 6000);
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+}
+async function startCamera(btn, msg) {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return false; }
+  btn.disabled = true; btn.textContent = '開啟相機…'; msg.textContent = '';
+  try {
+    const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const modelP = loadModels();
+    video.srcObject = await camP; await video.play();
+    pipAspect = (video.videoWidth || 4) / (video.videoHeight || 3);
+    btn.textContent = '載入 AI 模型…';
+    [pose, hands] = await modelP;
+    camOn = true; demo = false; video.classList.remove('hide'); $('pipTag').textContent = '你';
+    return true;
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '再試一次';
+    msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
+    return false;
+  }
+}
+$('start').onclick = async () => { if (await startCamera($('start'), $('msg'))) enter(); };
+$('demo').onclick = () => { demo = true; camOn = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '示範'; enter(); };
+
+/* ================= coach mode: robot demonstrates, elder follows, system scores ================= */
+const D = 180 / Math.PI;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const SIDE_NAME = { 1: '右', [-1]: '左' };
+const NUM_ZH = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十'];
+const COACH_KEY = 'avatarCoach.v1';
+
+// chair for seated exercises (seat top at 0.44 m, where the seated robot's pelvis rests)
+const chair = new THREE.Group(); chair.visible = false; scene.add(chair);
+mesh(new RoundedBoxGeometry(0.46, 0.05, 0.42, 2, 0.02), matJoint, chair, [0, 0.415, 0]);
+mesh(new RoundedBoxGeometry(0.46, 0.4, 0.04, 2, 0.02), matJoint, chair, [0, 0.65, -0.2]);
+for (const x of [-0.2, 0.2]) for (const z of [-0.18, 0.18]) mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 8), matJoint, chair, [x, 0.2, z]);
+
+/* ---------- puppet: builds MediaPipe-style landmarks from joint angles, fed to the same solver ---------- */
+const DOWN = V3(0, -1, 0);
+const RX = a => new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), a);
+const RY = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), a);
+const RZ = a => new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), a);
+const LAP = { flex: 0.06, abd: 0.02, elbow: 1.0, pro: 1.5 };            // hands resting on the thighs, palms down
+const SIT = () => ({ seat: 1, arm: { 1: { ...LAP }, [-1]: { ...LAP } }, leg: { 1: { hip: 1.57, knee: 1.57, abd: 0.12 }, [-1]: { hip: 1.57, knee: 1.57, abd: 0.12 } } });
+const HANG = { flex: 0.05, abd: 0.1, elbow: 0.15, pro: 0 };            // arms by the sides, palms facing the body
+const STAND = () => ({ seat: 0, arm: { 1: { ...HANG }, [-1]: { ...HANG } }, leg: { 1: { hip: 0, knee: 0, abd: 0.05 }, [-1]: { hip: 0, knee: 0, abd: 0.05 } } });
+const bothArms = (o, a) => { o.arm[1] = { ...a }; o.arm[-1] = { ...a }; return o; };
+// arms folded across the chest (hands to the opposite shoulders): humerus internally rotated; left forearm sits just below the right
+const crossArms = o => { o.arm[1] = { flex: 0.95, abd: -0.1, elbow: 1.95, er: -1.55, pro: 0.3 }; o.arm[-1] = { flex: 0.82, abd: -0.1, elbow: 2.0, er: -1.5, pro: 0.3 }; return o; };
+function puppet(o) {
+  const P = new Array(33);
+  const tq = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.flex || 0, o.rot || 0, -(o.bend || 0), 'YXZ'));
+  const T = v => v.applyQuaternion(tq);
+  const up = T(V3(0, 1, 0)), tx = T(V3(1, 0, 0)), tz = T(V3(0, 0, 1));
+  P[24] = V3(0.1, 0, 0); P[23] = V3(-0.1, 0, 0);
+  const sh = up.clone().multiplyScalar(0.5);
+  P[12] = sh.clone().addScaledVector(tx, 0.18); P[11] = sh.clone().addScaledVector(tx, -0.18);
+  const neck = up.clone().multiplyScalar(0.58);
+  P[0] = neck.clone().addScaledVector(up, 0.09).addScaledVector(tz, 0.1);
+  P[8] = neck.clone().addScaledVector(up, 0.11).addScaledVector(tx, 0.075);
+  P[7] = neck.clone().addScaledVector(up, 0.11).addScaledVector(tx, -0.075);
+  for (let i = 1; i <= 6; i++) P[i] = P[0].clone().addScaledVector(up, 0.03).addScaledVector(tx, (i <= 3 ? -1 : 1) * 0.015 * ((i - 1) % 3 + 1));
+  P[9] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, -0.02); P[10] = P[0].clone().addScaledVector(up, -0.04).addScaledVector(tx, 0.02);
+  for (const s of SIDES) {
+    // arm chain from the anatomical position (arm hanging, thumb forward):
+    // flex = forward raise, abd = side raise, hab = horizontal abduction, er = external(+)/internal(−) rotation of the humerus,
+    // elbow = flexion, pro = forearm pronation(+)/supination(−)
+    const a = o.arm[s], L = PL[s];
+    const Rup = tq.clone().multiply(RY(s * (a.hab || 0))).multiply(RZ(s * (a.abd || 0))).multiply(RX(-(a.flex || 0)));
+    const d1 = DOWN.clone().applyQuaternion(Rup);
+    const fh = DOWN.clone().applyQuaternion(RX(-(a.elbow || 0)));
+    const d2 = fh.clone().applyQuaternion(Rup);
+    const tv = V3(0, 0, 1).applyQuaternion(RX(-(a.elbow || 0))).applyAxisAngle(fh, s * (a.pro || 0)).applyQuaternion(Rup);
+    if (a.er) { const q = new THREE.Quaternion().setFromAxisAngle(d1, -s * a.er); d2.applyQuaternion(q); tv.applyQuaternion(q); }
+    P[L.el] = P[L.sh].clone().addScaledVector(d1, 0.28);
+    P[L.wr] = P[L.el].clone().addScaledVector(d2, 0.26);
+    P[L.ix] = P[L.wr].clone().addScaledVector(d2, 0.08).addScaledVector(tv, 0.03);
+    P[L.pk] = P[L.wr].clone().addScaledVector(d2, 0.07).addScaledVector(tv, -0.03);
+    P[s === 1 ? 22 : 21] = P[L.wr].clone().addScaledVector(d2, 0.03).addScaledVector(tv, 0.05);
+    const g = o.leg[s];
+    const lq = RZ(s * (g.abd || 0) + (o.tilt || 0));
+    const bend = lq.clone().multiply(RX(-(g.hip - g.knee)));
+    const th = DOWN.clone().applyQuaternion(lq.clone().multiply(RX(-g.hip)));
+    const sn = DOWN.clone().applyQuaternion(bend);
+    const fd = V3(0, -0.35, 1).applyQuaternion(bend).normalize();
+    P[L.kn] = P[L.hip].clone().addScaledVector(th, 0.42);
+    P[L.an] = P[L.kn].clone().addScaledVector(sn, 0.42);
+    P[L.ft] = P[L.an].clone().addScaledVector(fd, 0.15);
+    P[L.hl] = P[L.an].clone().addScaledVector(fd, -0.05).add(V3(0, -0.04, 0));
+  }
+  const sx = o.shift || 0, hh = 0.09 - Math.min(P[27].y, P[28].y); // hip height above the floor
+  return {
+    puppet: true,
+    rootZ: o.anchor != null ? o.anchor - (P[27].z + P[28].z) / 2 : null,
+    pose: {
+      world: P.map(v => ({ x: -v.x, y: -v.y, z: -v.z, visibility: 0.99 })),
+      norm: P.map(v => ({ x: 0.5 - (v.x + sx) * 0.32, y: 0.78 - (v.y + hh) * 0.32, z: 0, visibility: 0.99 })),
+    }, hands: null,
+  };
+}
+
+/* ---------- live geometry of the elder ---------- */
+const coachBank = makeBank(33, 1.4, 0.7);
+const coachNBank = Array.from({ length: 66 }, () => new OneEuro(1.6, 0.8));
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const wrap = a => ((a + 540) % 360) - 180;
+function geo(frame, dt) {
+  if (!frame || !frame.pose) return null;
+  const W = toThree(frame.pose.world, coachBank, dt);
+  const N = frame.pose.norm.map((p, i) => ({ x: coachNBank[i * 2].f(p.x * pipAspect, dt), y: coachNBank[i * 2 + 1].f(p.y, dt) }));
+  const v = frame.pose.norm.map(p => p.visibility ?? 1);
+  return { W, N, v, d3: !!frame.pose.fused, cams: 1 + (frame.pose.fused || 0) };
+}
+// 3D joint angles from world landmarks — trustworthy only when the side phone is fused in (front/back depth)
+const vec = (G, a, b) => G.W[b].clone().sub(G.W[a]);
+const G3 = {
+  shW: G => G.W[11].distanceTo(G.W[12]),
+  knee: (G, s) => { const L = PL[s]; return 180 - vec(G, L.kn, L.hip).angleTo(vec(G, L.kn, L.an)) * D; },          // knee flexion, 0 = straight
+  thigh: (G, s) => { const L = PL[s]; return Math.asin(clamp(vec(G, L.hip, L.kn).normalize().y, -1, 1)) * D; },     // thigh elevation above horizontal
+  hip: (G, s) => { const L = PL[s]; const tr = G.W[11].clone().add(G.W[12]).sub(G.W[23]).sub(G.W[24]); return tr.angleTo(vec(G, L.hip, L.kn)) * D; }, // trunk–thigh angle, 180 = upright
+  avg: (f, G) => (f(G, 1) + f(G, -1)) / 2,
+};
+const G_ = {
+  shW: G => dist2(G.N[11], G.N[12]),
+  torso: G => dist2(mid(G.N[11], G.N[12]), mid(G.N[23], G.N[24])),
+  lat: G => { const s = mid(G.N[11], G.N[12]), h = mid(G.N[23], G.N[24]); return Math.atan2(s.x - h.x, h.y - s.y) * D; },
+  sag: G => { const u = G.W[11].clone().add(G.W[12]).sub(G.W[23]).sub(G.W[24]); return Math.atan2(u.z, u.y) * D; },
+  yaw: (G, a, b) => { const v = G.W[a].clone().sub(G.W[b]); return Math.atan2(v.z, v.x) * D; },
+  twist: G => wrap(G_.yaw(G, 12, 11) - G_.yaw(G, 24, 23)),
+  hip: G => mid(G.N[23], G.N[24]),
+  elev: (G, s) => { const L = PL[s]; const down = G.W[23].clone().add(G.W[24]).sub(G.W[11]).sub(G.W[12]); return G.W[L.el].clone().sub(G.W[L.sh]).angleTo(down) * D; },
+  // 上臂往「外側」的分量（以靜止時上臂長為 1）：往前抬 ≈ 0、往旁邊抬到肩高 ≈ 1。分得出前舉還是側舉
+  // 只用左右方向（肩膀連線），不靠單鏡頭最不準的前後深度
+  armOut: (G, s, B0) => { const L = PL[s], other = s === 1 ? PL[-1] : PL[1];
+    const out = G.W[L.sh].clone().sub(G.W[other.sh]).normalize();
+    return G.W[L.el].clone().sub(G.W[L.sh]).dot(out) / B0.uarm[s]; },
+  elbow: (G, s) => { const L = PL[s]; return 180 - G.W[L.sh].clone().sub(G.W[L.el]).angleTo(G.W[L.wr].clone().sub(G.W[L.el])) * D; },
+  ear: (G, s) => (G.N[PL[s].sh].y - G.N[s === 1 ? 8 : 7].y) / G_.shW(G),
+  legAng: (G, s) => { const L = PL[s]; return Math.atan2(G.N[L.an].x - G.N[L.hip].x, G.N[L.an].y - G.N[L.hip].y) * D; },
+};
+function captureBase(samples) {
+  const avg = f => { const a = samples.map(f).filter(Number.isFinite); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN; };
+  const B0 = {
+    n: samples.length, shW: avg(G_.shW), torso: avg(G_.torso), lat: avg(G_.lat), sag: avg(G_.sag),
+    hipYaw: avg(G => G_.yaw(G, 24, 23)), twist: avg(G_.twist), hipX: avg(G => G_.hip(G).x), hipY: avg(G => G_.hip(G).y),
+    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {}, uarm: {}, shinX: {}, shinZ: {},
+  };
+  for (const s of SIDES) B0.uarm[s] = avg(G => G.W[PL[s].el].distanceTo(G.W[PL[s].sh])) || 0.28;
+  for (const s of SIDES) {
+    const L = PL[s];
+    B0.shin[s] = avg(G => G.N[L.an].y - G.N[L.kn].y);
+    B0.kneeY[s] = avg(G => G.N[L.kn].y); B0.ankleY[s] = avg(G => G.N[L.an].y);
+    B0.ear[s] = avg(G => G_.ear(G, s)); B0.legAng[s] = avg(G => G_.legAng(G, s));
+    B0.shinX[s] = avg(G => G.N[L.an].x - G.N[L.kn].x);   // 小腿左右偏（看小腿有沒有往旁邊甩）
+    B0.shinZ[s] = avg(G => G.W[L.an].z - G.W[L.kn].z);   // 腳踝在膝蓋前後多少（看腳有沒有往後縮）
+  }
+  B0.hipTilt = avg(G => G.N[23].y - G.N[24].y);          // 骨盆左右高低（看是不是只彎一隻腳）
+  B0.trunk = avg(G => G_.torso(G) / G_.shW(G));          // 軀幹看起來多長（看有沒有彎腰／站直）
+  B0.shinAvg = (B0.shin[1] + B0.shin[-1]) / 2;
+  B0.legLen = avg(G => (G.N[27].y + G.N[28].y) / 2 - G_.hip(G).y);
+  // 3D baselines (used when the side phone is fused)
+  B0.d3 = samples.filter(G => G.d3).length / samples.length;
+  B0.shW3 = avg(G3.shW); B0.knee3 = {}; B0.thigh3 = {}; B0.hip3 = {};
+  for (const s of SIDES) { B0.knee3[s] = avg(G => G3.knee(G, s)); B0.thigh3[s] = avg(G => G3.thigh(G, s)); B0.hip3[s] = avg(G => G3.hip(G, s)); }
+  B0.kneeAvg3 = avg(G => G3.avg(G3.knee, G)); B0.hipAvg3 = avg(G => G3.avg(G3.hip, G));
+  return B0;
+}
+
+/* ---------- exercise library ---------- */
+// mode: both = two sides together (symmetry scored) · alt = sides take turns · single = one whole-body value · balance = hold time
+// adv: 進階動作——設定頁預設收起來（單鏡頭較不準、和其他動作重疊，或站姿平衡在日照需要人顧）
+const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
+const EX = [
+  { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeSide'],
+    robot: p => bothArms(SIT(), { flex: lerp(0.06, 2.6, p), abd: lerp(0.02, 0.12, p), elbow: lerp(1.0, 0.08, Math.min(1, p * 1.6)), pro: lerp(1.5, 0, Math.min(1, p * 1.6)) }) },
+  { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
+    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeFront'],
+    robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
+  { id: 'chest_open', adv: true, cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
+    need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
+    val3: (G, s, B0) => G.W[15].distanceTo(G.W[16]) / B0.shW3,
+    robot: p => bothArms(SIT(), { flex: 1.5, abd: 0, hab: lerp(0.08, 1.3, p), elbow: 0.1, pro: 0 }) },
+  { id: 'curl', adv: true, cat: 'upper', name: '坐姿彎舉', pos: 'sit', mode: 'both', unit: '°', def: 110, start: 20, cam: '正面', tip: '手臂垂在身體兩側，手肘彎起來把手帶到肩膀',
+    need: [11, 12, 13, 14, 15, 16], comps: ['shrug', 'sag'], val: (G, s) => G_.elbow(G, s), w3: true,
+    robot: p => bothArms(SIT(), { flex: 0.08, abd: 0.12, elbow: lerp(0.12, 2.25, p), pro: -1.45 }) },
+  { id: 'trunk_rot', adv: true, cat: 'trunk', name: '坐姿轉身', pos: 'sit', mode: 'alt', unit: '°', def: 30, start: 0, cam: '正面，拍到大腿', tip: '雙手抱胸，屁股不動，上半身轉向一側',
+    need: [11, 12, 23, 24], comps: ['pelvisRot', 'lat'], val: (G, s, B0) => -s * wrap(G_.twist(G) - B0.twist), w3: true,
+    robot: (p, s) => Object.assign(crossArms(SIT()), { rot: s * 0.6 * p }) },
+  { id: 'side_bend', cat: 'trunk', name: '坐姿側彎', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面', tip: '坐直，身體往一側彎，手往地板方向滑',
+    need: [11, 12, 23, 24], comps: ['sag'], val: (G, s, B0) => -s * (G_.lat(G) - B0.lat),
+    robot: (p, s) => { const o = bothArms(SIT(), { flex: 0.03, abd: 0.12, elbow: 0.1, pro: 0 }); o.bend = s * 0.42 * p; return o; } },
+  { id: 'forward_reach', adv: true, cat: 'trunk', name: '前彎摸膝', pos: 'sit', mode: 'single', unit: '°', def: 35, start: 0, cam: '正面或斜前方', tip: '雙手沿著大腿往前滑到膝蓋，再坐回來',
+    need: [11, 12, 23, 24], comps: ['lat'],
+    val: (G, s, B0) => Math.max(Math.acos(clamp(G_.torso(G) / B0.torso, 0, 1)) * D, Math.abs(G_.sag(G) - B0.sag)),
+    val3: (G, s, B0) => Math.abs(G_.sag(G) - B0.sag),   // trunk flexion straight from 3D
+    robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.06, 1.3, p), abd: 0.02, elbow: lerp(1.0, 0.2, p), pro: 1.5 }), { flex: 0.6 * p }) },   // arm angles are relative to the trunk: hands slide along the thighs to the knees
+  { id: 'knee_ext', cat: 'lower', name: '坐姿伸膝', pos: 'sit', mode: 'alt', unit: '°', def: 60, start: 0, cam: '正面，拍到腳', tip: '坐著把小腿往前踢直，停一下再放下',
+    need: [25, 26, 27, 28], comps: ['sag'], form: ['shinOut', 'tuckBack'], val: (G, s, B0) => Math.acos(clamp((G.N[PL[s].an].y - G.N[PL[s].kn].y) / B0.shin[s], 0, 1)) * D,
+    val3: (G, s, B0) => B0.knee3[s] - G3.knee(G, s),   // knee extension = drop in knee flexion
+    robot: (p, s) => { const o = SIT(); o.leg[s].knee = lerp(1.57, 0.12, p); return o; } },
+  { id: 'march', cat: 'lower', name: '坐姿抬膝', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面，拍到腳', tip: '坐著把膝蓋往上抬，像原地踏步',
+    need: [25, 26, 27, 28], comps: ['sag'], form: ['leanBack'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
+    val3: (G, s, B0) => B0.hip3[s] - G3.hip(G, s),   // 髖屈曲增加＝大腿和軀幹的夾角變小；身體往後倒不算
+    robot: (p, s) => { const o = SIT(); o.leg[s].hip = o.leg[s].knee = lerp(1.57, 2.0, p); return o; } },   // shin stays vertical, foot lifts straight up
+  { id: 'sit_stand', cat: 'stand', name: '坐到站', pos: 'sit', mode: 'single', unit: '%', def: 100, start: 0, cam: '斜前方，全身入鏡', tip: '身體前傾、雙手抱胸，站起來再慢慢坐下',
+    need: [23, 24, 25, 26], comps: ['handKnee', 'hipShift'], form: ['notUpright'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
+    // 3D: half knee extension progress, half hip extension progress (100% = knees straight and trunk upright over the thighs)
+    val3: (G, s, B0) => 50 * ((B0.kneeAvg3 - G3.avg(G3.knee, G)) / Math.max(B0.kneeAvg3 - 5, 20) + (G3.avg(G3.hip, G) - B0.hipAvg3) / Math.max(175 - B0.hipAvg3, 20)),
+    robot: p => { const o = crossArms(SIT()); o.anchor = 0.42; const e = smooth(p);
+      for (const s of SIDES) { o.leg[s].hip = o.leg[s].knee = lerp(1.57, 0, e); o.leg[s].abd = lerp(0.12, 0.05, e); } o.flex = 0.6 * Math.sin(Math.PI * Math.min(1, p * 1.15)); return o; } },
+  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '雙手往前平舉保持平衡（或扶椅背），屁股往後坐、膝蓋微彎，再站直',
+    need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], form: ['oneLeg', 'hinge'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
+    val3: (G, s, B0) => G3.avg(G3.knee, G) - B0.kneeAvg3,   // knee flexion straight from 3D
+    robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 1.3, p), abd: 0.08, elbow: 0.1, pro: lerp(0, 1.5, p) }); o.anchor = 0; for (const s of SIDES) { o.leg[s].hip = 0.8 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.4 * p; return o; } },
+  { id: 'side_leg', adv: true, cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
+    need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: (G, s, B0) => -s * (G_.legAng(G, s) - B0.legAng[s]),
+    robot: (p, s) => { const o = STAND(); o.leg[s].abd = lerp(0.05, 0.55, p); o.bend = -s * 0.05 * p; return o; } },
+  { id: 'weight_shift', adv: true, cat: 'stand', name: '重心左右移', pos: 'stand', mode: 'alt', unit: '%肩寬', def: 30, start: 0, cam: '正面，全身入鏡', tip: '雙腳打開與肩同寬，身體保持直立，骨盆移到一側',
+    need: [11, 12, 23, 24], comps: ['lat'], val: (G, s, B0) => -s * (G_.hip(G).x - B0.hipX) / B0.shW * 100,
+    robot: (p, s) => { const o = STAND(); for (const t of SIDES) o.leg[t].abd = 0.12; o.tilt = -s * 0.16 * p; o.shift = s * 0.1 * p; return o; } },
+  { id: 'single_leg', adv: true, cat: 'stand', name: '單腳站', pos: 'stand', mode: 'balance', unit: '秒', def: 10, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背，一隻腳抬離地面，盡量站穩',
+    need: [23, 24, 25, 26, 27, 28], comps: ['lat'], val: () => 0,
+    robot: (p, s) => { const o = bothArms(STAND(), { flex: 0.05, abd: lerp(0.1, 0.4, p), elbow: 0.2, pro: 0 }); o.anchor = 0; o.leg[s].hip = 0.45 * p; o.leg[s].knee = 1.0 * p; return o; } },
+];
+const EXM = Object.fromEntries(EX.map(e => [e.id, e]));
+const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃', pelvisRot: '骨盆跟著轉', handKnee: '手撐膝蓋', hipShift: '重心偏一側', valgus: '膝蓋內夾' };
+// 做錯動作：判斷到就這下最多算「未完成」、記入代償、語音提醒一次（每組一次），下面的進度條也不會跑
+//   bad(G, B0, 側, 3D) → true 做錯／false 做對／null 這一刻不判斷
+//   minProg：那一側做到目標的幾成才開始判斷；only2d：有側拍 3D 時角度本身就不會被騙，不用另外判斷
+// 抬手方向：上臂抬到 50–130° 之間才判斷（太低、太高時前舉和側舉看起來差不多）
+//   前舉：往外分量 > 0.6（約偏離正前方 37° 以上，連「肩胛平面」斜前舉都還算對）就算變成側舉
+//   側舉：往外分量 < 0.45（約偏到正前方 27° 以內）就算變成前舉
+const planeRange = (el) => el >= 50 && el <= 130;
+const trunkLen = (G, B0) => (G_.torso(G) / G_.shW(G)) / B0.trunk;   // 1 = 跟預備時一樣直；身體前彎 45° 約 0.7
+const FORM = {
+  planeSide: { name: '方向不對（變成側舉）', say: '手往正前方抬，不是往旁邊。',
+    bad: (G, B0, t) => planeRange(G_.elev(G, t)) ? G_.armOut(G, t, B0) > 0.6 : null },
+  planeFront: { name: '方向不對（變成前舉）', say: '手往兩側打開，不是往前。',
+    bad: (G, B0, t) => planeRange(G_.elev(G, t)) ? G_.armOut(G, t, B0) < 0.45 : null },
+  // 坐姿伸膝（單鏡頭只看小腿「看起來變短」，往旁邊甩、往後縮也會變短）
+  shinOut: { name: '小腿往旁邊甩', say: '小腿往正前方踢直，不要往旁邊甩。', only2d: true, minProg: 0.4,
+    bad: (G, B0, t) => Math.abs(G.N[PL[t].an].x - G.N[PL[t].kn].x - B0.shinX[t]) / B0.shin[t] > 0.6 },
+  tuckBack: { name: '腳往後縮', say: '小腿往前踢直，不是往椅子底下縮。', only2d: true, minProg: 0.4,
+    bad: (G, B0, t) => G.W[PL[t].an].z - G.W[PL[t].kn].z - B0.shinZ[t] < -0.05 },
+  // 坐姿抬膝：身體往後倒，膝蓋也會跟著抬高
+  leanBack: { name: '身體往後倒', say: '身體坐直，用大腿把膝蓋抬起來。', only2d: true, minProg: 0.4,
+    bad: (G, B0) => G_.sag(G) - B0.sag < -12 },
+  // 坐到站：屁股抬高了但身體還彎著
+  notUpright: { name: '沒有站直', say: '站起來以後，身體挺直。', only2d: true, minProg: 0.8,
+    bad: (G, B0) => trunkLen(G, B0) < 0.7 },
+  // 扶椅微蹲：只彎一隻腳（骨盆一邊低），或只彎腰、膝蓋沒彎
+  oneLeg: { name: '只彎一隻腳', say: '兩邊膝蓋一起彎。', minProg: 0.4,
+    bad: (G, B0, t, d3) => { if (d3) { const r = G3.knee(G, 1) - B0.knee3[1], l = G3.knee(G, -1) - B0.knee3[-1], d = Math.abs(r - l); return d > 25 && d > 0.5 * Math.max(r, l); }
+      return Math.abs(G.N[23].y - G.N[24].y - B0.hipTilt) / B0.shW > 0.15; } },
+  hinge: { name: '只彎腰沒蹲', say: '膝蓋要彎、屁股往後坐，不是只彎腰。', only2d: true, minProg: 0.4,
+    bad: (G, B0) => trunkLen(G, B0) < 0.6 },
+};
+for (const [k, f] of Object.entries(FORM)) COMP_NAME[k] = f.name;
+const COMP = {
+  shrug: (G, B0, s) => (s ? [s] : SIDES).some(t => G_.ear(G, t) < B0.ear[t] * 0.65),
+  lat: (G, B0) => Math.abs(G_.lat(G) - B0.lat) > 12,
+  sag: (G, B0) => Math.abs(G_.sag(G) - B0.sag) > 15,
+  pelvisRot: (G, B0) => Math.abs(wrap(G_.yaw(G, 24, 23) - B0.hipYaw)) > 15,
+  handKnee: (G, B0) => SIDES.some(t => use3(G, B0) ? G.W[PL[t].wr].distanceTo(G.W[PL[t].kn]) / B0.shW3 < 0.45 : dist2(G.N[PL[t].wr], G.N[PL[t].kn]) / B0.shW < 0.45),
+  hipShift: (G, B0) => Math.abs(G_.hip(G).x - B0.hipX) / B0.shW > 0.25,
+  valgus: G => dist2(G.N[25], G.N[26]) / Math.max(dist2(G.N[27], G.N[28]), 1e-3) < 0.75,
+};
+const W_SCORE = { rom: 0.4, q: 0.25, t: 0.2, sym: 0.15 };
+// 3D values only when this frame is fused AND the set's resting baseline was captured with the side phone
+const use3 = (G, B0) => G.d3 && B0.d3 > 0.5;
+const benefits3 = e => !!(e.val3 || e.w3);
+
+/* ---------- storage ---------- */
+function loadStore() { try { return JSON.parse(localStorage.getItem(COACH_KEY)) || { elders: {}, last: '' }; } catch (e) { return { elders: {}, last: '' }; } }
+function saveStore(st) { try { localStorage.setItem(COACH_KEY, JSON.stringify(st)); } catch (e) {} }
+function elderRec(st, name) { return st.elders[name] || (st.elders[name] = { targets: {}, plan: null, sessions: [] }); }
+
+/* ---------- speech (built into the browser, no API) ---------- */
+let voiceOn = true, zhVoice = null;
+function pickVoice() { const vs = speechSynthesis.getVoices(); zhVoice = vs.find(v => /zh[-_]TW/i.test(v.lang)) || vs.find(v => /^zh/i.test(v.lang)) || null; }
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(t, cut = true) {
+  if (!voiceOn || !('speechSynthesis' in window)) return;
+  if (cut) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-TW'; u.rate = 0.95; if (zhVoice) u.voice = zhVoice;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- session engine ---------- */
+const C = { active: false, sim: /[?&]sim/.test(location.search), simDual: /[?&]dual(=|&|$)/.test(location.search) ? +((location.search.match(/[?&]dual=(\d)/) || [])[1] || 1) : 0, speed: +((location.search.match(/speed=(\d+)/) || [])[1] || 1) }; // ?sim = simulated elder for testing (&dual = pretend the side phone is fused)
+const repCurve = (u, bal) => bal ? (u < bal.r ? smooth(u / bal.r) : u < 1 - bal.r ? 1 : smooth((1 - u) / bal.r)) : (u < 0.4 ? smooth(u / 0.4) : u < 0.6 ? 1 : smooth((1 - u) / 0.4));
+
+function startCoach(plan) {
+  personLock.reset();   // 開始時鎖定最大、最靠中間的那位
+  Object.assign(C, { active: true, plan, items: plan.items, ei: 0, ph: null, ct: 0, paused: false, results: plan.items.map(() => ({ reps: [], base: null })), simBuf: [] });
+  document.body.classList.add('coach'); applyPipW();
+  $('coachHud').classList.remove('hide');
+  resetHeadCal();
+  enterPhase('demo');
+}
+function itemT(it) { const e = EXM[it.id]; return e.mode === 'balance' ? it.target + 3 : (C.plan.tempo === 'slow' ? 5 : 3.5); }
+function sideOf(e, i) { return e.mode === 'alt' || e.mode === 'balance' ? (i % 2 === 0 ? 1 : -1) : 0; }
+function enterPhase(ph) {
+  const it = C.items[C.ei], e = EXM[it.id];
+  C.ph = ph; C.t0 = C.ct;
+  if (ph === 'demo') {
+    C.set = 0; C.demoReps = (e.mode === 'alt' || e.mode === 'balance') ? 2 : 1;
+    C.dur = C.demoReps * (e.mode === 'balance' ? 5 : 5) + 1.2;
+    banner(`先看機器人做一次`, `${e.tip}｜鏡頭建議：${e.cam}${dual && dual.connected ? (dual.cams >= 3 ? '；左右側拍手機都拍到全身' : '；側拍手機拍到全身') : ''}`);
+    say(`下一個動作，${e.name}。先看機器人做一次。`);
+  } else if (ph === 'ready') {
+    C.dur = 3.2; C.baseSamples = [];
+    banner(`預備：${e.pos === 'sit' ? '坐好' : '站好'}，不要動`, `第 ${C.set + 1} / ${it.sets} 組`);
+    say(`第${NUM_ZH[C.set + 1] || C.set + 1}組，${e.pos === 'sit' ? '坐好' : '站好'}，準備。`);
+  } else if (ph === 'set') {
+    C.T = itemT(it); C.dur = it.reps * C.T + 1.0; C.samples = []; C.lastRepSaid = -1; C.evaluated = 0;
+    banner('');
+  } else if (ph === 'rest') {
+    C.dur = C.plan.rest; banner(`休息 ${C.plan.rest} 秒`, '喝口水、深呼吸'); say('休息一下。');
+  } else if (ph === 'done') {
+    banner('');
+  }
+  renderDots();
+}
+function nextAfterSet() {
+  const it = C.items[C.ei];
+  C.set++;
+  if (C.set < it.sets) enterPhase('rest');
+  else nextExercise();
+}
+function nextExercise() {
+  C.ei++;
+  if (C.ei >= C.items.length) return finishCoach();
+  enterPhase('demo');
+}
+function finishCoach() {
+  C.active = false; C.ph = 'done';
+  document.body.classList.remove('coach'); applyPipW(); $('coachHud').classList.add('hide'); chair.visible = false;
+  say('今天的運動完成了，做得很好！');
+  showReport(buildSession());
+}
+
+// robot target (puppet params) for the current moment
+function robotFrame() {
+  const it = C.items[C.ei], e = EXM[it.id], tt = C.ct - C.t0;
+  const rest = () => e.robot(0, 1);
+  if (C.ph === 'demo') {
+    const T = e.mode === 'balance' ? 5 : 5, i = Math.floor((tt - 0.6) / T);
+    if (tt < 0.6 || i >= C.demoReps) return rest();
+    const u = (tt - 0.6 - i * T) / T;
+    return e.robot(repCurve(u, e.mode === 'balance' ? { r: 0.3 } : null), sideOf(e, i) || 1);
+  }
+  if (C.ph === 'set') {
+    const i = Math.floor(tt / C.T);
+    if (i >= it.reps) return rest();
+    const u = (tt - i * C.T) / C.T;
+    return e.robot(repCurve(u, e.mode === 'balance' ? { r: 1.5 / C.T } : null), sideOf(e, i) || 1);
+  }
+  return rest();
+}
+// simulated elder for testing (?sim): follows the robot 0.5 s late at ~85% amplitude
+function simLive() {
+  const f = simPose();
+  if (C.simDual) f.pose.fused = C.simDual;
+  return f;
+}
+function simPose() {
+  const it = C.items[C.ei], e = EXM[it.id];
+  if (C.ph !== 'set') return puppet(e.robot(0, 1));
+  const tt = C.ct - C.t0 - 0.5, i = Math.floor(tt / C.T);
+  if (tt < 0 || i >= it.reps) return puppet(e.robot(0, 1));
+  const u = (tt - i * C.T) / C.T;
+  return puppet(e.robot(repCurve(u, e.mode === 'balance' ? { r: 1.5 / C.T } : null) * (i % 3 === 2 ? 0.5 : 0.85), sideOf(e, i) || 1));
+}
+
+function coachStep(dt, live) {
+  if (!C.paused) C.ct += dt * C.speed;
+  if (C.sim) live = C.lastSim = simLive();
+  const it = C.items[C.ei], e = EXM[it.id];
+  const G = live ? geo(live, dt) : null;
+  const tt = C.ct - C.t0;
+  if (!C.paused) {
+    if (C.ph === 'ready') {
+      if (G && tt > 0.6) C.baseSamples.push(G);
+      const n = Math.ceil(C.dur - tt); setBannerSub(`${n > 0 ? n : ''}`, true);
+      if (tt >= C.dur) {
+        C.base = C.baseSamples.length > 5 ? captureBase(C.baseSamples) : (C.base || null);
+        C.results[C.ei].base = C.results[C.ei].base || C.base;
+        if (!C.base) { banner('看不到人', '請調整鏡頭，讓需要的部位入鏡'); say('看不到人，請調整鏡頭。'); C.t0 = C.ct; C.baseSamples = []; }
+        else enterPhase('set');
+      }
+    } else if (C.ph === 'set') {
+      const i = Math.floor(tt / C.T);
+      if (i !== C.lastRepSaid && i < it.reps) {
+        C.lastRepSaid = i;
+        const s = sideOf(e, i);
+        say(e.mode === 'balance' ? `${SIDE_NAME[s]}腳抬起來` : (s ? `${SIDE_NAME[s]}，` : '') + (NUM_ZH[i + 1] || i + 1));
+      }
+      if (G && C.base) C.samples.push(sample(G, e, it, sideOf(e, Math.max(0, Math.min(it.reps - 1, Math.floor(tt / C.T)))), dt * C.speed));
+      else C.samples.push({ t: C.ct, ok: false });
+      // evaluate reps whose window has closed
+      while (C.evaluated < it.reps && C.ct > repWindow(C.evaluated)[1]) { C.results[C.ei].reps.push(evalRep(C.evaluated)); C.evaluated++; renderDots(); }
+      if (tt >= C.dur) {
+        while (C.evaluated < it.reps) { C.results[C.ei].reps.push(evalRep(C.evaluated)); C.evaluated++; }
+        nextAfterSet();
+      }
+    } else if (C.ph === 'demo' || C.ph === 'rest') {
+      if (C.ph === 'rest') setBannerSub(`${Math.max(0, Math.ceil(C.dur - tt))} 秒`, true);
+      if (tt >= C.dur) enterPhase('ready');
+    }
+  }
+  if (!C.active) return null;   // session just finished
+  // 跟丟提示：鎖定的長輩被擋住或離開時，暫停計分（這段的樣本都算「看不到」）並提醒一次
+  if (!C.sim && camOn) {
+    const ls = personLock.status(performance.now());
+    if (ls.state === 'lost' && ls.lostMs > 1500 && !C.lostSaid && (C.ph === 'set' || C.ph === 'ready')) { C.lostSaid = true; say('看不到你了，請回到位置。'); }
+    else if (ls.state === 'locked') C.lostSaid = false;
+  }
+  updateHud(G);
+  // chair: shown for seated exercises (and during sit-to-stand)
+  chair.visible = e.pos === 'sit';
+  chair.position.set(root.position.x, 0, -0.06);
+  return puppet(robotFrame());
+}
+function repWindow(i) {
+  const tPeak = C.t0 + (i + 0.5) * C.T;
+  return [tPeak - 0.45 * C.T, tPeak + 0.55 * C.T + 0.5, tPeak];
+}
+function progOf(e, it, v) { return (v - e.start) / (it.target - e.start); }
+function sample(G, e, it, s, dt) {
+  const B0 = C.base, ok = e.need.every(i => G.v[i] > 0.5);
+  const d3 = use3(G, B0), val = d3 && e.val3 ? e.val3 : e.val;
+  const o = { t: C.ct, ok, side: s, d3: d3 && benefits3(e), cams: G.cams };
+  if (e.mode === 'balance') {
+    const L = PL[s];
+    o.lift = (B0.ankleY[s] - G.N[L.an].y) / Math.abs(B0.legLen) > 0.06;
+    o.hipX = G_.hip(G).x / B0.shW; o.dt = dt;
+    o.prog = o.lift ? 1 : 0;
+  } else if (e.mode === 'both') {
+    o.vR = val(G, 1, B0); o.vL = val(G, -1, B0); o.v = (o.vR + o.vL) / 2;
+  } else if (e.mode === 'alt') {
+    o.vs = { 1: val(G, 1, B0), [-1]: val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
+  } else o.v = val(G, 1, B0);
+  if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
+  o.comps = e.comps.filter(c => COMP[c](G, B0, e.mode === 'alt' ? s : 0));
+  if (e.form && ok) {
+    // 每一側（單一數值的動作只有一個）：做到一定程度時，做法對不對
+    const sides = e.mode === 'single' ? [0] : SIDES;
+    const pr = t => e.mode === 'single' ? o.prog : progOf(e, it, e.mode === 'both' ? (t === 1 ? o.vR : o.vL) : o.vs[t]);
+    o.fw = {};
+    for (const k of e.form) {
+      const f = FORM[k]; if (f.only2d && d3) continue;
+      for (const t of sides) {
+        if (f.minProg != null && !(pr(t) >= f.minProg)) continue;
+        const b = f.bad(G, B0, t || 1, d3); if (b != null) (o.fw[k] ||= {})[t] = b;
+      }
+    }
+    const key = C.ei + '-' + C.set;
+    if (C.formKey !== key) { C.formKey = key; C.formBad = {}; C.formSaid = {}; C.liveBad = false; }
+    const cur = e.mode === 'alt' ? [s] : sides;   // 現在該做的那一側
+    let badNow = false;
+    for (const k of e.form) {
+      const m = o.fw[k], bad = !!m && cur.some(t => m[t]);
+      C.formBad[k] = bad ? (C.formBad[k] || 0) + dt : Math.max(0, (C.formBad[k] || 0) - dt * 0.5);
+      if (bad && C.formBad[k] > 0.3) badNow = true;   // 做錯持續 0.3 秒以上才算，一閃而過的誤判不理
+      if (C.formBad[k] > 0.6 && !C.formSaid[k] && !C.sim) { C.formSaid[k] = true; say(FORM[k].say); }
+    }
+    // 進度條：這一下做錯就歸零不跑，等手腳放回來（做不到兩成五）才重新算
+    if (badNow) C.liveBad = true; else if (cur.every(t => !(pr(t) >= 0.25))) C.liveBad = false;
+    o.wrong = C.liveBad;
+  }
+  return o;
+}
+function evalRep(i) {
+  const it = C.items[C.ei], e = EXM[it.id], s = sideOf(e, i);
+  const [a, b, tPeak] = repWindow(i);
+  const W = C.samples.filter(x => x.t >= a && x.t <= b);
+  const okW = W.filter(x => x.ok);
+  const r = { set: C.set + 1, rep: i + 1, side: s };
+  if (W.length === 0 || okW.length / W.length < 0.5) return Object.assign(r, { status: '資料不足', score: null });
+  r.d3 = +(okW.filter(x => x.d3).length / okW.length).toFixed(2);   // share of this rep measured with the side phone(s)
+  r.cams = Math.round(okW.reduce((a, x) => a + (x.cams || 1), 0) / okW.length);   // usual number of cameras for this rep
+  // compensation: flagged when present ≥ 6 frames while actually moving
+  const cnt = {};
+  okW.forEach(x => { if ((x.prog ?? 0) > 0.3 || c_any(e)) for (const c of x.comps) cnt[c] = (cnt[c] || 0) + 1; });
+  r.comps = Object.keys(cnt).filter(c => cnt[c] >= 6);
+  // 做錯動作：有判斷的樣本裡多半做錯 → 這下不算完成
+  let formWrong = false;
+  if (e.form) {
+    const sides = e.mode === 'alt' ? [s] : e.mode === 'single' ? [0] : SIDES;
+    for (const k of e.form) for (const t of sides) {
+      const xs = okW.filter(x => x.fw && x.fw[k] && t in x.fw[k]);
+      if (xs.length >= 4 && xs.filter(x => x.fw[k][t]).length / xs.length > 0.5) { formWrong = true; if (!r.comps.includes(k)) r.comps.push(k); }
+    }
+  }
+  const q = Math.max(0, 1 - 0.35 * r.comps.length);
+  if (e.mode === 'balance') {
+    const lifted = okW.filter(x => x.lift);
+    const hold = lifted.reduce((t, x) => t + x.dt, 0);
+    const xs = lifted.map(x => x.hipX), m = xs.reduce((p, x) => p + x, 0) / (xs.length || 1);
+    const sway = xs.length > 5 ? Math.sqrt(xs.reduce((p, x) => p + (x - m) ** 2, 0) / xs.length) : 0;
+    const sHold = Math.min(1, hold / it.target), sSway = lifted.length > 5 ? 1 - clamp((sway - 0.03) / 0.09, 0, 1) : 0;
+    Object.assign(r, { val: +hold.toFixed(1), sway: +sway.toFixed(3), status: hold >= it.target * 0.7 ? '完成' : hold >= 1 ? '未完成' : '漏做',
+      s: { rom: sHold, q, sway: sSway }, score: Math.round(100 * (0.5 * sHold + 0.3 * sSway + 0.2 * q)) });
+    return r;
+  }
+  if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[s]; x.prog = progOf(e, it, x.v); });
+  let pk = okW[0];
+  for (const x of okW) if (x.prog > pk.prog) pk = x;
+  const peak = formWrong ? Math.min(pk.prog, 0.5) : pk.prog;   // 做錯動作：最多算「未完成」
+  r.status = peak >= 0.7 ? '完成' : peak >= 0.3 ? '未完成' : '漏做';
+  r.val = +pk.v.toFixed(e.unit === '倍肩寬' ? 2 : 0);
+  r.lag = +(pk.t - tPeak).toFixed(2);
+  const sRom = clamp(peak, 0, 1);
+  const sT = r.status === '漏做' ? 0 : 1 - clamp((Math.abs(r.lag) - 1) / 2, 0, 1);   // ≤1 s full marks, 0 at 3 s
+  r.s = { rom: sRom, q, t: sT };
+  let tot = W_SCORE.rom * sRom + W_SCORE.q * q + W_SCORE.t * sT, wsum = W_SCORE.rom + W_SCORE.q + W_SCORE.t;
+  if (e.mode === 'both') {
+    const mR = Math.max(...okW.map(x => x.vR)) - e.start, mL = Math.max(...okW.map(x => x.vL)) - e.start;
+    r.valR = +(mR + e.start).toFixed(0); r.valL = +(mL + e.start).toFixed(0);
+    const asym = Math.abs(mR - mL) / Math.max(Math.abs(mR), Math.abs(mL), 1e-3);
+    r.asym = +asym.toFixed(2);
+    r.s.sym = 1 - clamp((asym - 0.1) / 0.4, 0, 1);
+    tot += W_SCORE.sym * r.s.sym; wsum += W_SCORE.sym;
+  }
+  r.score = Math.round(100 * tot / wsum);
+  return r;
+}
+const c_any = e => e.id === 'sit_stand'; // hand-on-knee matters from the very start of the rise
+
+/* ---------- HUD ---------- */
+function banner(t, sub = '') { $('cBanner').classList.toggle('hide', !t); $('cBanTitle').textContent = t; $('cBanSub').textContent = sub; }
+function setBannerSub(t, big) { $('cBanCount').textContent = big ? t : ''; }
+function renderDots() {
+  const it = C.items[C.ei]; if (!it) return;
+  const reps = C.results[C.ei].reps.filter(r => r.set === C.set + 1);
+  let h = '';
+  for (let i = 0; i < it.reps; i++) {
+    const r = reps[i];
+    const cls = !r ? '' : r.status === '完成' ? 'ok' : r.status === '未完成' ? 'mid' : 'no';
+    h += `<i class="${cls}"></i>`;
+  }
+  $('cDots').innerHTML = h;
+}
+let hudT = 0;
+function updateHud(G) {
+  const it = C.items[C.ei]; if (!it) return;
+  const e = EXM[it.id], tt = C.ct - C.t0;
+  $('cName').textContent = e.name;
+  $('cSet').textContent = `第 ${Math.min(C.set + 1, it.sets)} / ${it.sets} 組・動作 ${C.ei + 1} / ${C.items.length}`;
+  if (C.ph === 'set') {
+    const i = Math.min(it.reps - 1, Math.floor(tt / C.T)), s = sideOf(e, i);
+    $('cBig').innerHTML = `${i + 1}<small>/${it.reps}</small>`;
+    $('cSide').textContent = s ? `${SIDE_NAME[s]}${e.cat === 'lower' || e.cat === 'stand' ? '腳' : '邊'}` : '';
+  } else { $('cBig').innerHTML = ''; $('cSide').textContent = ''; }
+  // live progress of the elder
+  let prog = 0;
+  const last = C.samples && C.samples[C.samples.length - 1];
+  const wrong = C.ph === 'set' && last && last.ok && last.wrong;
+  if (C.ph === 'set' && last && last.ok && !wrong) prog = clamp(last.prog, 0, 1.2);   // 做錯動作時進度條不跑
+  $('cBar').classList.toggle('bad', !!wrong);
+  $('cBarFill').style.width = (prog / 1.2 * 100).toFixed(1) + '%';
+  $('cBar').classList.toggle('hit', prog >= 0.7);
+  $('cPause').textContent = C.paused ? '繼續' : '暫停';
+}
+
+/* ---------- report ---------- */
+function summarize(it, res) {
+  const e = EXM[it.id];
+  const reps = res.reps, valid = reps.filter(r => r.score != null);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const moved = valid.filter(r => r.status !== '漏做');
+  const sm = {
+    done: reps.filter(r => r.status === '完成').length, total: it.sets * it.reps,
+    partial: reps.filter(r => r.status === '未完成').length, missed: reps.filter(r => r.status === '漏做').length, nodata: reps.filter(r => r.status === '資料不足').length,
+    avgVal: avg(moved.map(r => r.val)), bestVal: moved.length ? Math.max(...moved.map(r => r.val)) : null,
+    score: avg(valid.map(r => r.score)),
+    sub: {}, comps: {},
+    d3: avg(valid.map(r => r.d3 || 0)),
+    cams: valid.length ? Math.max(...valid.map(r => r.cams || 1)) : 1,
+  };
+  for (const k of ['rom', 'q', 't', 'sym', 'sway']) { const a = valid.filter(r => r.s && r.s[k] != null).map(r => r.s[k]); if (a.length) sm.sub[k] = Math.round(avg(a) * 100); }
+  valid.forEach(r => (r.comps || []).forEach(c => sm.comps[c] = (sm.comps[c] || 0) + 1));
+  if (e.mode === 'alt' || e.mode === 'balance') { sm.sideR = avg(moved.filter(r => r.side === 1).map(r => r.val)); sm.sideL = avg(moved.filter(r => r.side === -1).map(r => r.val)); }
+  if (e.mode === 'both') { sm.sideR = avg(moved.map(r => r.valR)); sm.sideL = avg(moved.map(r => r.valL)); }
+  if (it.sets >= 2) {
+    const f = avg(moved.filter(r => r.set === 1).map(r => r.val)), l = avg(moved.filter(r => r.set === Math.max(...moved.map(x => x.set))).map(r => r.val));
+    if (f != null && l != null && f - e.start > 0 && Math.max(...moved.map(x => x.set)) > 1) sm.fatigue = Math.round((f - l) / (f - e.start) * 100);
+  }
+  return sm;
+}
+function buildSession() {
+  const ex = C.items.map((it, i) => ({ id: it.id, name: EXM[it.id].name, unit: EXM[it.id].unit, target: it.target, sets: it.sets, reps: it.reps, results: C.results[i].reps, sum: summarize(it, C.results[i]) }))
+    .filter(x => x.results.length);
+  const sc = ex.map(x => x.sum.score).filter(v => v != null);
+  const ses = { date: new Date().toISOString(), elder: C.plan.elder, tempo: C.plan.tempo, ex, score: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null };
+  if (!C.sim && ex.length) {
+    const st = loadStore(), er = elderRec(st, ses.elder);
+    er.sessions.push({ date: ses.date, score: ses.score, ex: Object.fromEntries(ex.map(x => [x.id, { avgVal: x.sum.avgVal, score: x.sum.score, done: x.sum.done, total: x.sum.total, d3: x.sum.d3, cams: x.sum.cams }])) });
+    if (er.sessions.length > 40) er.sessions.splice(0, er.sessions.length - 40);
+    er.lastReport = ses;
+    saveStore(st);
+  }
+  return ses;
+}
+const fmt = (v, u) => v == null || !Number.isFinite(v) ? '—' : (u === '倍肩寬' ? v.toFixed(2) : Math.round(v)) + (u === '°' ? '°' : u === '%' ? '%' : u === '秒' ? ' 秒' : u === '%肩寬' ? '%' : ' ' + u);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function bars(results, ex) {
+  const e = EXM[ex.id], n = results.length; if (!n) return '';
+  const W = 300, H = 70, bw = W / n;
+  const maxV = Math.max(ex.target, ...results.map(r => r.val || 0)) * 1.1 - (e.mode === 'balance' ? 0 : e.start) || 1;
+  const y = v => H - (Math.max(0, v - (e.mode === 'balance' ? 0 : e.start)) / maxV) * H;
+  let g = `<line x1="0" x2="${W}" y1="${y(ex.target)}" y2="${y(ex.target)}" class="tl"/>`;
+  results.forEach((r, i) => {
+    const cls = r.status === '完成' ? 'ok' : r.status === '未完成' ? 'mid' : r.status === '漏做' ? 'no' : 'na';
+    const h = r.val != null ? H - y(r.val) : 3;
+    g += `<rect x="${i * bw + bw * 0.15}" y="${H - Math.max(h, 2)}" width="${bw * 0.7}" height="${Math.max(h, 2)}" class="${cls}"><title>第${r.set}組第${r.rep}下 ${r.side ? SIDE_NAME[r.side] : ''} ${r.status} ${r.val ?? ''}</title></rect>`;
+    if (i > 0 && results[i - 1].set !== r.set) g += `<line x1="${i * bw}" x2="${i * bw}" y1="0" y2="${H}" class="sl"/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" class="bars" preserveAspectRatio="none">${g}</svg>`;
+}
+function spark(vals) {
+  const v = vals.filter(x => x != null); if (v.length < 2) return '<span class="muted">累積 2 次以上才有趨勢</span>';
+  const W = 140, H = 34, mn = Math.min(...v), mx = Math.max(...v), r = mx - mn || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1)) * W},${H - 3 - ((x - mn) / r) * (H - 6)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" class="spark"><polyline points="${pts}"/><circle cx="${W}" cy="${pts.split(' ').pop().split(',')[1]}" r="3"/></svg>`;
+}
+let lastSession = null;
+function showReport(ses) {
+  lastSession = ses;
+  const st = loadStore(), hist = (st.elders[ses.elder] || { sessions: [] }).sessions;
+  const d = new Date(ses.date);
+  let h = `<header><div><h2>運動教練報告</h2><p>${esc(ses.elder)}・${d.toLocaleDateString('zh-TW')} ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}・節奏${ses.tempo === 'slow' ? '慢' : '中'}${C.sim ? `・<b>模擬資料${C.simDual ? `（模擬${C.simDual >= 2 ? '三' : '雙'}鏡頭）` : ''}</b>` : ''}</p></div>
+    <div class="total"><b>${ses.score ?? '—'}</b><span>總分</span></div></header>
+    <p class="legend2">分數 = 活動幅度 40%＋動作品質 25%＋跟上節奏 20%（慢 1 秒內滿分）＋左右對稱 15%（雙側動作）；單腳站 = 撐住時間 50%＋晃動 30%＋代償 20%。${ses.ex.some(x => x.sum.d3 >= 0.5) ? '標「雙鏡頭／三鏡頭 3D」的動作有側拍手機輔助，前後方向（伸膝、抬膝、前彎、坐到站、微蹲的角度）改用 3D 關節角度計算，和單鏡頭的數值不完全相同，看趨勢時請留意。' : ''}</p>`;
+  for (const x of ses.ex) {
+    const e = EXM[x.id], s = x.sum;
+    const subs = [['rom', e.mode === 'balance' ? '撐住時間' : '活動幅度'], ['q', '動作品質'], ['t', '跟上節奏'], ['sym', '左右對稱'], ['sway', '穩定度']].filter(([k]) => s.sub[k] != null)
+      .map(([k, n]) => `<div class="sub"><span>${n}</span><i><b style="width:${s.sub[k]}%"></b></i><em>${s.sub[k]}</em></div>`).join('');
+    const comps = Object.entries(s.comps).map(([c, n]) => `${COMP_NAME[c]} ${n} 次`).join('、') || '無';
+    const side = s.sideR != null || s.sideL != null ? `右 ${fmt(s.sideR, x.unit)}／左 ${fmt(s.sideL, x.unit)}` : '—';
+    const trend = spark(hist.map(hs => hs.ex[x.id] && hs.ex[x.id].avgVal));
+    h += `<section class="exr"><div class="exh"><h3>${esc(x.name)}${s.d3 >= 0.5 ? `<span class="d3tag">${s.cams >= 3 ? '三' : '雙'}鏡頭 3D ${Math.round(s.d3 * 100)}%</span>` : ''}</h3><span class="sc">${s.score != null ? Math.round(s.score) : '—'}<small> 分</small></span></div>
+      <div class="kv">
+        <div><span>完成</span><b>${s.done} / ${s.total}</b><small>${s.partial ? `未完成 ${s.partial}` : ''}${s.missed ? `・漏做 ${s.missed}` : ''}${s.nodata ? `・資料不足 ${s.nodata}` : ''}</small></div>
+        <div><span>${e.mode === 'balance' ? '平均撐住' : '平均幅度'}</span><b>${fmt(s.avgVal, x.unit)}</b><small>目標 ${fmt(x.target, x.unit)}</small></div>
+        <div><span>最佳</span><b>${fmt(s.bestVal, x.unit)}</b></div>
+        <div><span>左右</span><b class="sm">${side}</b></div>
+        <div><span>疲勞</span><b>${s.fatigue != null ? (s.fatigue > 0 ? `↓${s.fatigue}%` : s.fatigue < 0 ? `↑${-s.fatigue}%` : '0%') : '—'}</b><small>末組比首組</small></div>
+        <div><span>歷次趨勢</span>${trend}</div>
+      </div>
+      <div class="subs">${subs}</div>
+      <p class="cp"><b>代償：</b>${comps}</p>
+      ${s.d3 >= 0.5 && s.cams < 3 && e.mode !== 'single' ? '<p class="muted" style="font-size:12px;margin:0 0 6px">只有一側有側拍：靠近側拍那一側量得比較準，左右差僅供參考；左右各放一支側拍（三鏡頭）最公平。</p>' : ''}
+      ${bars(x.results, x)}
+    </section>`;
+  }
+  if (!ses.ex.length) h += '<p class="muted">這次沒有完成任何一組，沒有資料可以評分。</p>';
+  h += `<div class="racts noprint"><button id="rCsv">匯出 CSV</button><button id="rPrint">列印</button><button class="go" id="rClose">回到設定</button></div>
+    <p class="muted noprint">紀錄只存在這台裝置的瀏覽器裡。角度由鏡頭關節點估算，供臨床參考，非精密量測。</p>`;
+  $('reportBody').innerHTML = h;
+  $('report').classList.remove('hide');
+  $('rPrint').onclick = () => window.print();
+  $('rClose').onclick = () => { $('report').classList.add('hide'); openSetup(); };
+  $('rCsv').onclick = () => {
+    const rows = [['長輩', '日期', '動作', '組', '下', '側', '狀態', '數值', '單位', '右', '左', '延遲秒', '幅度分', '品質分', '節奏分', '對稱分', '代償', '分數', '多鏡頭']];
+    for (const x of ses.ex) for (const r of x.results) rows.push([ses.elder, ses.date.slice(0, 16), x.name, r.set, r.rep, r.side ? SIDE_NAME[r.side] : '', r.status, r.val ?? '', x.unit, r.valR ?? '', r.valL ?? '', r.lag ?? '',
+      r.s ? Math.round(r.s.rom * 100) : '', r.s ? Math.round(r.s.q * 100) : '', r.s && r.s.t != null ? Math.round(r.s.t * 100) : '', r.s && r.s.sym != null ? Math.round(r.s.sym * 100) : '', (r.comps || []).map(c => COMP_NAME[c]).join('/'), r.score ?? '', r.d3 != null ? `${Math.round(r.d3 * 100)}%（${r.cams || 1} 鏡頭）` : '']);
+    const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `運動教練_${ses.elder}_${ses.date.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+
+/* ---------- setup screen ---------- */
+let setupState = { tempo: 'slow', rest: 20, voice: true };
+function openSetup() {
+  const st = loadStore();
+  const names = Object.keys(st.elders);
+  const sel = $('elderSel');
+  sel.innerHTML = names.map(n => `<option ${n === st.last ? 'selected' : ''}>${esc(n)}</option>`).join('') + '<option value="__new">＋ 新增長輩…</option>';
+  if (!names.length) sel.value = '__new';
+  $('elderNew').classList.toggle('hide', sel.value !== '__new');
+  renderExList();
+  $('setup').classList.remove('hide');
+}
+function curElder() { const v = $('elderSel').value; return v === '__new' ? $('elderNew').value.trim() : v; }
+function renderExList() {
+  const st = loadStore(), er = st.elders[curElder()] || { targets: {}, plan: null };
+  const plan = er.plan || { items: [{ id: 'arms_up' }, { id: 'side_raise' }, { id: 'knee_ext' }] };
+  const chosen = Object.fromEntries(plan.items.map(i => [i.id, i]));
+  const row = e => {
+      const c = chosen[e.id], tg = (er.targets && er.targets[e.id]) ?? e.def;
+      return `<div class="exrow ${c ? 'on' : ''}" data-id="${e.id}">
+        <label class="chk"><input type="checkbox" ${c ? 'checked' : ''}><span>${e.name}</span><em>${e.pos === 'sit' ? '坐' : '站'}${e.mode === 'alt' || e.mode === 'balance' ? '・左右輪流' : ''}</em></label>
+        <div class="ctl">
+          <label>組<input type="number" class="sets" min="1" max="6" value="${(c && c.sets) || 2}"></label>
+          <label>${e.mode === 'balance' ? '次' : '下'}<input type="number" class="reps" min="1" max="20" value="${(c && c.reps) || (e.mode === 'balance' ? 4 : 8)}"></label>
+          <label>目標<input type="number" class="tgt" step="${e.unit === '倍肩寬' ? 0.1 : 1}" value="${tg}"><small>${e.unit}</small></label>
+        </div></div>`;
+  };
+  let h = '';
+  for (const [cat, cn] of CATS) {
+    const list = EX.filter(x => x.cat === cat && !x.adv);
+    if (list.length) h += `<h4>${cn}</h4>` + list.map(row).join('');
+  }
+  // 進階動作：預設收起來；這位長輩的計畫裡有用到時自動展開
+  const adv = EX.filter(x => x.adv);
+  const advUsed = adv.some(e => chosen[e.id]);
+  h += `<details ${advUsed ? 'open' : ''}><summary>進階動作<small>${adv.length} 個・單鏡頭較不準、和其他動作重疊，或站姿平衡需要有人在旁邊</small></summary>`;
+  for (const [cat, cn] of CATS) {
+    const list = adv.filter(x => x.cat === cat);
+    if (list.length) h += `<h4>${cn}</h4>` + list.map(row).join('');
+  }
+  h += '</details>';
+  $('exList').innerHTML = h;
+  $('exList').querySelectorAll('.exrow input[type=checkbox]').forEach(cb => cb.onchange = () => cb.closest('.exrow').classList.toggle('on', cb.checked));
+  if (er.plan) { setupState.tempo = er.plan.tempo || 'slow'; setupState.rest = er.plan.rest || 20; }
+  document.querySelectorAll('#tempoSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === setupState.tempo));
+  document.querySelectorAll('#restSeg button').forEach(b => b.classList.toggle('on', +b.dataset.v === setupState.rest));
+}
+function readPlan() {
+  const name = curElder();
+  if (!name) { $('setupMsg').textContent = '請先輸入長輩名字'; return null; }
+  const items = [...document.querySelectorAll('#exList .exrow')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => {
+    const e = EXM[r.dataset.id];
+    const num = (sel, lo, hi, d) => { const v = parseFloat(r.querySelector(sel).value); return Number.isFinite(v) ? clamp(v, lo, hi) : d; };
+    return { id: e.id, sets: Math.round(num('.sets', 1, 6, 2)), reps: Math.round(num('.reps', 1, 20, 8)), target: num('.tgt', e.unit === '倍肩寬' ? 1.2 : 1, e.unit === '倍肩寬' ? 4 : 180, e.def) };
+  });
+  if (!items.length) { $('setupMsg').textContent = '請至少勾選一個動作'; return null; }
+  const st = loadStore(), er = elderRec(st, name);
+  items.forEach(i => er.targets[i.id] = i.target);
+  er.plan = { items, tempo: setupState.tempo, rest: setupState.rest };
+  st.last = name; saveStore(st);
+  return { elder: name, items, tempo: setupState.tempo, rest: setupState.rest };
+}
+
+/* ---------- coach wiring ---------- */
+$('coachBtn').onclick = () => { $('intro').classList.add('hide'); openSetup(); };
+$('setupBack').onclick = () => { $('setup').classList.add('hide'); if (!camOn && !demo) $('intro').classList.remove('hide'); };
+$('elderSel').onchange = () => { $('elderNew').classList.toggle('hide', $('elderSel').value !== '__new'); renderExList(); };
+const segs = (id, fn) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
+segs('tempoSeg', v => setupState.tempo = v);
+segs('restSeg', v => setupState.rest = +v);
+segs('voiceSeg', v => setupState.voice = v === '1');
+$('histBtn').onclick = () => {
+  const er = loadStore().elders[curElder()];
+  if (er && er.lastReport) { $('setup').classList.add('hide'); showReport(er.lastReport); }
+  else $('setupMsg').textContent = '這位長輩還沒有報告';
+};
+$('coachGo').onclick = async () => {
+  $('setupMsg').textContent = '';
+  const plan = readPlan(); if (!plan) return;
+  voiceOn = setupState.voice; say('開始囉');           // first utterance inside the tap unlocks speech on phones
+  if (C.sim) { demo = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '模擬'; }
+  else if (!camOn) { const ok = await startCamera($('coachGo'), $('setupMsg')); $('coachGo').textContent = '開始'; $('coachGo').disabled = false; if (!ok) return; }
+  demo = false;
+  $('setup').classList.add('hide'); $('intro').classList.add('hide');
+  sizePip(); frameView(true);
+  startCoach(plan);
+};
+$('cPause').onclick = () => { C.paused = !C.paused; if (C.paused) { window.speechSynthesis && speechSynthesis.cancel(); banner('暫停中', '按「繼續」接著做'); } else banner(''); };
+$('cRelock').onclick = () => { personLock.reset(); C.lostSaid = false; shownBody = ''; };
+$('cSkip').onclick = () => { C.paused = false; if (window.speechSynthesis) speechSynthesis.cancel(); nextExercise(); };
+$('cEnd').onclick = () => { C.paused = false; finishCoach(); };
+
+/* ================= loop ================= */
+let prevT = performance.now(), statusT = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const t = performance.now(), dt = Math.min(0.1, (t - prevT) / 1000); prevT = t;
+  const now = t / 1000;
+  let live = null, frame = null;
+  if (camOn) { try { live = detect(now); } catch (e) { console.warn(e); } }
+  if (C.active) { frame = coachStep(dt, live); if (C.sim) live = C.lastSim; }
+  else frame = previewFrame || (demo ? demoFrame(now) : live);
+  solve(frame, dt, now);
+  syncAvatar(dt);
+  if (C.active) status.body = live && live.pose ? 'full' : 'none';
+  controls.update();
+  renderer.render(scene, camera);
+  if (!pip.classList.contains('off')) drawPip(C.active ? live : frame);
+  if (recorder && recorder.state === 'recording') {
+    composite();
+    const sec = (t - recStart) / 1000;
+    $('recTime').textContent = `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    if (sec >= REC_MAX) stopRec();
+  }
+  if (t - statusT > 250) { statusT = t; updateStatus(); }
+}
+// debug: __avatar.preview('arms_up', 1, 1) freezes the robot in an exercise pose (used for checking demos)
+let previewFrame = null;
+window.__avatar = { B, root, status, camera, controls, C, EX, loadStore, puppet, PL, geo, G3, captureBase,
+  preview: (id, p, s = 1) => { const e = EXM[id]; previewFrame = id ? puppet(e.robot(p, s)) : null; chair.visible = !!id && e.pos === 'sit'; chair.position.set(0, 0, -0.06); } };
+loop();
+</script>
+</body>
+</html>
