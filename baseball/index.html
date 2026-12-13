@@ -290,6 +290,26 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   </div>
 </div>
 
-<script type="module" src="./js/main.js"></script>
+<noscript><p style="position:fixed;inset:auto 0 0 0;padding:16px;background:#200;color:#fff;text-align:center">這個遊戲需要開啟 JavaScript。</p></noscript>
+<script>
+// 啟動看門狗：模組或 CDN 卡住、出錯時，至少讓人知道發生什麼事，並給一個重新整理的按鈕
+(function () {
+  function fail(why) {
+    if (window.__booted) return;
+    var m = document.getElementById('msg'), b = document.getElementById('goCam');
+    if (b) b.textContent = '載入失敗';
+    if (m && !m.querySelector('button')) {
+      m.textContent = why + ' ';
+      var r = document.createElement('button'); r.className = 'ghost'; r.textContent = '重新整理再試一次';
+      r.onclick = function () { location.reload(); }; m.appendChild(r);
+    }
+  }
+  window.__bootFail = fail;
+  window.__bootTimer = setTimeout(function () { fail('載入太久了，可能是網路或 CDN 連不上。'); }, 20000);
+  window.addEventListener('error', function (e) { if (!window.__booted) fail('啟動時出錯了：' + (e && e.message ? e.message : '程式載入失敗') + '。'); });
+  window.addEventListener('unhandledrejection', function (e) { if (!window.__booted) fail('啟動時出錯了：' + (e && e.reason && e.reason.message ? e.reason.message : e && e.reason) + '。'); });
+})();
+</script>
+<script type="module" src="./js/main.js" onerror="window.__bootFail && window.__bootFail('遊戲程式載入失敗，可能是網路或 CDN 連不上。')"></script>
 </body>
 </html>
