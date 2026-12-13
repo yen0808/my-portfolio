@@ -24,11 +24,27 @@ export function cellTarget(cell, side) {
   return { px: side === 'R' ? a : -a, py: cell.zone ? y : clamp(y, 0.22, 1.38) };
 }
 
+// AI 投手瞄準點：好球格往邊角推（edge = 格中心離好球帶中線佔半寬的比例），壞球格是真正的壞球
+// （cellTarget 留給捕手配球和你指定的目標用，不動）
+const OUT_AIM = { oLow: { a: 0, y: ZONE.bottom - 0.15 }, oHigh: { a: 0.06, y: ZONE.top + 0.15 }, oAway: { a: ZONE.half + 0.11, y: 0.74 }, oIn: { a: -(ZONE.half + 0.09), y: 0.9 } };
+export function cellAim(cell, side, edge = 0.86) {
+  let a, y;
+  if (cell.zone) {
+    const mid = (ZONE.top + ZONE.bottom) / 2, hh = (ZONE.top - ZONE.bottom) / 2;
+    a = (cell.c - 1) * ZONE.half * edge;
+    y = mid + (cell.r - 1) * hh * edge;
+  } else ({ a, y } = OUT_AIM[cell.id]);
+  return { px: side === 'R' ? a : -a, py: y };
+}
+
+// noise = 控球誤差的標準差（公尺）；edge = 好球瞄多靠邊
 export const DIFF = {
-  easy: { name: '新手', scale: 0.48, lenient: 1.45, noise: 0.06 },
-  normal: { name: '普通', scale: 0.62, lenient: 1.15, noise: 0.05 },
-  pro: { name: '職業', scale: 0.8, lenient: 0.95, noise: 0.04 },
+  easy: { name: '新手', scale: 0.48, lenient: 1.45, noise: 0.05, edge: 0.7 },
+  normal: { name: '普通', scale: 0.62, lenient: 1.15, noise: 0.05, edge: 0.86 },
+  pro: { name: '職業', scale: 0.8, lenient: 0.95, noise: 0.045, edge: 0.9 },
 };
+// 標準常態近似：6 個均勻亂數相加的標準差是 √0.5，除掉才是 sd = 1
+const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / Math.SQRT1_2; };
 
 export class PitcherAI {
   constructor() { this.reset(); }
@@ -69,7 +85,7 @@ export class PitcherAI {
   }
   // 選下一球；force: { type } 練習模式指定球種；onlyZone: 只投好球帶
   choose(count, side, diffKey, force = {}) {
-    const diff = DIFF[diffKey];
+    const diff = DIFF[diffKey] || DIFF.normal;
     const { b, s } = count;
     const last = this.hist[this.hist.length - 1], last2 = this.hist[this.hist.length - 2];
     const cands = [];
@@ -80,7 +96,8 @@ export class PitcherAI {
         let w = { ff: 1.0, sl: 0.7, cu: 0.55, ch: 0.6 }[t];
         const why = [];
         if (!cell.zone) {
-          w *= b === 3 ? 0 : s === 2 ? 1.35 : 0.32;
+          // 滿球數也留一點壞球（約一成），不然 3 壞球時玩家完全不用選球
+          w *= b === 3 ? 0.1 : s === 2 ? 1.35 : 0.6;
           if (s === 2 && b < 3) why.push({ p: 2, t: `兩好球了，丟${cellName(cell)}的${PITCHES[t].name}引誘你出棒` });
         }
         if (b === 3 && cell.zone) { w *= 1.3; if (t === 'ff') { w *= 1.6; why.push({ p: 3, t: `球數 ${b}-${s} 不能再保送，直球搶好球` }); } }
@@ -103,9 +120,8 @@ export class PitcherAI {
     const tot = cands.reduce((a, c) => a + c.w, 0);
     let r = Math.random() * tot, pick = cands[0];
     for (const c of cands) { r -= c.w; if (r <= 0) { pick = c; break; } }
-    const tgt = cellTarget(pick.cell, side);
+    const tgt = cellAim(pick.cell, side, diff.edge);
     const noise = diff.noise * (1 + Math.max(0, b - s) * 0.15);
-    const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / 1.22; };
     const px = tgt.px + gauss() * noise, py = tgt.py + gauss() * noise;
     const pr = PITCHES[pick.t];
     const kmh = Math.round(pr.v[0] + Math.random() * (pr.v[1] - pr.v[0]) + this.adapt * 30);

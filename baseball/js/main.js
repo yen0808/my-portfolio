@@ -25,8 +25,27 @@ const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random();
 /* ================= 設定與紀錄 ================= */
 const KEY = 'baseball.v1';
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
-const CFG = Object.assign({ quality: 'auto', look: 'human', elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, useMine: true, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' }, stored.cfg || {});
-const BEST = Object.assign({ ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null, streak: 0 }, stored.best || {});
+const CFG_DEF = { quality: 'auto', look: 'human', elder: false, autoReturn: true, role: 'bat', mode: 'practice', diff: 'normal', side: 'auto', hand: 'R', ptype: 'auto', onlyZone: false, batSwing: true, lat: 0, adj: 0, len: 100, useMine: true, replay: 'best', assist: true, sound: true, voice: true, pip: true, view: 'tp' };
+// 存在瀏覽器裡的設定可能是舊版或壞掉的：每一項都檢查，不合法就用預設值（不然啟動到一半會整頁死掉）
+const CFG_OK = {
+  quality: ['auto', 'high', 'low'], look: ['human', 'robot'], role: ['bat', 'pitch', 'catch'], mode: ['practice', 'duel'], diff: ['easy', 'normal', 'pro'],
+  side: ['auto', 'R', 'L'], hand: ['R', 'L'], ptype: ['auto', 'ff', 'sl', 'cu', 'ch'], replay: ['best', 'all', 'off'], view: ['tp', 'side'],
+};
+const CFG_RANGE = { lat: [-150, 150], adj: [-15, 15], len: [80, 150] };
+function cleanCfg(raw) {
+  const c = { ...CFG_DEF };
+  if (!raw || typeof raw !== 'object') return c;
+  for (const k of Object.keys(CFG_DEF)) {
+    const v = raw[k], d = CFG_DEF[k];
+    if (CFG_OK[k]) { if (CFG_OK[k].includes(v)) c[k] = v; }
+    else if (CFG_RANGE[k]) { if (typeof v === 'number' && isFinite(v)) c[k] = Math.max(CFG_RANGE[k][0], Math.min(CFG_RANGE[k][1], v)); }
+    else if (typeof d === 'boolean' && typeof v === 'boolean') c[k] = v;
+  }
+  return c;
+}
+const CFG = cleanCfg(stored.cfg);
+const BEST = { ev: 0, dist: 0, runs: 0, kmh: 0, kRuns: null, streak: 0 };
+if (stored.best && typeof stored.best === 'object') for (const k of Object.keys(BEST)) { const v = stored.best[k]; if (typeof v === 'number' && isFinite(v)) BEST[k] = v; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cfg: CFG, best: BEST })); } catch (e) {} };
 
 /* ================= 場景 ================= */
@@ -54,17 +73,31 @@ if (HIGH) {
   composer.addPass(new OutputPass());
 }
 const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
-// 真人球員（載入失敗就用機器人）
+// 真人球員模型和動作捕捉一起載（平行＋逾時）：任何一個失敗或卡住都不擋開始，
+// 改用機器人／手調的合成動作，並在選單上說一聲
+const BOOT_MS = 12000;
+let bootGaveUp = false;
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' 載入逾時')), ms))]);
+const bootNotes = [];
 let HUMAN = CFG.look !== 'robot';
-if (HUMAN) { try { await loadHumans(); } catch (e) { console.warn('球員模型載入失敗，改用機器人', e); HUMAN = false; } }
-// 真人動作捕捉（投球、揮棒）；載入失敗就用手調的合成動作
-try { await loadClips(); } catch (e) { console.warn('動作捕捉資料載入失敗，改用合成動作', e); }
+{
+  const [hum, clips] = await Promise.allSettled([
+    HUMAN ? withTimeout(loadHumans(), BOOT_MS, '球員模型') : Promise.resolve(false),
+    withTimeout(loadClips(() => bootGaveUp), BOOT_MS, '動作捕捉'),
+  ]);
+  bootGaveUp = true;
+  if (HUMAN && hum.status !== 'fulfilled') { console.warn('球員模型載入失敗，改用機器人', hum.reason); HUMAN = false; bootNotes.push('球員模型沒載到，先用機器人'); }
+  if (clips.status !== 'fulfilled') { console.warn('動作捕捉資料載入失敗，改用合成動作', clips.reason); bootNotes.push('動作資料沒載到，先用簡化動作'); }
+}
 // 「我的動作」：錄過的投球／揮棒，AI 和內建動作改用你的上半身
 const MINE = n => KEY + '_mine_' + n;
+// 錄的動作格式不對（舊版或壞掉）就丟掉，不要讓整頁啟動失敗
+const mineOk = d => d && Array.isArray(d.f) && d.f.length >= 2 && d.f.every(r => r && typeof r.c === 'number' && Array.isArray(r.u) && r.u.every(p => p === null || (Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))));
 function loadMine() {
   for (const n of ['pitch', 'swing']) {
     let d = null; try { d = JSON.parse(localStorage.getItem(MINE(n))); } catch (e) {}
-    setUserClip(n, CFG.useMine && d ? d : null);
+    if (d && !mineOk(d)) { d = null; try { localStorage.removeItem(MINE(n)); } catch (e) {} }
+    try { setUserClip(n, CFG.useMine && d ? d : null); } catch (e) { console.warn('我的動作格式不對，改回內建動作', e); setUserClip(n, null); }
   }
 }
 const makeChar = o => (HUMAN ? makeHuman(o) : makeRobot(o));
@@ -305,7 +338,13 @@ function pointerY(e) {
   const k = (zp - o.z) / d.z;
   G.mouseY = clamp(o.y + d.y * k, 0.25, 1.35);
 }
-canvas.addEventListener('pointermove', e => { if (G.input === 'mouse' && G.role === 'bat') pointerY(e); if (G.input === 'mouse' && G.role === 'catch') pointerHands(e); });
+// 觸控沒有 hover：手指按住拖曳調高度、放開才揮棒；滑鼠／觸控筆維持移動調高度、點一下揮棒
+let touchBat = null;   // 正在拖曳的手指 pointerId
+canvas.addEventListener('pointermove', e => {
+  if (!e.isPrimary) return;
+  if (G.input === 'mouse' && G.role === 'bat' && (e.pointerType !== 'touch' || touchBat === e.pointerId)) pointerY(e);
+  if (G.input === 'mouse' && G.role === 'catch') pointerHands(e);
+});
 // 傳接球滑鼠：手跟著游標（在你面前 35 cm 的平面上）
 G.mouseHands = V3(0, 1.25, UZ - 0.35);
 function pointerHands(e) {
@@ -320,9 +359,20 @@ function pointerHands(e) {
 canvas.addEventListener('pointerdown', e => {
   unlock();
   if (G.state === 'replay') { endReplay(); return; }
-  if (G.input === 'mouse' && G.role === 'bat') { pointerY(e); cannedSwing(); }
+  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;   // 第二隻手指、右鍵不揮棒
+  if (G.input === 'mouse' && G.role === 'bat') {
+    pointerY(e);
+    if (e.pointerType === 'touch') { touchBat = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (err) {} }
+    else cannedSwing();
+  }
   if (G.input === 'mouse' && G.role === 'catch') pointerHands(e);
 });
+canvas.addEventListener('pointerup', e => {
+  if (touchBat !== e.pointerId) return;
+  touchBat = null;
+  if (G.input === 'mouse' && G.role === 'bat') { pointerY(e); cannedSwing(); }
+});
+canvas.addEventListener('pointercancel', e => { if (touchBat === e.pointerId) touchBat = null; });
 addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Enter') {
     if (G.state === 'replay') { endReplay(); e.preventDefault(); return; }
@@ -358,6 +408,7 @@ const meterVal = () => Math.sin(T() * 2.6);
 /* ================= 流程 ================= */
 const boxX = () => (G.side === 'R' ? -0.92 : 0.92);
 function startGame(input) {
+  resetPlayState(true);
   G.input = input; G.mode = CFG.mode; G.state = 'ready'; G.t0 = T(); G.readyT = null;
   setRole(CFG.role);
   G.hand = CFG.hand; thrower.hand = G.hand; thrower.reset();
@@ -388,7 +439,7 @@ function startGame(input) {
     if (input === 'mouse') hint('選球種、點右下的好球帶改目標，按「投球」：指針停在中間最準', 6000);
     else if (input === 'camera') hint(`面向螢幕站好，${G.hand === 'R' ? '右手' : '左手'}空手做投球動作；手臂角度決定球種`, 6000);
   } else {
-    if (input === 'mouse') hint(MOBILE ? '手指上下移動決定揮棒高度，點一下揮棒' : '滑鼠上下移動決定揮棒高度，點一下（或空白鍵）揮棒', 5000);
+    if (input === 'mouse') hint(MOBILE ? '手指按住上下拖曳決定揮棒高度，放開就揮棒' : '滑鼠上下移動決定揮棒高度，點一下（或空白鍵）揮棒', 5000);
     else if (input === 'camera') hint('側身站、前肩朝螢幕，雙手握在一起當球棒', 5000);
   }
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
@@ -397,16 +448,30 @@ function announceBatter() {
   const B = ai2.cur;
   chip(`打者 ${B.name} · ${B.type}`, `${B.hand === 'R' ? '右打' : '左打'}，強打 ${'●'.repeat(Math.round(B.power * 5))}${'○'.repeat(5 - Math.round(B.power * 5))}、選球 ${'●'.repeat(Math.round(B.eye * 5))}${'○'.repeat(5 - Math.round(B.eye * 5))}`);
 }
-function toReady() {
-  G.state = 'ready'; G.t0 = T(); G.readyT = null; G.pitch = null; G.swing = null; G.pending = null; G.flight = null; G.caught = false; G.sim = null; G.dec = null; G.delivery = null;
+// 清掉上一球／上一局留下的狀態。fresh = 開新局或結束：連錄動作、重播、揮棒動畫都清掉，守備員直接回定位
+function resetPlayState(fresh = false) {
+  G.pitch = null; G.swing = null; G.pending = null; G.flight = null; G.caught = false; G.check = false;
+  G.sim = null; G.dec = null; G.delivery = null; G.loadAt = null;
+  if (fresh) {
+    G.aiSwing = null; G.canned = null; G.rec = null; G.lastCenter = null; G.userCell = null; G.target = null;
+    if (G.rep) { recorder.restore(G.rep.saved); G.rep = null; }
+    $('replayTag').classList.add('hide');
+  }
   ball.visible = false; blob.visible = false; ring.material.opacity = 0;
   trailPts.length = 0; setTrail(ball.position, false);
+  if (fresh) swPts.length = 0;
   ACT.P.R = pitcherR();
   for (const a of Object.values(ACT)) {
+    a.target = null; a.startAt = 0;
     if (a.id === 'P') { a.mode = 'anim'; a.pos.copy(a.home); }
     else if (a.id === 'C') { a.mode = 'catch'; a.pos.copy(a.home); }
-    else { a.mode = 'return'; a.target = a.home.clone(); a.startAt = 0; a.retSp = Math.max(4, a.pos.distanceTo(a.home) / 1.2); }
+    else if (fresh) { a.mode = 'idle'; a.pos.copy(a.home); }
+    else { a.mode = 'return'; a.target = a.home.clone(); a.retSp = Math.max(4, a.pos.distanceTo(a.home) / 1.2); }
   }
+}
+function toReady() {
+  G.state = 'ready'; G.t0 = T(); G.readyT = null;
+  resetPlayState(false);
   if (G.mode === 'duel' && G.outs >= 3) { endGame(); return; }
   if (G.role === 'pitch') {
     // 練習模式每位打者最多 6 球就換人
@@ -1075,6 +1140,7 @@ function afterPlay(contacted) {
 
 /* ================= 重播 ================= */
 function startReplay(center) {
+  if (G.role === 'catch') return;
   const [a, b] = recorder.range();
   if (b - a < 0.5) { toReady(); return; }
   G.rep = { t0: T(), from: Math.max(a, center - 0.95), to: Math.min(b, center + 0.6), speed: 0.3, saved: recorder.save(), center, flashed: false };
@@ -1590,6 +1656,7 @@ const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 function endGame() {
   if (G.state === 'menu') return;
   const duel = G.mode === 'duel';
+  G.rec = null; G.pending = null; G.sim = null;
   if (G.role === 'catch') { G.state = 'summary'; hideCard(); hideAI(); ball.visible = false; blob.visible = false; ring.material.opacity = 0; endRally(); return; }
   if (G.rep) { recorder.restore(G.rep.saved); G.rep = null; $('replayTag').classList.add('hide'); }
   G.state = 'summary';
@@ -1799,7 +1866,7 @@ rng('rLen', 'len', 'vLen', v => v + '%');
 $('tSet').onclick = () => $('set').classList.remove('off');
 $('setClose').onclick = () => $('set').classList.add('off');
 $('tView').onclick = () => { G.view = CFG.view = G.view === 'tp' ? 'side' : 'tp'; save(); $('tView').classList.toggle('on', G.view === 'side'); hint(G.view === 'side' ? '側面視角：看自己的動作' : (G.role === 'pitch' ? '投手後方視角' : '打者後方視角'), 1500); };
-$('tReplay').onclick = () => { if (['ready', 'pitchEnd', 'set'].includes(G.state) && G.lastCenter) startReplay(G.lastCenter); else hint('投完一球之後才能重播', 1500); };
+$('tReplay').onclick = () => { if (G.role === 'catch') { hint('傳接球沒有重播', 1500); return; } if (['ready', 'pitchEnd', 'set'].includes(G.state) && G.lastCenter) startReplay(G.lastCenter); else hint('投完一球之後才能重播', 1500); };
 $('tEnd').onclick = () => endGame();
 $('sumAgain').onclick = () => startGame(G.input);
 $('sumMenu').onclick = () => { $('sum').classList.add('hide'); $('menu').classList.remove('hide'); G.state = 'menu'; $('mpit').classList.add('hide'); $('slot').classList.add('hide'); if (tracker.on) tracker.stop(); };
@@ -1850,5 +1917,7 @@ if (QS.has('sim')) {
   startGame('sim');
 }
 $('goCam').disabled = false; $('goCam').textContent = '開啟相機開始'; $('goMouse').disabled = false;
+if (bootNotes.length) $('msg').textContent = bootNotes.join('；') + '（可以重新整理再試）';
+window.__booted = true; clearTimeout(window.__bootTimer);
 window.__G = G; window.__D = detector; window.__TH = thrower; window.__cam = camera; window.__TR = tracker; window.__rec = startRec; window.__camM = camM;
 loop();

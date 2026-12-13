@@ -436,26 +436,35 @@ export function catchPose(facing, hands, seated = false, t = 0) {
 // 動作資料在 Python 端已轉成 MediaPipe 編號的關節點（公尺、60fps、身體朝向已對齊），
 // 這裡只做取樣、內插和依情況微調（擊球高度、出手角度、左右鏡像）
 const CLIP = {};
-export async function loadClips() {
+// 兩支都載好、算完才一次放進 CLIP；任何一支失敗就整個不用（不會留下半套）
+// cancelled()：啟動等太久已經放棄時回傳 true，晚到的資料就不要中途換掉動作
+export async function loadClips(cancelled = () => false) {
   const base = new URL('../assets/', import.meta.url).href;
+  const L = {};
   await Promise.all(['swing', 'pitch'].map(async n => {
-    const j = await (await fetch(base + `mocap_${n}.json`)).json();
+    const res = await fetch(base + `mocap_${n}.json`);
+    if (!res.ok) throw new Error(`mocap_${n}.json ${res.status}`);
+    const j = await res.json();
+    if (!Array.isArray(j.f) || j.f.length < 2 || !(j.fps > 0)) throw new Error(`mocap_${n}.json 格式不對`);
     j.F = j.f.map(r => {
       const P = new Array(34).fill(null);
       for (let i = 0; i < 34; i++) if (r[i * 3] || r[i * 3 + 1] || r[i * 3 + 2]) P[i] = V3(r[i * 3] / 1000, r[i * 3 + 1] / 1000, r[i * 3 + 2] / 1000);
       return P;
     });
-    delete j.f; CLIP[n] = j;
+    delete j.f; L[n] = j;
   }));
-  const S = CLIP.swing;
-  SWING_T = S.end - S.land; SWING_CONTACT = (S.contact - S.land) / SWING_T;
+  const S = L.swing, Pc = L.pitch;
+  const sT = S.end - S.land, sC = (S.contact - S.land) / sT;
   const C = clipAt(S, S.contact), hip = (C[23].y + C[24].y) / 2;
   S.A = (C[15].y + C[16].y) / 2 - hip; S.B = (C[11].y + C[12].y) / 2 - hip;
-  const Pc = CLIP.pitch;
-  PITCH_RELEASE = Pc.release - Pc.t0;
-  for (const C of [S, Pc]) C.feat = C.F.map(featOf);
+  for (const X of [S, Pc]) X.feat = X.F.map(featOf);
   const R = clipAt(Pc, Pc.release), d = V3().subVectors(R[16], R[12]);
   Pc.slot = Math.atan2(d.y, Math.abs(d.x));
+  if (!(sT > 0) || !(sC > 0 && sC < 1)) throw new Error('mocap_swing.json 時間標記不對');
+  if (cancelled()) return false;
+  CLIP.swing = S; CLIP.pitch = Pc;
+  SWING_T = sT; SWING_CONTACT = sC; PITCH_RELEASE = Pc.release - Pc.t0;
+  return true;
 }
 export const hasClips = () => !!CLIP.swing;
 // 片段時間 c（秒）→ 關節點（線性內插）

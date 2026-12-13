@@ -29,7 +29,8 @@ export function cellOf(px, py, hand) {
   const r = clamp(Math.floor((py - ZONE.bottom) / h), 0, 2);
   return `z${c}${r}`;
 }
-const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / 1.22; };
+// 標準常態近似：6 個均勻亂數相加的標準差是 √0.5，除掉才是 sd = 1
+const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / Math.SQRT1_2; };
 const nameOf = id => { const m = id.match(/^z(\d)(\d)$/); return m ? cellName({ id, c: +m[1], r: +m[2], zone: true }) : cellName({ id }); };
 
 export class BatterAI {
@@ -56,6 +57,9 @@ export class BatterAI {
     const recent = this.seen.slice(-5);
     const expV = recent.length ? recent.reduce((a, r) => a + r.kmh, 0) / recent.length : 142;
     // 要不要揮
+    // 離好球帶多遠（公尺，帶內 = 0）：追打率和追打時的準度都看它
+    const ox = Math.max(0, Math.abs(p.px) - ZONE.half), oy = Math.max(0, ZONE.bottom - p.py, p.py - ZONE.top);
+    const dOut = zone ? 0 : Math.hypot(ox, oy);
     let pSwing;
     if (zone) {
       pSwing = 0.66 + (s === 2 ? 0.25 : 0) + (hot ? 0.1 : 0) - (cold ? 0.08 : 0);
@@ -63,10 +67,10 @@ export class BatterAI {
       if (B.type === '選球型' && s < 2 && !hot) pSwing -= 0.15;
       if (B.type === '亂揮型') pSwing += 0.1;
     } else {
-      const ax = Math.max(0, Math.abs(p.px) - ZONE.half), ay = Math.max(0, ZONE.bottom - p.py, p.py - ZONE.top);
-      const d = Math.hypot(ax, ay);
-      pSwing = (1 - B.eye) * 0.6 * Math.exp(-d / 0.12) + (s === 2 ? 0.25 * (1 - B.eye) : 0);
+      const d = dOut;
+      pSwing = (1 - B.eye) * 0.6 + (s === 2 ? 0.25 * (1 - B.eye) : 0);
       if (p.type !== 'ff') pSwing += 0.18 * (1 - B.eye);       // 變化球從好球帶跑出去，比較會騙到
+      pSwing *= Math.exp(-d / 0.12);                            // 離好球帶越遠越不會追（所有追打項一起衰減）
       if (b === 3) pSwing *= 0.5;
     }
     const swing = Math.random() < clamp(pSwing, 0, 0.97);
@@ -74,13 +78,15 @@ export class BatterAI {
     const Tact = 17.5 / (p.kmh / 3.6), Texp = 17.5 / (expV / 3.6);
     const fooled = sit === p.type ? 0.2 : 0.6;
     const eMean = -(Tact - Texp) * fooled;
-    const eSd = (0.028 + (1 - B.contact) * 0.045) / sk;
+    const eSd = (0.045 + (1 - B.contact) * 0.075) / sk;
     // 高度：變化球下墜越多越容易揮在球上面
     const drop = Math.max(0, -PITCHES[p.type].brk[1] - 0.5);
     let dvMean = drop * 0.075 * (sit === p.type ? 0.35 : 1) * (1 - B.contact * 0.4);
-    let dvSd = (0.03 + (1 - B.contact) * 0.045 + (cold ? 0.035 : 0) - (hot ? 0.015 : 0)) / sk;
+    let dvSd = (0.04 + (1 - B.contact) * 0.06 + (cold ? 0.035 : 0) - (hot ? 0.015 : 0)) / sk;
     if (p.type === B.weak) { dvMean += 0.035; dvSd += 0.02; }
     if (p.type === 'sl') dvSd += 0.015;
+    // 追打壞球：球離好球帶越遠，越難用球棒甜蜜點碰到
+    dvSd += dOut * 0.45 / sk;
     const e = eMean + gauss() * eSd, dv = dvMean + gauss() * dvSd;
     const batKmh = 90 + B.power * 42 + gauss() * 4;
     // 打者的想法
