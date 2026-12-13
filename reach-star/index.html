@@ -260,13 +260,7 @@ tr.cur td{color:var(--acc)}
     <div class="note">遊戲中手腕旁會標「左／右」，若跟長輩實際的手相反，切到「左右對調」。</div>
   </details>
 
-  <div class="row"><label>📡 日照模式（手機在台前當鏡頭，筆電接投影機）</label>
-    <div class="seg" data-key="daycare">
-      <button data-v="off">關（用這台的鏡頭）</button>
-      <button data-v="on">開（用手機當鏡頭）</button>
-    </div>
-    <div class="note">開啟後按開始，畫面會出現 QR code，用手機掃描連線。手機只傳手的位置，不傳影像。<a href="/daycare/" target="_blank" style="color:var(--acc)">架設清單</a></div>
-  </div>
+  <div class="row" id="modeRow"></div>
 
   <div class="cta">
     <button class="btn" id="goCalib">先校正範圍，再開始</button>
@@ -388,9 +382,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.elders = db.elders || {};
-const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random',daycare:'off'}, db.settings || {});
-if (window.Daycare && Daycare.on) S.daycare = 'on';
-const DC = () => S.daycare === 'on' && !!window.Daycare;
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random'}, db.settings || {});
+const DC = () => !!(window.Daycare && Daycare.on);
+// 模式：一般模式（這台的鏡頭）／日照模式（手機當鏡頭、筆電接投影機）
+if (window.Daycare) document.querySelector('#modeRow').appendChild(Daycare.modePicker({ onChange: () => stopCamera() }));
+else document.querySelector('#modeRow').remove();
 function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 
 // ================= 設定畫面 =================
@@ -405,8 +401,7 @@ function syncRows(){
 document.querySelectorAll('.seg[data-key]').forEach(seg => {
   const key = seg.dataset.key;
   const mark = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S[key]));
-  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; mark(); save(); syncRows();
-    if (key === 'daycare' && window.Daycare){ Daycare.on = S.daycare === 'on'; stopCamera(); } });
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; mark(); save(); syncRows(); });
   mark();
 });
 syncRows();
@@ -449,7 +444,7 @@ addEventListener('resize', resize);
 async function initCamera(){
   if (stream) return;
   $('#loadTxt').textContent = '啟動相機中…（請按「允許」）';
-  if (DC()){ $('#loadTxt').textContent = '日照模式：等待手機連線…'; Daycare.on = true; await initModel(); await initPose(); stream = await Daycare.stream(); }
+  if (DC()){ $('#loadTxt').textContent = '日照模式：等待手機連線…'; await initModel(); await initPose(); stream = await Daycare.stream(); }
   else stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
   video.srcObject = stream;
   await video.play();

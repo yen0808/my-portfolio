@@ -58,7 +58,6 @@ video{object-fit:cover;transform:scaleX(-1)}
 .legend div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.06);font-size:15px}
 .legend svg{flex:none;width:34px;height:34px;fill:none;stroke:#ffd23f;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .go{width:100%;height:54px;border-radius:18px;background:#ffd23f;color:#14110a;font-weight:900;font-size:18px}
-.go.dc{margin-top:10px;background:transparent;color:#ffd23f;border:2px solid #ffd23f;font-size:16px}
 .go:disabled{opacity:.6}
 #msg{min-height:22px;margin-top:14px;font-size:14px;color:#ffb3c4}
 .hide{display:none!important}
@@ -119,8 +118,8 @@ video{object-fit:cover;transform:scaleX(-1)}
       <div><svg viewBox="0 0 34 34"><path d="M11 30l-4-9V13M11 18V7a2 2 0 0 1 4 0v10M15 16V5a2 2 0 0 1 4 0v11M19 17V7a2 2 0 0 1 4 0v11M23 18v-6a2 2 0 0 1 4 0v9l-3 9"/></svg>張開手掌 → 橡皮擦</div>
       <div><svg viewBox="0 0 34 34"><path d="M17 4a13 13 0 1 0 0 26c2 0 3-1.4 3-2.8s-1.4-2.3-1.4-3.7c0-1.4 1.2-2 2.6-2H24a6 6 0 0 0 6-6C30 9.2 24.2 4 17 4z"/></svg>著色模式：塗動物線稿，顏色不會超出黑框</div>
     </div>
+    <div id="modeBox"></div>
     <button class="go" id="start">開啟相機開始畫</button>
-    <button class="go dc" id="startDC">📡 日照模式（手機當鏡頭、接投影機）</button>
     <div id="msg"></div>
   </div>
 </section>
@@ -559,7 +558,10 @@ async function loadModel(){
   try { return await HandLandmarker.createFromOptions(files, opts('GPU')); }
   catch (e) { return await HandLandmarker.createFromOptions(files, opts('CPU')); }
 }
-$('startDC').onclick = () => { window.Daycare.on = true; $('start').onclick(); };
+// 模式：一般模式／日照模式（手機當鏡頭、筆電接投影機）
+const startTxt = () => window.Daycare?.on ? '開始（用手機當鏡頭）' : '開啟相機開始畫';
+if (window.Daycare) $('modeBox').appendChild(Daycare.modePicker({ accent:'#ffd23f', onChange: () => { $('start').textContent = startTxt(); } }));
+$('start').textContent = startTxt();
 $('start').onclick = async () => {
   const msg = $('msg'), btn = $('start'), DC = !!window.Daycare?.on;
   if (!DC && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
@@ -578,7 +580,7 @@ $('start').onclick = async () => {
     resize(); loop();
   } catch (e) {
     btn.disabled = false; btn.textContent = '再試一次';
-    if (e && e.name === 'DaycareCancel') { window.Daycare.on = false; btn.textContent = '開啟相機開始畫'; return; }
+    if (e && e.name === 'DaycareCancel') { btn.textContent = startTxt(); return; }
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。'
       : '啟動失敗：' + (e && e.message ? e.message : e);
   }

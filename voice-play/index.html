@@ -99,13 +99,7 @@ h1 span{color:var(--acc)}
         <button data-v="15">15 句</button>
       </div>
     </div>
-    <div class="row">
-      <label>📡 日照模式（嘴型體操用手機當鏡頭，筆電接投影機）</label>
-      <div class="seg" id="dcam">
-        <button data-v="0" class="on">關<small>用這台的鏡頭</small></button>
-        <button data-v="1">開<small>手機放長輩面前</small></button>
-      </div>
-    </div>
+    <div class="row" id="modeRow"></div>
     <p class="note">
       📱 手機（日照模式時是台前那支手機）離嘴巴約 30–50 公分，玩的時候盡量保持同樣距離。<br>
       🔒 聲音和影像都只在這台裝置上即時分析，不錄音、不錄影、不上傳，也不保存紀錄（日照模式時，手機只把臉部關節點座標傳給筆電，影像不離開手機）。<br>
@@ -159,8 +153,8 @@ addEventListener('resize',resize);
 // 難度：thr = 出聲門檻（煙火、小鳥），zone = 大聲說的目標區（0–100 音量刻度）
 const DIFF=[{thr:14,zone:[28,70]},{thr:24,zone:[42,80]},{thr:36,zone:[58,92]}];
 const VOICE=10;
-const settings={diff:1,reps:10,dcam:0};
-const DC=()=>!!(settings.dcam&&window.Daycare);
+const settings={diff:1,reps:10};
+const DC=()=>!!(window.Daycare&&Daycare.on);
 
 /* ---------- 麥克風 ---------- */
 const AC=window.AudioContext||window.webkitAudioContext;
@@ -418,7 +412,7 @@ const Cam={video:null,stream:null,tracker:null,lastT:-1,res:null,
   async open(){
     this.video=$('#cam');
     if(!this.stream){
-      if(DC()){Daycare.on=true;if(!this.tracker||!this.tracker.kind)this.tracker=Daycare.detector('face',{numFaces:1,blendshapes:true});this.stream=await Daycare.stream()}   // 日照模式：手機在長輩面前偵測臉，只傳座標
+      if(DC()){if(!this.tracker||!this.tracker.kind)this.tracker=Daycare.detector('face',{numFaces:1,blendshapes:true});this.stream=await Daycare.stream()}   // 日照模式：手機在長輩面前偵測臉，只傳座標
       else{
       if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomedia'),{name:'NoMedia'});
       this.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});}
@@ -620,9 +614,9 @@ function goHome(){running=false;unlock();Mic.close();Cam.close();hideOverlay();s
 
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>startMode(b.dataset.mode));
 function seg(id,key){document.querySelectorAll(id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll(id+' button').forEach(x=>x.classList.toggle('on',x===b));settings[key]=+b.dataset.v})}
-seg('#diff','diff');seg('#reps','reps');seg('#dcam','dcam');
-if(window.Daycare&&Daycare.on)$('#dcam button[data-v="1"]').click();
-$('#dcam').addEventListener('click',()=>{Cam.close();Cam.tracker=null});
+seg('#diff','diff');seg('#reps','reps');
+// 模式：一般模式／日照模式（嘴型體操用台前手機的鏡頭，聲音遊戲照常用這台的麥克風）
+if(window.Daycare)$('#modeRow').appendChild(Daycare.modePicker({daycare:'嘴型體操用手機鏡頭、筆電接投影機',onChange:()=>{Cam.close();Cam.tracker=null}}));else $('#modeRow').remove();
 $('#recal').onclick=()=>{Mic.floor=null;toast('下次開始時會重新測量環境噪音')};
 $('#quit').onclick=()=>finish();
 $('#again').onclick=()=>startMode(cur);

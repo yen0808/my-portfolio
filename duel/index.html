@@ -203,10 +203,10 @@ video{object-fit:cover;transform:scaleX(-1);filter:saturate(1.05) contrast(1.05)
     </div>
     <div class="btns">
       <button class="go" id="start">開始對戰（開啟相機）</button>
-      <button class="ghost" id="startDC">📡 日照模式（手機當鏡頭）</button>
       <button class="ghost" id="kbStart">鍵盤試玩</button>
       <button class="ghost" id="introMoves">招式表</button>
     </div>
+    <div id="modeBox"></div>
     <div id="msg"></div>
     <div class="note">影像只在這台裝置上用 AI 分析，不會上傳。第一次載入 AI 模型約需 10–20 秒。</div>
   </div>
@@ -1036,7 +1036,10 @@ function enterGame(){
   $('intro').classList.add('hide'); resize(); buildCards(); openSelect();
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
 }
-$('startDC').onclick = () => { window.Daycare.on = true; $('start').onclick(); };
+// 模式：一般模式／日照模式（手機當鏡頭、筆電接投影機）
+const startTxt = () => (window.Daycare && Daycare.on) ? '開始對戰（用手機當鏡頭）' : '開始對戰（開啟相機）';
+if (window.Daycare) $('modeBox').appendChild(Daycare.modePicker({ onChange: () => { $('start').textContent = startTxt(); } }));
+$('start').textContent = startTxt();
 $('start').onclick = async () => {
   const msg = $('msg'), btn = $('start'), DC = !!(window.Daycare && Daycare.on);
   initAudio();
@@ -1052,7 +1055,7 @@ $('start').onclick = async () => {
     camOn = true; kbMode = false; enterGame();
   } catch (e) {
     btn.disabled = false; btn.textContent = '再試一次';
-    if (e && e.name === 'DaycareCancel'){ Daycare.on = false; btn.textContent = '開始對戰（開啟相機）'; return; }
+    if (e && e.name === 'DaycareCancel'){ btn.textContent = startTxt(); return; }
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
   }
 };

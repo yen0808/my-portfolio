@@ -27,7 +27,7 @@
   const qs = new URLSearchParams(location.search);
 
   const st = {
-    on: qs.has('daycare') && qs.get('daycare') !== '0',
+    on: qs.has('daycare') ? qs.get('daycare') !== '0' : !!store.get('on', false),   // 選過的模式記住，每個遊戲共用
     peer: null, code: null, peerReady: null,
     ctl: null, lm: null, phone: null, phoneMsg: '',
     connected: false, route: '', rtt: null, fps: 0, nFrames: 0, fpsT: 0,
@@ -223,8 +223,26 @@
 .dc-badge.bl{left:12px;bottom:12px}.dc-badge.br{right:12px;bottom:12px}.dc-badge.tl{left:12px;top:12px}.dc-badge.tr{right:12px;top:12px}
 .dc-menu{position:fixed;z-index:2147482001;display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:14px;background:rgba(10,14,24,.95);border:1px solid rgba(255,255,255,.2)}
 .dc-menu button{font:600 15px -apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#eef3ff;background:rgba(255,255,255,.08);border:0;border-radius:10px;padding:10px 14px;text-align:left;cursor:pointer;white-space:nowrap}
+.dc-mode{margin:12px 0;text-align:left;font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+.dc-mode-l{font-size:14px;opacity:.75;margin-bottom:6px}
+.dc-mode-seg{display:flex;gap:8px}
+.dc-mode-seg button{flex:1;font:inherit;font-weight:800;font-size:17px;padding:10px 8px;border-radius:14px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.04);color:inherit;cursor:pointer;line-height:1.3}
+.dc-mode-seg button small{display:block;font-size:12.5px;font-weight:500;opacity:.75;margin-top:2px}
+.dc-mode-seg button.on{border-color:var(--dc-acc,#ffd166);color:var(--dc-acc,#ffd166);background:rgba(255,209,102,.08)}
+.dc-help{margin-top:8px;font-size:14px;line-height:1.6;opacity:.9}
+.dc-help summary{cursor:pointer;color:var(--dc-acc,#ffd166);font-weight:700}
+.dc-help ol{margin:6px 0 0;padding-left:1.3em}
+.dc-ov .dc-help{font-size:16px;margin-top:14px}
 .dc-toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:2147483001;padding:10px 18px;border-radius:12px;background:rgba(10,14,24,.9);color:#fff;font:700 16px -apple-system,"PingFang TC","Noto Sans TC",sans-serif;border:1px solid rgba(255,255,255,.2);pointer-events:none;transition:opacity .3s}
 `;
+  const HELP = `<details class="dc-help"><summary>日照模式怎麼架設？</summary><ol>
+    <li><b>要帶：</b>手機（插電）、腳架或手機夾、筆電＋投影機 HDMI 線、網路（日照 Wi-Fi，或手機開個人熱點給筆電連）。</li>
+    <li>筆電接投影機，選「日照模式」再按開始，畫面會出現 QR code 和房號。</li>
+    <li>手機<b>橫放</b>上腳架，放台前對著長輩，坐著玩約 1.5–2.5 公尺（兩人對戰 2–3 公尺、嘴型體操放長輩面前 30–50 公分），高度約胸口，頭到腰都入鏡。</li>
+    <li>手機掃 QR code，選<b>後鏡頭</b>，按「開始」。</li>
+    <li>校正：長輩坐好，舉起一隻手停 2 秒。</li>
+    <li>長輩背後不要是窗戶強光；換遊戲時手機頁開著就好，會自動連回來。</li>
+  </ol></details>`;
   let ui = null;
   function ensureUI() {
     if (ui) return ui;
@@ -277,6 +295,7 @@
           <li>手機橫放、架在腳架上、插著電，鏡頭對著長輩。</li>
         </ol>
         <div class="dc-msg"></div>
+        ${HELP}
         <div class="dc-btns"><button class="dc-btn" data-a="cancel">${st.flow ? '取消，不用日照模式' : '關閉'}</button></div>
       </div></div>`;
     ov.querySelector('[data-a=cancel]').onclick = () => { if (st.flow) cancelFlow(); else { st.view = null; closeOverlay(); } };
@@ -422,7 +441,6 @@
     add('📐 重新校正範圍', () => recalibrate());
     add(st.flip ? '↔️ 左右對調：開（按一下關掉）' : '↔️ 左右對調：關（左右相反時才開）', () => { st.flip = !st.flip; store.set('flip', st.flip); st.cache = {}; renderBadge(); toast(st.flip ? '已左右對調' : '已取消左右對調'); });
     add('📱 顯示配對 QR code（換手機）', () => { if (!st.flow) showPair(); });
-    add('ℹ️ 架設清單', () => window.open('/daycare/', '_blank'));
     document.body.appendChild(m);
     const r = ui.badge.getBoundingClientRect();
     const mr = m.getBoundingClientRect();
@@ -461,10 +479,39 @@
     return vc.captureStream(30);
   }
 
+  // 每個遊戲首頁的「模式」選擇：一般模式／日照模式
+  const pickers = new Set();
+  function setOn(v) {
+    st.on = !!v; store.set('on', st.on);
+    pickers.forEach((f) => f());
+    if (st.on) { showBadge(); tryPeer(); } else if (ui && ui.badge && !st.flow) { ui.badge.remove(); ui.badge = null; }
+  }
+  function modePicker(opts) {
+    const o = opts || {};
+    ensureUI();
+    const box = $el('div', 'dc-mode');
+    if (o.accent) box.style.setProperty('--dc-acc', o.accent);
+    box.innerHTML = `<div class="dc-mode-l">${o.label || '選擇模式'}</div>
+      <div class="dc-mode-seg"><button type="button" data-m="0">一般模式<small>${o.normal || '用這台裝置的鏡頭'}</small></button>
+      <button type="button" data-m="1">日照模式<small>${o.daycare || '手機當鏡頭、筆電接投影機'}</small></button></div>${HELP}`;
+    const help = box.querySelector('.dc-help');
+    const sync = () => {
+      box.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', (b.dataset.m === '1') === st.on));
+      help.style.display = st.on ? '' : 'none';
+    };
+    box.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+      const v = b.dataset.m === '1'; if (v === st.on) return;
+      setOn(v); o.onChange && o.onChange(v);
+    });
+    pickers.add(sync); sync();
+    return box;
+  }
+
   window.Daycare = {
     get on() { return st.on; },
-    set on(v) { st.on = !!v; },
-    enable() { st.on = true; },
+    set on(v) { setOn(v); },
+    enable() { setOn(true); },
+    modePicker,
     stream, detector, recalibrate,
     gestures: () => result('gesture'),
     // 設定狀態標籤的位置：'bl' 左下（預設）、'br' 右下、'tl' 左上、'tr' 右上

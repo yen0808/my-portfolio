@@ -375,15 +375,15 @@ function setupMotion() {
   mb.addEventListener('click', () => { on = !on; try { localStorage.setItem('anatomy3d.mirror', on ? '1' : '0'); } catch {} sync(); });
   sync();
   mb.hidden = false;
-  // 日照模式：手機放台前當鏡頭、筆電接投影機（見 /daycare/）
+  // 日照模式：手機放台前當鏡頭、筆電接投影機（見 daycare/README.md）
   const dcb = $('dcBtn');
   if (window.Daycare && dcb) {
     window.Daycare.badge('br');
     const syncDc = () => {
       dcb.classList.toggle('on', window.Daycare.on);
       dcb.setAttribute('aria-pressed', window.Daycare.on);
-      dcb.textContent = window.Daycare.on ? '日照模式：開' : '日照模式：關';
-      dcb.title = '開：手機放在台前當鏡頭（掃 QR code 連線），筆電接投影機顯示';
+      dcb.textContent = window.Daycare.on ? '模式：日照模式' : '模式：一般模式';
+      dcb.title = window.Daycare.on ? '日照模式：手機放在台前當鏡頭（掃 QR code 連線），筆電接投影機顯示。按一下切回一般模式' : '一般模式：用這台的鏡頭。按一下切到日照模式（手機當鏡頭、筆電接投影機）';
     };
     dcb.addEventListener('click', () => { if (motion.running) motion.stop(); window.Daycare.on = !window.Daycare.on; syncDc(); });
     syncDc();
