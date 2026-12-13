@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>鏡頭校正｜雙鏡動作分析</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='7' r='3' fill='%23fff'/%3E%3Cpath d='M16 11v8l-5 7M16 19l6 2 0 6' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./style.css">
+<style>
+  .cb-stage { position: relative; width: 100%; background: #18181b; border-radius: var(--r); overflow: hidden; aspect-ratio: 3 / 4; max-height: 62vh; }
+  .cb-stage.land { aspect-ratio: 16 / 9; }
+  .cb-stage video, .cb-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .cb-stage.selfie video { transform: scaleX(-1); }
+  .cb-stage.selfie canvas { transform: scaleX(-1); }
+  .prog { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; }
+  .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .2s; }
+  .prog b { font: 600 15px "Inter", var(--font); font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+  .hint { font-size: 15px; line-height: 1.6; margin: 10px 0 0; min-height: 3.2em; }
+  .grid9 { display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; }
+  .grid9 i { width: 18px; height: 12px; border-radius: 2px; background: var(--line); }
+  .grid9 i.on { background: #22c55e; }
+  .res { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 14px 16px; margin-top: 14px; }
+  .res .big { font: 600 34px "Inter", var(--font); font-variant-numeric: tabular-nums; }
+  .res .big small { font-size: 15px; color: var(--sub); margin-left: 4px; }
+  .res dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; color: var(--sub); margin: 10px 0 0; }
+  .res dd { margin: 0; color: var(--ink); font-family: "Inter", var(--font); font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .saved { list-style: none; margin: 8px 0 0; padding: 0; }
+  .saved li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .saved li:first-child { border-top: 0; }
+  .saved li span { flex: 1; line-height: 1.5; }
+  .saved li small { display: block; color: var(--sub); font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <div class="label">MOTION LAB · LENS CALIBRATION</div>
+    <h1>鏡頭校正</h1>
+  </div>
+  <div class="top-actions"><a class="btn sm" href="./index.html" id="backLink">回主機</a></div>
+</header>
+<main class="page">
+  <p class="lead">手機鏡頭邊緣會有一點變形。做 3D 計算前，要先知道這支手機鏡頭的焦距和變形量。<b>每支手機只要做一次</b>（兩支手機都要各做一次），結果存在這支手機的瀏覽器裡。</p>
+
+  <section class="block" id="setupBox">
+    <div class="label">需要</div>
+    <ul class="tips">
+      <li><b>印好的 A3 棋盤格，貼在硬板上</b><span><a href="./board.html" target="_blank" rel="noopener">打開棋盤格列印頁</a>（A3 橫印、實際大小）</span></li>
+      <li><b>用錄影時同一個鏡頭、同一個拿法</b><span>錄影時手機直放，就直著校正；直放、橫放都會用到的話，兩種各做一次</span></li>
+    </ul>
+    <div class="label" style="margin-top:16px">用哪個鏡頭</div>
+    <div class="seg" role="group" aria-label="鏡頭">
+      <button class="btn on" type="button" data-cam="environment">後鏡頭</button>
+      <button class="btn" type="button" data-cam="user">前鏡頭</button>
+    </div>
+    <button class="btn primary big" id="startBtn" type="button" style="margin-top:16px">開始校正</button>
+  </section>
+
+  <section class="block" id="runBox" hidden>
+    <div class="cb-stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="prog"><div class="bar"><i id="barFill"></i></div><div class="grid9" id="grid9" aria-label="畫面九宮格覆蓋情形"></div><b id="count">0 / 20</b></div>
+    <p class="hint" id="hint">把棋盤格拿到鏡頭前約 50–100 公分，整張都要入鏡，停住不動一下。</p>
+    <div class="row">
+      <button class="btn primary" id="calcBtn" type="button" disabled>計算</button>
+      <button class="btn" id="resetBtn" type="button">重來</button>
+      <button class="btn" id="stopBtn" type="button">停止</button>
+    </div>
+  </section>
+
+  <section class="block" id="resBox" hidden>
+    <div class="res" id="res"></div>
+  </section>
+
+  <section class="block">
+    <div class="label">這支手機已存的校正</div>
+    <ul class="saved" id="saved"></ul>
+  </section>
+
+  <p class="note">校正時棋盤格要：整張入鏡、停住不動 0.5 秒、移到畫面的不同位置（左上、右下、中間…），並且往前後、左右傾斜 30–45°。傾斜的角度越多樣，算出來越準。影像只在這支手機上處理，不會上傳。</p>
+</main>
+<script type="module" src="./calibpage.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>校正用棋盤格（A3）｜雙鏡動作分析</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Ccircle cx='16' cy='7' r='3' fill='%23fff'/%3E%3Cpath d='M16 11v8l-5 7M16 19l6 2 0 6' stroke='%23fff' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #f4f4f5; font-family: "Noto Sans TC", system-ui, sans-serif; color: #18181b; }
+  .help { max-width: 640px; margin: 0 auto; padding: 20px; font-size: 15px; line-height: 1.75; }
+  .help h1 { font-size: 20px; margin: 0 0 8px; }
+  .help ol { padding-left: 20px; margin: 8px 0 16px; }
+  .help button { font: inherit; font-size: 16px; padding: 12px 18px; border-radius: 6px; border: 0; background: #18181b; color: #fff; cursor: pointer; }
+  .sheet { width: 420mm; height: 297mm; background: #fff; margin: 0 auto 40px; position: relative; box-shadow: 0 4px 24px rgba(0,0,0,.12); }
+  .sheet svg { position: absolute; left: 21mm; top: 18mm; width: 378mm; height: 252mm; }
+  .sheet .cap { position: absolute; left: 21mm; right: 21mm; bottom: 9mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 3.2mm; color: #52525b; }
+  .ruler { width: 100mm; border-top: 0.3mm solid #18181b; position: relative; padding-top: 1mm; text-align: center; }
+  .ruler::before, .ruler::after { content: ""; position: absolute; top: -2mm; height: 3.5mm; border-left: 0.3mm solid #18181b; }
+  .ruler::before { left: 0; } .ruler::after { right: 0; }
+  @media screen and (max-width: 900px) { .sheet { transform: scale(0.42); transform-origin: top left; margin-bottom: calc(-297mm * 0.58); } .wrap { overflow: hidden; } }
+  @media print { body { background: #fff; } .help { display: none; } .sheet { margin: 0; box-shadow: none; } }
+</style>
+</head>
+<body>
+<div class="help">
+  <h1>校正用棋盤格（A3 橫印）</h1>
+  <ol>
+    <li>按下面的「列印」，紙張選 <b>A3、橫向</b>，縮放選 <b>實際大小（100%）</b>，不要選「符合頁面大小」。</li>
+    <li>印好後用尺量下方的 100 mm 刻度與方格；方格邊長若不是 42 mm，把量到的數字填進主機設定頁的「棋盤格每格邊長」。</li>
+    <li>貼在硬紙板或泡棉板上，要平、不能彎。</li>
+  </ol>
+  <button type="button" onclick="window.print()">列印</button>
+</div>
+<div class="wrap">
+<div class="sheet">
+  <svg viewBox="0 0 9 6" preserveAspectRatio="none" shape-rendering="crispEdges" aria-label="9 乘 6 格的黑白棋盤格">
+    <rect width="9" height="6" fill="#fff"/>
+    <g id="sq" fill="#000"></g>
+  </svg>
+  <div class="cap">
+    <span>雙鏡動作分析・校正棋盤格・9 × 6 格（內角點 8 × 5）・每格 42 mm</span>
+    <span class="ruler">100 mm</span>
+  </div>
+</div>
+</div>
+<script>
+  const g = document.getElementById('sq');
+  let s = '';
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 9; i++) if ((i + j) % 2 === 0) s += `<rect x="${i}" y="${j}" width="1" height="1"/>`;
+  g.innerHTML = s;
+</script>
+</body>
+</html>
