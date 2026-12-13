@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1b2d">
 <title>聲音遊樂場</title>
+<script src="/daycare/codec.js"></script>
+<script src="/daycare/daycare.js"></script>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0f1b2d;--card:#172a44;--line:#2a4468;--txt:#f4f7fb;--sub:#a9bbd3;--acc:#ffd166;--ok:#7cfc9a;--warn:#ffb74d}
@@ -97,9 +99,16 @@ h1 span{color:var(--acc)}
         <button data-v="15">15 句</button>
       </div>
     </div>
+    <div class="row">
+      <label>📡 日照模式（嘴型體操用手機當鏡頭，筆電接投影機）</label>
+      <div class="seg" id="dcam">
+        <button data-v="0" class="on">關<small>用這台的鏡頭</small></button>
+        <button data-v="1">開<small>手機放長輩面前</small></button>
+      </div>
+    </div>
     <p class="note">
-      📱 手機離嘴巴約 30–50 公分，玩的時候盡量保持同樣距離。<br>
-      🔒 聲音和影像都只在這台裝置上即時分析，不錄音、不錄影、不上傳，也不保存紀錄。<br>
+      📱 手機（日照模式時是台前那支手機）離嘴巴約 30–50 公分，玩的時候盡量保持同樣距離。<br>
+      🔒 聲音和影像都只在這台裝置上即時分析，不錄音、不錄影、不上傳，也不保存紀錄（日照模式時，手機只把臉部關節點座標傳給筆電，影像不離開手機）。<br>
       🌐 請用 Safari 或 Chrome 開啟。LINE 內建瀏覽器可能無法使用麥克風。
     </p>
     <button class="btn ghost small" id="recal">換了地方？重新測環境噪音</button>
@@ -150,7 +159,8 @@ addEventListener('resize',resize);
 // 難度：thr = 出聲門檻（煙火、小鳥），zone = 大聲說的目標區（0–100 音量刻度）
 const DIFF=[{thr:14,zone:[28,70]},{thr:24,zone:[42,80]},{thr:36,zone:[58,92]}];
 const VOICE=10;
-const settings={diff:1,reps:10};
+const settings={diff:1,reps:10,dcam:0};
+const DC=()=>!!(settings.dcam&&window.Daycare);
 
 /* ---------- 麥克風 ---------- */
 const AC=window.AudioContext||window.webkitAudioContext;
@@ -408,14 +418,18 @@ const Cam={video:null,stream:null,tracker:null,lastT:-1,res:null,
   async open(){
     this.video=$('#cam');
     if(!this.stream){
+      if(DC()){Daycare.on=true;if(!this.tracker||!this.tracker.kind)this.tracker=Daycare.detector('face',{numFaces:1,blendshapes:true});this.stream=await Daycare.stream()}   // 日照模式：手機在長輩面前偵測臉，只傳座標
+      else{
       if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomedia'),{name:'NoMedia'});
-      this.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+      this.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});}
       this.video.srcObject=this.stream;
     }
     await this.video.play().catch(()=>{});
   },
   async init(){
-    if(this.tracker)return;
+    if(this.tracker&&!!this.tracker.kind===DC())return;
+    this.tracker=null;
+    if(DC()){this.tracker=Daycare.detector('face',{numFaces:1,blendshapes:true});return}
     const {FilesetResolver,FaceLandmarker}=await import(VISION);
     const fs=await FilesetResolver.forVisionTasks(WASM);
     const opt=d=>({baseOptions:{modelAssetPath:FACE_MODEL,delegate:d},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,
@@ -561,7 +575,7 @@ async function startMode(mode){
     if(!Mic.ctx||Mic.ctx.state==='closed')Mic.ctx=new AC();Mic.ctx.resume().catch(()=>{});   // 只拿來播達標音效
     overlay('準備相機…','第一次使用時，請按「允許」使用相機',[]);
     try{await Cam.open();overlay('載入臉部辨識…','第一次大約需要 5–10 秒',[]);await Cam.init()}
-    catch(e){overlay('😥 無法使用相機',e.name==='NotAllowedError'?'相機權限被拒絕了。\n請到瀏覽器設定允許此網站使用相機，再重新整理頁面。'
+    catch(e){if(e.name==='DaycareCancel'){goHome();return}overlay('😥 無法使用相機',e.name==='NotAllowedError'?'相機權限被拒絕了。\n請到瀏覽器設定允許此網站使用相機，再重新整理頁面。'
       :e.name==='NoMedia'?'這個瀏覽器不能使用相機。\n請用 Safari 或 Chrome 開啟（LINE 內建瀏覽器不支援）。'
       :'無法開啟相機或載入臉部辨識：'+(e.message||e.name)+'\n請確認網路連線，並用 Safari 或 Chrome 開啟。',[{label:'回選單',fn:goHome}]);return}
     begin(mode);return}
@@ -606,7 +620,9 @@ function goHome(){running=false;unlock();Mic.close();Cam.close();hideOverlay();s
 
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>startMode(b.dataset.mode));
 function seg(id,key){document.querySelectorAll(id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll(id+' button').forEach(x=>x.classList.toggle('on',x===b));settings[key]=+b.dataset.v})}
-seg('#diff','diff');seg('#reps','reps');
+seg('#diff','diff');seg('#reps','reps');seg('#dcam','dcam');
+if(window.Daycare&&Daycare.on)$('#dcam button[data-v="1"]').click();
+$('#dcam').addEventListener('click',()=>{Cam.close();Cam.tracker=null});
 $('#recal').onclick=()=>{Mic.floor=null;toast('下次開始時會重新測量環境噪音')};
 $('#quit').onclick=()=>finish();
 $('#again').onclick=()=>startMode(cur);

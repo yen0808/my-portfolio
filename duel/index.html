@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#07070c">
 <title>拳影對決｜雙人手勢格鬥</title>
+<script src="/daycare/codec.js"></script>
+<script src="/daycare/daycare.js"></script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -201,6 +203,7 @@ video{object-fit:cover;transform:scaleX(-1);filter:saturate(1.05) contrast(1.05)
     </div>
     <div class="btns">
       <button class="go" id="start">開始對戰（開啟相機）</button>
+      <button class="ghost" id="startDC">📡 日照模式（手機當鏡頭）</button>
       <button class="ghost" id="kbStart">鍵盤試玩</button>
       <button class="ghost" id="introMoves">招式表</button>
     </div>
@@ -447,6 +450,10 @@ function body(p, lm, now){
   if (up && state === 'fight' && now - p.raiseT > 350) trySuper(p);
 }
 function hands(p, now){
+  if (gest && gest.kind){ // 日照模式：手機已經在每個人身邊認好手勢，座標是整個畫面的 0–1
+    p.hands = gest.recognize().map(h => ({ g:h.score > .5 ? h.g : 'None', c:h.landmarks[9], tip:h.landmarks[8] }));
+    p.handsT = now; return;
+  }
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
   let side, cx, cy;
   if (p.lm && now - p.seen < 650){
@@ -1029,20 +1036,23 @@ function enterGame(){
   $('intro').classList.add('hide'); resize(); buildCards(); openSelect();
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
 }
+$('startDC').onclick = () => { window.Daycare.on = true; $('start').onclick(); };
 $('start').onclick = async () => {
-  const msg = $('msg'), btn = $('start');
+  const msg = $('msg'), btn = $('start'), DC = !!(window.Daycare && Daycare.on);
   initAudio();
-  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return; }
+  if (!DC && (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)){ msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return; }
   btn.disabled = true; btn.textContent = '開啟相機…'; msg.textContent = '';
   try {
-    const camP = navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } } });
-    const modelP = loadModels();
+    // 日照模式：姿勢和手勢都在手機上算，筆電只顯示
+    const modelP = DC ? Promise.resolve([Daycare.detector('pose', { numPoses:2, model:'lite' }), Daycare.detector('gesture', { numHands:2 })]) : loadModels();
+    const camP = DC ? Daycare.stream() : navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } } });
     video.srcObject = await camP; await video.play();
     btn.textContent = '載入 AI 模型（姿勢＋手勢）…';
     [pose, gest] = await modelP;
     camOn = true; kbMode = false; enterGame();
   } catch (e) {
     btn.disabled = false; btn.textContent = '再試一次';
+    if (e && e.name === 'DaycareCancel'){ Daycare.on = false; btn.textContent = '開始對戰（開啟相機）'; return; }
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
   }
 };

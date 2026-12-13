@@ -353,7 +353,7 @@ function syncExplodeUI() {
 
 // ── 動作同步 ──
 function setupMotion() {
-  if (!rigs || !navigator.mediaDevices?.getUserMedia) { $('motionBtn').hidden = true; return; }
+  if (!rigs || (!navigator.mediaDevices?.getUserMedia && !window.Daycare)) { $('motionBtn').hidden = true; return; }
   motion = createMotion({
     trunk, rigs, lite: coarse,
     el: { button: $('motionBtn'), pip: $('pip'), video: $('pipVideo'), canvas: $('pipCanvas'), status: $('gstatus') },
@@ -375,6 +375,20 @@ function setupMotion() {
   mb.addEventListener('click', () => { on = !on; try { localStorage.setItem('anatomy3d.mirror', on ? '1' : '0'); } catch {} sync(); });
   sync();
   mb.hidden = false;
+  // 日照模式：手機放台前當鏡頭、筆電接投影機（見 /daycare/）
+  const dcb = $('dcBtn');
+  if (window.Daycare && dcb) {
+    window.Daycare.badge('br');
+    const syncDc = () => {
+      dcb.classList.toggle('on', window.Daycare.on);
+      dcb.setAttribute('aria-pressed', window.Daycare.on);
+      dcb.textContent = window.Daycare.on ? '日照模式：開' : '日照模式：關';
+      dcb.title = '開：手機放在台前當鏡頭（掃 QR code 連線），筆電接投影機顯示';
+    };
+    dcb.addEventListener('click', () => { if (motion.running) motion.stop(); window.Daycare.on = !window.Daycare.on; syncDc(); });
+    syncDc();
+    dcb.hidden = false;
+  }
 }
 
 // 錄影用：指定水平角度（相對正面，度）與拆解程度，畫出一格

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>日照模式・手機鏡頭</title>
+<style>
+:root{--bg:#0b1020;--card:#151c30;--line:rgba(255,255,255,.14);--txt:#eef3ff;--sub:#a8b3cc;--acc:#ffd166;--ok:#3ddc84;--bad:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+.hide{display:none!important}
+#home{min-height:100%;display:grid;place-items:center;padding:24px 18px calc(env(safe-area-inset-bottom) + 24px)}
+.card{width:min(520px,100%)}
+h1{margin:0 0 6px;font-size:28px;font-weight:900}
+.sub{color:var(--sub);margin:0 0 18px;line-height:1.6}
+.code{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:14px}
+.code label{color:var(--sub);font-size:15px;white-space:nowrap}
+.code input{flex:1;min-width:0;font:900 34px ui-monospace,Menlo,monospace;letter-spacing:.2em;background:transparent;border:0;color:var(--acc);outline:none}
+.tips{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px 12px 34px;margin:0 0 16px;line-height:1.7;color:#d6def0}
+.seg{display:flex;gap:8px;margin-bottom:16px}
+.seg button{flex:1;padding:12px;border-radius:12px;border:2px solid var(--line);background:transparent;font-weight:700}
+.seg button.on{border-color:var(--acc);color:var(--acc)}
+.go{width:100%;padding:18px;border:0;border-radius:16px;background:var(--acc);color:#241a00;font-size:21px;font-weight:900}
+#err{color:#ffb3a7;margin-top:12px;min-height:1.4em;line-height:1.5}
+#run{position:fixed;inset:0;background:#000}
+#run video,#run canvas{position:absolute;inset:0;width:100%;height:100%}
+#run video{object-fit:contain}
+#bar{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,0));font-weight:700;font-size:16px}
+#dot{width:12px;height:12px;border-radius:50%;background:#888;flex:none}
+#dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}#dot.bad{background:var(--bad)}
+#stat{flex:1;line-height:1.35}
+#stat small{display:block;font-weight:500;color:var(--sub);font-size:13px}
+#tools{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;justify-content:center;padding:10px 14px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.7))}
+#tools button{padding:12px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:rgba(20,24,36,.75);font-weight:700;font-size:15px}
+#dim{position:fixed;inset:0;background:#000;display:grid;place-items:center;color:#555;font-size:15px;text-align:center;line-height:1.8;z-index:5}
+</style>
+</head>
+<body>
+<section id="home">
+  <div class="card">
+    <h1>📱 日照模式・手機鏡頭</h1>
+    <p class="sub">這支手機負責「看」長輩的動作，只把動作座標傳給筆電，影像不會離開這支手機。</p>
+    <div class="code"><label>房號</label><input id="code" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off"></div>
+    <ol class="tips">
+      <li>手機<b>橫放</b>、架在腳架上，鏡頭對著長輩，頭到腰（站著玩就到膝蓋）都要入鏡。</li>
+      <li>插著充電線，使用時螢幕不會自動關掉。</li>
+      <li>和筆電要能上網；日照沒有 Wi-Fi 就開這支手機的個人熱點給筆電連。</li>
+    </ol>
+    <div class="seg" id="facing">
+      <button data-v="environment">後鏡頭（建議）</button>
+      <button data-v="user">前鏡頭</button>
+    </div>
+    <button class="go" id="go">開始</button>
+    <div id="err"></div>
+  </div>
+</section>
+
+<section id="run" class="hide">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="bar"><i id="dot"></i><div id="stat">準備中…</div></div>
+  <div id="tools">
+    <button id="flipCam">🔄 換鏡頭</button>
+    <button id="dimBtn">🌙 省電黑畫面</button>
+    <button id="stopBtn">✕ 停止</button>
+  </div>
+</section>
+<div id="dim" class="hide">日照模式運作中<br>點一下恢復畫面</div>
+
+<script src="/daycare/codec.js"></script>
+<script type="module" src="/daycare/phone.js"></script>
+</body>
+</html>

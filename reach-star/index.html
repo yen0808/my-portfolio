@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>伸手摘星</title>
+<script src="/daycare/codec.js"></script>
+<script src="/daycare/daycare.js"></script>
 <style>
 :root{--bg:#0f1b2d;--card:#172a44;--line:#2a4468;--txt:#f4f7fb;--sub:#a9bbd3;--acc:#ffd166;--left:#4fc3f7;--right:#ffb74d;--ok:#7cfc9a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -258,6 +260,14 @@ tr.cur td{color:var(--acc)}
     <div class="note">遊戲中手腕旁會標「左／右」，若跟長輩實際的手相反，切到「左右對調」。</div>
   </details>
 
+  <div class="row"><label>📡 日照模式（手機在台前當鏡頭，筆電接投影機）</label>
+    <div class="seg" data-key="daycare">
+      <button data-v="off">關（用這台的鏡頭）</button>
+      <button data-v="on">開（用手機當鏡頭）</button>
+    </div>
+    <div class="note">開啟後按開始，畫面會出現 QR code，用手機掃描連線。手機只傳手的位置，不傳影像。<a href="/daycare/" target="_blank" style="color:var(--acc)">架設清單</a></div>
+  </div>
+
   <div class="cta">
     <button class="btn" id="goCalib">先校正範圍，再開始</button>
     <button class="btn ghost" id="goSaved" disabled>沿用上次範圍</button>
@@ -378,7 +388,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.elders = db.elders || {};
-const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random'}, db.settings || {});
+const S = Object.assign({mode:'fruit',hand:'any',zone:'all',reach:'in',size:'L',dwell:'0.5',duration:'90',adaptive:'on',swap:'off',neglect:'off',count:'3',comp:'off',compSens:'mid',tempo:'mid',photo:'on',song:'random',daycare:'off'}, db.settings || {});
+if (window.Daycare && Daycare.on) S.daycare = 'on';
+const DC = () => S.daycare === 'on' && !!window.Daycare;
 function save(){ db.settings = S; try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 
 // ================= 設定畫面 =================
@@ -393,7 +405,8 @@ function syncRows(){
 document.querySelectorAll('.seg[data-key]').forEach(seg => {
   const key = seg.dataset.key;
   const mark = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S[key]));
-  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; mark(); save(); syncRows(); });
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; mark(); save(); syncRows();
+    if (key === 'daycare' && window.Daycare){ Daycare.on = S.daycare === 'on'; stopCamera(); } });
   mark();
 });
 syncRows();
@@ -436,7 +449,8 @@ addEventListener('resize', resize);
 async function initCamera(){
   if (stream) return;
   $('#loadTxt').textContent = '啟動相機中…（請按「允許」）';
-  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
+  if (DC()){ $('#loadTxt').textContent = '日照模式：等待手機連線…'; Daycare.on = true; await initModel(); await initPose(); stream = await Daycare.stream(); }
+  else stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
   video.srcObject = stream;
   await video.play();
   if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, {once:true}));
@@ -445,7 +459,10 @@ async function initCamera(){
 function stopCamera(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
 let visionFS = null, poseLandmarker = null;
 async function initPose(){
-  if (poseLandmarker || S.comp === 'off') return;
+  if (poseLandmarker && !!poseLandmarker.kind === DC()) return;
+  poseLandmarker = null;
+  if (S.comp === 'off') return;
+  if (DC()){ poseLandmarker = Daycare.detector('pose', {numPoses:1, model:'lite'}); return; }
   $('#loading').style.display = 'flex';
   $('#loadTxt').textContent = '載入姿勢辨識中…（代償偵測用）';
   visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
@@ -455,7 +472,8 @@ async function initPose(){
   catch (e) { poseLandmarker = await PoseLandmarker.createFromOptions(visionFS, opt('CPU')); }
 }
 async function initModel(){
-  if (landmarker) return;
+  if (landmarker && !!landmarker.kind === DC()) return;
+  if (DC()){ landmarker = Daycare.detector('hand', {numHands:2, minHandDetectionConfidence:0.4}); return; }
   $('#loadTxt').textContent = '載入手部辨識中…（第一次約 5–15 秒）';
   const fs = visionFS = visionFS || await FilesetResolver.forVisionTasks(WASM);
   const opt = d => ({baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numHands:2,
@@ -720,6 +738,7 @@ async function start(useSaved){
   $('#loading').style.display = 'flex'; $('#hud').style.visibility = 'hidden'; setBanner('');
   try { await initCamera(); await initModel(); }
   catch (e) {
+    if (e && e.name === 'DaycareCancel'){ $('#loading').style.display = 'none'; show('setup'); refreshCalibInfo(); return; }
     $('#loadTxt').innerHTML = '無法啟動相機或辨識模型。<br>請確認已允許相機權限、網路正常，然後重新整理。<br><small style="color:#a9bbd3">' + esc(e.message || e) + '</small><br><br><button class="btn ghost small" onclick="location.reload()">重新整理</button>';
     return;
   }

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0b0c10">
 <title>空中手繪</title>
+<script src="/daycare/codec.js"></script>
+<script src="/daycare/daycare.js"></script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -56,6 +58,7 @@ video{object-fit:cover;transform:scaleX(-1)}
 .legend div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.06);font-size:15px}
 .legend svg{flex:none;width:34px;height:34px;fill:none;stroke:#ffd23f;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .go{width:100%;height:54px;border-radius:18px;background:#ffd23f;color:#14110a;font-weight:900;font-size:18px}
+.go.dc{margin-top:10px;background:transparent;color:#ffd23f;border:2px solid #ffd23f;font-size:16px}
 .go:disabled{opacity:.6}
 #msg{min-height:22px;margin-top:14px;font-size:14px;color:#ffb3c4}
 .hide{display:none!important}
@@ -117,6 +120,7 @@ video{object-fit:cover;transform:scaleX(-1)}
       <div><svg viewBox="0 0 34 34"><path d="M17 4a13 13 0 1 0 0 26c2 0 3-1.4 3-2.8s-1.4-2.3-1.4-3.7c0-1.4 1.2-2 2.6-2H24a6 6 0 0 0 6-6C30 9.2 24.2 4 17 4z"/></svg>著色模式：塗動物線稿，顏色不會超出黑框</div>
     </div>
     <button class="go" id="start">開啟相機開始畫</button>
+    <button class="go dc" id="startDC">📡 日照模式（手機當鏡頭、接投影機）</button>
     <div id="msg"></div>
   </div>
 </section>
@@ -555,15 +559,17 @@ async function loadModel(){
   try { return await HandLandmarker.createFromOptions(files, opts('GPU')); }
   catch (e) { return await HandLandmarker.createFromOptions(files, opts('CPU')); }
 }
+$('startDC').onclick = () => { window.Daycare.on = true; $('start').onclick(); };
 $('start').onclick = async () => {
-  const msg = $('msg'), btn = $('start');
-  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+  const msg = $('msg'), btn = $('start'), DC = !!window.Daycare?.on;
+  if (!DC && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)) {
     msg.textContent = '這個頁面要用 https 網址開啟才能使用相機。'; return;
   }
   btn.disabled = true; btn.textContent = '準備中…'; msg.textContent = '';
   try {
-    const camP = navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } } });
-    const modelP = loadModel();
+    // 日照模式：手機偵測手部、筆電只顯示
+    const modelP = DC ? Promise.resolve(Daycare.detector('hand', { numHands:2, minHandDetectionConfidence:.6 })) : loadModel();
+    const camP = DC ? Daycare.stream() : navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } } });
     video.srcObject = await camP; await video.play();
     btn.textContent = '載入手部 AI 模型…';
     landmarker = await modelP;
@@ -572,6 +578,7 @@ $('start').onclick = async () => {
     resize(); loop();
   } catch (e) {
     btn.disabled = false; btn.textContent = '再試一次';
+    if (e && e.name === 'DaycareCancel') { window.Daycare.on = false; btn.textContent = '開啟相機開始畫'; return; }
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。'
       : '啟動失敗：' + (e && e.message ? e.message : e);
   }

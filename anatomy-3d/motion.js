@@ -54,6 +54,12 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
   const sm = { flex: 0, lat: 0, rot: 0, yaw: 0, hFlex: 0, hLat: 0, hRot: 0, init: false };
 
   async function load() {
+    // 日照模式：手機在台前偵測（含 3D 世界座標），筆電只顯示
+    if (window.Daycare?.on) {
+      pose = window.Daycare.detector('pose', { numPoses: 1, model: lite ? 'lite' : 'full', world: true });
+      hands = window.Daycare.detector('hand', { numHands: 2, world: true });
+      return;
+    }
     const { FilesetResolver, HandLandmarker, PoseLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
     const fs = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
     const make = async (Cls, opts) => {
@@ -75,14 +81,20 @@ export function createMotion({ trunk, rigs, el, lite, onStart, onStop }) {
 
   async function start() {
     setButton('loading');
+    const dc = !!window.Daycare?.on;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: lite ? 960 : 1280 }, height: { ideal: lite ? 540 : 720 } }, audio: false,
-      });
-    } catch (e) { console.warn(e); setButton('denied'); return; }
+      if (dc) {
+        if (!pose || !pose.kind) await load();
+        stream = await window.Daycare.stream();
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: lite ? 960 : 1280 }, height: { ideal: lite ? 540 : 720 } }, audio: false,
+        });
+      }
+    } catch (e) { console.warn(e); setButton(e?.name === 'DaycareCancel' ? 'off' : 'denied'); return; }
     video.srcObject = stream;
     await video.play().catch(() => {});
-    try { if (!pose) await load(); }
+    try { if (!pose || !!pose.kind !== dc) await load(); }
     catch (e) { console.error(e); stopStream(); setButton('error'); return; }
     resetCalib();
     running = true;
