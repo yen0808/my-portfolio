@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>放大手｜中風手部視覺回饋訓練</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{--bg:#0f1b2d;--card:#172a44;--line:#2a4468;--txt:#f4f7fb;--sub:#a9bbd3;--acc:#ffd166;--ok:#7cfc9a;--warn:#ffb74d;--bad:#ff7b7b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.screen{position:fixed;inset:0;overflow-y:auto;padding:24px 20px 48px;display:none}
+.screen.on{display:block}
+.wrap{max-width:920px;margin:0 auto}
+h1{font-size:34px;margin:4px 0 2px;letter-spacing:2px}
+h1 span{color:var(--acc)}
+h2{font-size:20px;margin:0 0 10px}
+.sub{color:var(--sub);margin:0 0 18px;font-size:17px;line-height:1.6}
+.row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.row>label,.lbl{display:block;font-size:16px;color:var(--sub);margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{flex:1 1 auto;min-width:70px;padding:12px 10px;border-radius:12px;border:2px solid var(--line);background:#10213a;font-size:18px}
+.seg button small{display:block;font-size:13px;color:var(--sub);margin-top:2px}
+.seg button.on{border-color:var(--acc);background:linear-gradient(#3a3418,#2a2712)}
+.seg button.on small{color:#e9d9a3}
+.seg.sm button{font-size:16px;padding:8px 10px;min-width:56px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+select,input[type=text]{width:100%;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:#10213a;font-size:19px}
+.pick{display:flex;gap:8px}
+.pick select{flex:1}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}
+.btn{flex:1 1 200px;padding:16px;border-radius:16px;border:none;font-size:20px;font-weight:700;background:var(--acc);color:#2a2000}
+.btn.ghost{background:transparent;border:2px solid var(--line);color:var(--txt);font-weight:500}
+.btn.small{flex:0 1 auto;font-size:16px;padding:10px 16px;border-radius:12px}
+.btn:disabled{opacity:.35}
+.note{color:var(--sub);font-size:15px;margin-top:8px;line-height:1.6}
+.warnTxt{color:var(--warn)}
+.okTxt{color:var(--ok)}
+.slider{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;margin:10px 0 4px}
+.slider b{font-size:17px}
+.slider output{font-size:18px;color:var(--acc);min-width:110px;text-align:right}
+.slider input{grid-column:1/3;width:100%;accent-color:var(--acc);height:30px}
+.slider .hint{grid-column:1/3;color:var(--sub);font-size:14px}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.modes button{padding:14px 12px;border-radius:14px;border:2px solid var(--line);background:#10213a;text-align:left;font-size:19px;font-weight:700}
+.modes button small{display:block;font-weight:400;font-size:14px;color:var(--sub);margin-top:4px;line-height:1.45}
+.modes button.on{border-color:var(--acc);background:linear-gradient(#3a3418,#2a2712)}
+.calrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.calrow .st{flex:1 1 260px;font-size:16px;line-height:1.6}
+.seg button.swatch{width:44px;height:44px;border-radius:50%;border:3px solid transparent;min-width:0!important;flex:0 0 auto!important;padding:0!important}
+.seg button.swatch.on{border-color:var(--acc);background-image:none}
+/* 訓練畫面 */
+#stage{position:fixed;inset:0;display:none;background:#000}
+#stage.on{display:block}
+#cv3{position:absolute;inset:0;width:100%;height:100%;display:block}
+#camv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+video{display:none}
+#pip{position:absolute;right:14px;top:84px;width:min(30vw,300px);aspect-ratio:4/3;border-radius:14px;border:2px solid rgba(255,255,255,.4);background:#000;display:none}
+#hud{position:absolute;left:0;right:0;top:0;height:76px;display:flex;align-items:center;gap:12px;padding:0 14px;background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0));pointer-events:none}
+#hud .big{font-size:34px;font-weight:800;text-shadow:0 2px 6px #000}
+#hud .lbl{font-size:16px;color:#dfe8f5;margin:0 4px 0 0;display:inline}
+#hud .sp{flex:1}
+#hud button{pointer-events:auto;padding:10px 14px;border-radius:12px;border:2px solid rgba(255,255,255,.5);background:rgba(0,0,0,.4);font-size:17px}
+#banner{position:absolute;left:50%;top:84px;transform:translateX(-50%);background:rgba(8,16,30,.8);border:2px solid rgba(255,255,255,.25);padding:10px 26px;border-radius:30px;font-size:30px;font-weight:700;white-space:nowrap;display:none;pointer-events:none}
+#meter{position:absolute;left:18px;top:50%;transform:translateY(-50%);width:34px;height:52vh;border-radius:18px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.35);display:none;overflow:hidden;pointer-events:none}
+#meter .fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffd166,#ff9f43);transition:height .05s}
+#meter .mark{position:absolute;left:-2px;right:-2px;height:3px;background:#7cfc9a}
+#meter .cap{position:absolute;left:44px;font-size:15px;color:#dfe8f5;white-space:nowrap;transform:translateY(-50%)}
+#meterLbl{position:absolute;left:10px;bottom:calc(24vh - 40px);font-size:15px;color:#dfe8f5;display:none}
+#pop{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%) scale(.6);font-size:90px;font-weight:900;color:var(--acc);text-shadow:0 4px 18px #000;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
+#pop.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#panel{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:min(94vw,720px);max-height:80vh;overflow-y:auto;background:rgba(10,20,36,.92);border:2px solid var(--line);border-radius:18px;padding:16px 18px;display:none}
+#panel .t{font-size:24px;font-weight:700;margin-bottom:6px}
+#panel .d{font-size:18px;color:#d6e2f2;margin-bottom:12px;line-height:1.55}
+#panel .cta{margin-top:6px}
+#panel .btn{padding:13px;font-size:19px}
+#tune{position:absolute;right:14px;bottom:14px;width:min(92vw,400px);background:rgba(10,20,36,.94);border:2px solid var(--line);border-radius:16px;padding:12px 16px;display:none}
+#tune .bars{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 8px;font-size:14px;color:var(--sub);margin-top:6px;align-items:center}
+#tune .bar{height:10px;border-radius:5px;background:#10213a;position:relative;overflow:hidden}
+#tune .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--sub)}
+#tune .bar.amp i{background:var(--acc)}
+#count3{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:150px;font-weight:900;color:#fff;text-shadow:0 6px 30px #000;pointer-events:none}
+#calTxt{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:min(94vw,760px);background:rgba(8,16,30,.86);border:2px solid var(--line);border-radius:18px;padding:14px 20px;display:none;text-align:center}
+#calTxt .t{font-size:30px;font-weight:800}
+#calTxt .d{font-size:18px;color:#d6e2f2;margin-top:4px}
+#calTxt .pg{height:10px;border-radius:5px;background:#10213a;margin-top:10px;overflow:hidden}
+#calTxt .pg i{display:block;height:100%;width:0;background:var(--ok)}
+#calTxt .cta{justify-content:center}
+#loading{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:22px;background:var(--bg);text-align:center;padding:20px}
+.spin{width:54px;height:54px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--acc);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--sub);font-weight:500}
+#chart{width:100%;height:240px;background:#10213a;border-radius:12px}
+.fbars{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;font-size:16px}
+.fbars .b{height:14px;background:#10213a;border-radius:7px;position:relative;overflow:hidden}
+.fbars .b i{position:absolute;top:0;bottom:0;background:var(--ok);border-radius:7px}
+@media print{
+  html,body{overflow:visible;background:#fff;color:#000}
+  .screen{position:static;display:none!important;overflow:visible;padding:0}
+  #report.on{display:block!important}
+  .noprint{display:none!important}
+  .row{background:#fff;border-color:#bbb}
+  th,td{border-color:#ccc}
+  .sub,.note,th{color:#333}
+}
+</style>
+</head>
+<body>
+
+<!-- 首頁：個案、擺位、校正、放大設定、模式 -->
+<section id="home" class="screen on"><div class="wrap">
+  <h1>放大<span>手</span></h1>
+  <p class="sub">中風手部視覺回饋訓練：偵測患側手<b>真正做出來</b>的動作，依治療師設定放大，畫面上的手張開就整個張開、握起來就整個握起來。影像只在這台裝置上處理，不會上傳。</p>
+
+  <div class="row">
+    <label>個案</label>
+    <div class="pick"><select id="pSel"></select><button class="btn small ghost" id="pNew">＋ 新增</button><button class="btn small ghost" id="pRen">改名</button></div>
+    <div class="lbl" style="margin-top:12px">患側（要訓練的那隻手）</div>
+    <div class="seg" id="sideSeg"><button data-v="L">左手</button><button data-v="R">右手</button></div>
+  </div>
+
+  <div class="row">
+    <h2>擺位</h2>
+    <div class="grid2">
+      <div><div class="lbl">鏡頭</div>
+        <div class="seg" id="camSeg"><button data-v="env">後鏡頭<small>手藏在平板後面（建議）</small></button><button data-v="user">前鏡頭<small>手放在螢幕前</small></button></div></div>
+      <div><div class="lbl">畫面視角</div>
+        <div class="seg" id="viewSeg"><button data-v="front">正面<small>手立起來對著自己</small></button><button data-v="top">俯視<small>像低頭看桌上的手</small></button></div></div>
+    </div>
+    <div class="lbl" style="margin-top:12px">畫面上的手怎麼擺（盡量和個案真實的手一樣）</div>
+    <div class="seg" id="postSeg"><button data-v="up">手心朝自己／朝上</button><button data-v="side">拇指朝上</button><button data-v="down">手背朝自己／朝上</button></div>
+    <div class="lbl" style="margin-top:12px">膚色</div>
+    <div class="seg" id="skinSeg"><button class="swatch" data-v="light" style="background:#f1c7a6"></button><button class="swatch" data-v="medium" style="background:#d9a07a"></button><button class="swatch" data-v="tan" style="background:#b97e57"></button><button class="swatch" data-v="deep" style="background:#7d4f35"></button></div>
+    <p class="note">建議：平板直立放桌上，患側前臂平放在平板後方、手在後鏡頭前約 25–40 公分。前臂盡量不動，手腕和手指才算得準。</p>
+  </div>
+
+  <div class="row">
+    <h2>校正（記下個案真實的最大主動範圍）</h2>
+    <div class="calrow"><div class="st" id="calF">手指：尚未校正</div><button class="btn small" id="doCalF">校正手指</button></div>
+    <div class="calrow" style="margin-top:10px"><div class="st" id="calW">手腕・前臂：尚未校正</div><button class="btn small" id="doCalW">校正手腕・前臂</button></div>
+    <p class="note">沒有校正時畫面照真實角度顯示（不放大）。個案進步後請重新校正，放大才會跟著調整。</p>
+  </div>
+
+  <div class="row" id="ampBox">
+    <h2>放大設定</h2>
+    <div class="slider"><b>手指放大程度</b><output id="oGF"></output><input type="range" id="gF" min="0" max="100" step="5"><div class="hint">0%＝原樣；100%＝個案用盡力氣就顯示完整動作</div></div>
+    <div class="slider"><b>手腕・前臂放大程度</b><output id="oGW"></output><input type="range" id="gW" min="0" max="100" step="5"></div>
+    <div class="slider"><b>要做到自己最大範圍的幾成才算完整</b><output id="oRe"></output><input type="range" id="re" min="50" max="100" step="5"><div class="hint">數字越高越難：個案要更用力才看得到完整動作</div></div>
+    <div class="lbl" style="margin-top:8px">畫面上的手指怎麼動</div>
+    <div class="seg sm" id="syncSeg"><button data-v="1">整手一起<small>做得到的手指帶動整隻手（建議）</small></button><button data-v="0">每根分開<small>照各指實際的動作</small></button></div>
+    <p class="note" style="margin-top:4px">「單指點名」一律每根分開。</p>
+    <div class="lbl" style="margin-top:8px">防抖（手會抖、張力高時調高）</div>
+    <div class="seg sm" id="stabSeg"><button data-v="1">低<small>反應快</small></button><button data-v="2">中</button><button data-v="3">高<small>最穩</small></button></div>
+  </div>
+
+  <div class="row">
+    <h2>訓練模式</h2>
+    <div class="modes" id="modeGrid"></div>
+    <div id="modeOpt" style="margin-top:12px"></div>
+    <div class="lbl" style="margin-top:12px">時間</div>
+    <div class="seg sm" id="durSeg"><button data-v="0">不限</button><button data-v="60">1 分</button><button data-v="120">2 分</button><button data-v="180">3 分</button><button data-v="300">5 分</button></div>
+    <div class="cta"><button class="btn" id="go">開始訓練</button><button class="btn ghost" id="toRep">紀錄與報表</button></div>
+  </div>
+  <p class="note">需要在 https 網址開啟才能用鏡頭。這是治療輔助工具，請在治療師評估與陪同下使用；個案出現疼痛、疲勞或張力明顯上升時請停止。</p>
+</div></section>
+
+<!-- 訓練／校正畫面 -->
+<section id="stage">
+  <canvas id="cv3"></canvas>
+  <video id="vid" playsinline muted></video>
+  <canvas id="camv"></canvas>
+  <canvas id="pip"></canvas>
+  <div id="hud">
+    <span class="lbl" id="hName" style="font-size:18px;color:#fff;margin-right:14px"></span><span class="tr"><span class="lbl">次數</span><span class="big" id="hCount">0</span>
+    <span class="lbl" style="margin-left:14px">時間</span><span class="big" id="hTime">0:00</span></span>
+    <span class="sp"></span>
+    <button id="bPip" class="tr">真實畫面</button><button id="bTune" class="tr">調整</button><button id="bEnd">結束</button>
+  </div>
+  <div id="meter"><div class="fill"></div></div>
+  <div id="banner"></div>
+  <div id="pop">＋1</div>
+  <div id="count3"></div>
+  <div id="calTxt"><div class="t"></div><div class="d"></div><div class="pg"><i></i></div><div class="cta"></div></div>
+  <div id="tune">
+    <div class="slider"><b>手指放大</b><output id="tGF"></output><input type="range" id="tgF" min="0" max="100" step="5"></div>
+    <div class="slider"><b>手腕・前臂放大</b><output id="tGW"></output><input type="range" id="tgW" min="0" max="100" step="5"></div>
+    <div class="slider"><b>要做到幾成</b><output id="tRe"></output><input type="range" id="tre" min="50" max="100" step="5"></div>
+    <div class="lbl" style="margin:6px 0 0">真實（灰）vs 畫面（黃）</div>
+    <div class="bars" id="tBars"></div>
+  </div>
+  <div id="panel"></div>
+  <div id="loading"><div class="spin"></div><div id="loadTxt">載入中…</div></div>
+</section>
+
+<!-- 紀錄與報表 -->
+<section id="report" class="screen"><div class="wrap">
+  <div class="noprint cta" style="margin:0 0 12px"><button class="btn small ghost" id="repBack">← 回首頁</button><span style="flex:1"></span><button class="btn small ghost" id="repCsv">匯出 CSV</button><button class="btn small ghost" id="repPrint">列印／PDF</button></div>
+  <h1 id="repTitle" style="font-size:28px"></h1>
+  <p class="sub" id="repSub"></p>
+  <div class="row"><h2>手指真實活動範圍（度，五指平均）</h2><canvas id="chart"></canvas><p class="note">實線：每次訓練中實際做到的範圍；虛線：校正時的最大主動範圍。都是真實角度，不含放大。</p></div>
+  <div class="row"><h2>最近一次校正</h2><div id="repCal"></div></div>
+  <div class="row"><h2>訓練紀錄</h2><div style="overflow-x:auto"><table id="repTbl"></table></div></div>
+</div></section>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
