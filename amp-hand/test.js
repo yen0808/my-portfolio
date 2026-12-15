@@ -38,10 +38,11 @@ ok(near(C.wristAngles(f0, avg).pitch, 0, 0.5), '平均中立姿勢在中間');
 
 // 5. 手指校正與放大
 const opens = Array.from({ length: 30 }, () => [40, 30, 30, 30, 30].map((v) => v + Math.random() * 2));
-const closes = Array.from({ length: 30 }, () => [60, 60, 70, 65, 33].map((v) => v + Math.random() * 2));
+const closes = Array.from({ length: 30 }, () => [60, 60, 70, 65, 31].map((v) => v + Math.random() * 2));
 const cf = C.calibFingers(opens, closes);
 ok(cf[1].ok && near(cf[1].span, 30, 3), `食指範圍約 30°（${cf[1].span.toFixed(1)}）`);
-ok(!cf[4].ok, '小指只動 3° → 不放大');
+ok(!cf[4].ok, '小指只動 1° → 不放大');
+const cf2 = C.calibFingers(opens, closes);
 const full = C.mapFinger(cf[2].close, cf[2], 2, 1, 1);
 const half = C.mapFinger((cf[2].open + cf[2].close) / 2, cf[2], 2, 1, 1);
 ok(near(full, 1, 0.01) && near(half, 0.5, 0.02), `放大 100%：最大主動＝完整（${full.toFixed(2)}），一半＝一半（${half.toFixed(2)}）`);
@@ -61,6 +62,16 @@ ok(!onlyFlex.okA && onlyFlex.okB && onlyFlex.sa === -1, '伸腕做不到：方�
 ok(near(C.mapBi(-6, onlyFlex, 60, 70, 1, 1), -0.1, 0.01), '做不到的方向照真實顯示（不放大）');
 ok(C.calibBi([0, 1], [1, 0], 5).none && C.mapBi(10, C.calibBi([0, 1], [1, 0], 5), 60, 70, 1, 1) === 0, '兩頭都做不到 → 不動');
 ok(JSON.stringify(C.splitBi(-7, fe)) === '[7,0]' && JSON.stringify(C.splitBi(12, fe)) === '[0,12]', '紀錄用：分成兩個方向的真實度數');
+
+// 6b. 放大倍數（v2）
+const kFull = C.suggestK(cf[2].span, 215);
+ok(near(C.ampFinger(cf[2].close, cf[2], 2, kFull, 0), 1, 0.06), `建議倍數 ×${kFull}：用盡力氣≈完整（${C.ampFinger(cf[2].close, cf[2], 2, kFull, 0).toFixed(2)}）`);
+ok(C.ampFinger(cf[2].open + 10, cf[2], 2, 10) > C.ampFinger(cf[2].open + 10, cf[2], 2, 3) && near(C.ampFinger(cf[2].open + 22.5, cf[2], 2, 10, 1), 1, 0.01), '×10：動 21.5° 就完整握拳');
+ok(C.ampFinger(cf[2].open + 0.8, cf[2], 2, 10) === 0, '張開位置附近的小抖動不動（死區）');
+ok(C.ampFinger(25, null, 1, 10) === C.ampFinger(25, null, 1, 1), '沒校正不放大');
+const ab = C.ampBi(-6, fe, 5, 60, 70);
+ok(near(ab.deg, -27.5, 0.01) && near(ab.frac, -27.5 / 60, 0.01), `手腕 ×5：伸 6° → ${ab.deg}°`);
+ok(C.ampBi(30, fe, 5, 60, 70).deg === 70 && C.ampBi(30, fe, 5, 60, 70).frac === 1, '放大後不超過解剖範圍');
 
 // 7. 計次（遲滯）
 const rc = C.repCounter([{ test: (v) => v >= 0.85, hold: 100 }, { test: (v) => v <= 0.2, hold: 100 }]);

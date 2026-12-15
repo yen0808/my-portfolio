@@ -5,13 +5,15 @@
 // 左手 = 整組左右鏡像。
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createRig } from './rig.js';
 
 const D = Math.PI / 180;
 export const SKINS = { light: 0xf1c7a6, medium: 0xd9a07a, tan: 0xb97e57, deep: 0x7d4f35 };
 // 擺位預設（前臂已轉多少度）：手心朝下＝0、拇指朝上＝90、手心朝上＝180
 export const POSTURE = { down: 0, side: 90, up: 180 };
 
-export function createHand(canvas) {
+export function createHand(canvas, models = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
@@ -27,6 +29,8 @@ export function createHand(canvas) {
   camera.position.set(0, 30, 33);
   camera.lookAt(look);
 
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.45;
   scene.add(new THREE.HemisphereLight(0xfff4e8, 0x3a4a60, 1.25));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(-14, 40, 22);
@@ -137,6 +141,16 @@ export function createHand(canvas) {
     f.joints.forEach((j) => { j.seg.material = f.mat; });
   });
 
+  // 有寫實模型就換掉程序產生的手（右手模型，左手用鏡像）
+  let rig = null;
+  if (models) {
+    rig = createRig(models.R, 'R', { fade: false });
+    rig.root.scale.setScalar(100);          // 公尺 → 公分
+    wrist.add(rig.root);
+    [palm, thenar, hypo, tRoot, wristBall, ...fingers.slice(1).map((f) => f.root)].forEach((o) => { o.visible = false; });
+    rig.mesh.castShadow = true;
+  }
+
   // ---- 道具 ----
   const props = new THREE.Group();
   scene.add(props);
@@ -219,9 +233,11 @@ export function createHand(canvas) {
     tRoot.rotation.set(t * 38 * D, -62 * D, (-48 + t * 36) * D);
     tj[1].g.rotation.x = t * 42 * D;
     tj[2].g.rotation.x = t * 62 * D;
+    if (rig) rig.setFingers(f);
     wrist.rotation.x = st.wrist * D;
     forearm.rotation.y = (POSTURE[st.posture] + st.forearm) * D;
     world.scale.x = st.side === 'L' ? -1 : 1;
+    if (rig) rig.highlight(st.highlight);
     fingers.forEach((fg, i) => {
       const on = i === st.highlight;
       fg.mat.emissive.setHex(on ? 0xffb300 : 0x000000);
@@ -312,7 +328,8 @@ export function createHand(canvas) {
     setPosture(p) { st.posture = p; },
     setView(v) { st.view = ['front', 'behind'].includes(v) ? v : 'top'; placeCamera(); },
     setFocusX(x, side = 0) { st.focusX = x; st.camSide = side; placeCamera(); },
-    setSkin(key) { const c = SKINS[key] || SKINS.light; skin.color.setHex(c); fingers.forEach((f) => f.mat.color.setHex(c)); },
+    setSkin(key) { const c = SKINS[key] || SKINS.light; skin.color.setHex(c); fingers.forEach((f) => f.mat.color.setHex(c)); if (rig) rig.setColor(c); },
+    setSkinColor(c) { skin.color.set(c); fingers.forEach((f) => f.mat.color.set(c)); if (rig) rig.setColor(c); },
     highlight(i) { st.highlight = i; },
     setGripLimit(g) { st.grip = g; },
     setPouring(on) { st.pouring = on; },

@@ -2,6 +2,8 @@
 import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 import * as C from './core.js';
 import { createHand } from './hand3d.js';
+import { loadModels } from './rig.js';
+import { createAR } from './ar.js';
 
 const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -13,7 +15,7 @@ let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { db = {}; }
 db.patients = db.patients || {};
 db.sessions = db.sessions || [];
-const DEF = { sync: true, side: 'R', cam: 'env', view: 'front', posture: 'up', skin: 'light', gF: 70, gW: 60, reach: 90, stab: 2, mode: 'grip', dur: 120, opt: {}, calib: null };
+const DEF = { disp: 'ar', sync: true, side: 'R', cam: 'env', view: 'front', posture: 'up', skin: 'auto', skinRGB: null, kF: 4, kW: 3, stab: 2, mode: 'grip', dur: 120, opt: {}, calib: null };
 function save() { try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {} }
 function newPatient(name) {
   const id = 'p' + Date.now().toString(36);
@@ -23,6 +25,12 @@ function newPatient(name) {
 if (!Object.keys(db.patients).length) newPatient('個案 1');
 if (!db.patients[db.cur]) db.cur = Object.keys(db.patients)[0];
 const P = () => db.patients[db.cur];
+Object.values(db.patients).forEach((p) => { // v1 → v2
+  if (p.kF === undefined) p.kF = 4;
+  if (p.kW === undefined) p.kW = 3;
+  if (!p.disp) p.disp = 'ar';
+  if (p.skin === 'light' && p.skinRGB === undefined) p.skin = 'auto';
+});
 
 const MODES = [
   { id: 'free', name: '自由練習', d: '看著畫面上的手，自己張開、握起來' },
@@ -48,6 +56,7 @@ const painters = [
   seg('#viewSeg', () => P().view, (v) => P().view = v),
   seg('#postSeg', () => P().posture, (v) => P().posture = v),
   seg('#skinSeg', () => P().skin, (v) => P().skin = v),
+  seg('#dispSeg', () => P().disp, (v) => P().disp = v),
   seg('#stabSeg', () => P().stab, (v) => P().stab = +v),
   seg('#syncSeg', () => (P().sync === false ? '0' : '1'), (v) => P().sync = v === '1'),
   seg('#durSeg', () => P().dur, (v) => P().dur = +v),
@@ -57,6 +66,25 @@ function slider(inp, out, key, fmt) {
   i.oninput = () => { P()[key] = +i.value; o.textContent = fmt(+i.value); save(); syncTune(); };
   return () => { i.value = P()[key]; o.textContent = fmt(P()[key]); };
 }
+function sugF() {
+  const cal = P().calib;
+  if (!cal || !cal.fingers) return null;
+  const spans = cal.fingers.slice(1).filter((f) => f.ok).map((f) => f.span);
+  if (!spans.length) return null;
+  return Math.min(15, C.suggestK(spans.reduce((a, b) => a + b) / spans.length, C.ANAT.finger.close - C.ANAT.finger.open));
+}
+function sugW() {
+  const W = (P().calib || {}).wrist;
+  if (!W) return null;
+  const r = [];
+  if (W.fe && W.fe.okA) r.push(C.ANAT.wrist.ext / Math.abs(W.fe.a));
+  if (W.fe && W.fe.okB) r.push(C.ANAT.wrist.flex / Math.abs(W.fe.b));
+  if (W.rot && W.rot.okA) r.push(C.ANAT.forearm.pro / Math.abs(W.rot.a));
+  if (W.rot && W.rot.okB) r.push(C.ANAT.forearm.sup / Math.abs(W.rot.b));
+  if (!r.length) return null;
+  return Math.min(8, Math.max(1, Math.round(r.reduce((a, b) => a + b) / r.length * 2) / 2));
+}
+const kText = (k, sug) => `×${k}${sug ? `（建議 ×${sug}）` : ''}`;
 function multText(g) {
   const cal = P().calib;
   if (!cal || !cal.fingers) return `${g}%`;
@@ -66,9 +94,8 @@ function multText(g) {
   return `${g}%（約 ×${m.toFixed(1)}）`;
 }
 const sliders = [
-  slider('#gF', '#oGF', 'gF', multText),
-  slider('#gW', '#oGW', 'gW', (v) => `${v}%`),
-  slider('#re', '#oRe', 'reach', (v) => `${v}%`),
+  slider('#kF', '#oKF', 'kF', (v) => kText(v, sugF())),
+  slider('#kW', '#oKW', 'kW', (v) => kText(v, sugW())),
 ];
 
 function modeOptions() {
@@ -120,6 +147,10 @@ function calText() {
     const fe = W.fe || {}, ro = W.rot || {};
     $('#calW').textContent = `手腕・前臂（${new Date(W.at).toLocaleDateString()}）：伸腕 ${d(fe.a, fe.okA)}、屈腕 ${d(fe.b, fe.okB)}、旋前 ${d(ro.a, ro.okA)}、旋後 ${d(ro.b, ro.okB)}`;
   } else $('#calW').textContent = '手腕・前臂：尚未校正';
+  const sf = sugF(), sw = sugW();
+  $('#sugBtn').style.display = sf || sw ? '' : 'none';
+  $('#skinAuto').textContent = P().skinRGB ? '已從鏡頭取色（下次訓練會重新取）' : '開始訓練時從鏡頭裡的真手取色';
+  $('#sceneOnly').style.opacity = P().disp === 'ar' ? 0.55 : 1;
 }
 
 function refresh() {
@@ -133,13 +164,16 @@ function refresh() {
   calText();
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('#sugBtn').onclick = () => { const f = sugF(), w = sugW(); if (f) P().kF = f; if (w) P().kW = w; save(); refresh(); };
 $('#pSel').onchange = (e) => { db.cur = e.target.value; save(); refresh(); };
 $('#pNew').onclick = () => { const n = prompt('個案代號或名字（建議用代號）'); if (n && n.trim()) { newPatient(n.trim()); refresh(); } };
 $('#pRen').onclick = () => { const n = prompt('新的名字', P().name); if (n && n.trim()) { P().name = n.trim(); save(); refresh(); } };
 
 // ---------- 訓練畫面元件 ----------
-const H = createHand($('#cv3'));
-window.addEventListener('resize', () => { H.resize(); sizeCam(); });
+const MODELS = await loadModels().catch((e) => { console.warn('手部模型載入失敗，改用簡易手', e); return null; });
+const H = createHand($('#cv3'), MODELS);
+const AR = MODELS ? createAR({ canvas3: $('#cvAR'), bg: $('#bgAR'), video: $('#vid'), models: MODELS }) : null;
+window.addEventListener('resize', () => { H.resize(); sizeCam(); if (AR) AR.resize(); });
 const vid = $('#vid'), camv = $('#camv'), pip = $('#pip');
 let stream = null, landmarker = null, running = false, wakeLock = null;
 let rafId = 0, lastVT = -1, lastSeen = 0, lastHandPos = null;
@@ -200,6 +234,8 @@ async function startCamera() {
 }
 function stopCamera() {
   running = false;
+  if (AR) AR.clearPlate();
+  $('#plateSkip') && ($('#plateSkip').style.display = 'none');
   cancelAnimationFrame(rafId);
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
@@ -227,19 +263,20 @@ function ingest(lm, wl, now) {
 }
 
 // sync：整手一起動——用「做得到的那幾根手指」的平均帶動整隻手（單指點名不用）
-function mapDisplay(raw, gainOverride, sync = false) {
+// kOverride：給「真實（不放大）」對照用
+function mapDisplay(raw, kOverride, sync = false) {
   const p = P(), cal = p.calib || {};
-  const gF = gainOverride ?? p.gF / 100, gW = gainOverride ?? p.gW / 100, re = p.reach / 100;
-  let f = raw.slice(0, 5).map((v, i) => C.mapFinger(v, cal.fingers && cal.fingers[i], i, gF, re));
+  const kF = kOverride ?? p.kF, kW = kOverride ?? p.kW;
+  let f = raw.slice(0, 5).map((v, i) => C.ampFinger(v, cal.fingers && cal.fingers[i], i, kF));
   // 握的程度只算「校正時有動」的手指，不然一根不會動的小指會讓個案永遠握不滿
   const okIdx = [1, 2, 3, 4].filter((i) => cal.fingers && cal.fingers[i] && cal.fingers[i].ok);
   const idx = okIdx.length ? okIdx : [1, 2, 3, 4];
   const G = idx.reduce((a, i) => a + f[i], 0) / idx.length;
   if (sync) f = [G, G, G, G, G];
   const W = cal.wrist;
-  const w = W && W.fe ? C.mapBi(raw[5], W.fe, C.ANAT.wrist.ext, C.ANAT.wrist.flex, gW, re) : 0;
-  const r = W && W.rot ? C.mapBi(raw[6], W.rot, C.ANAT.forearm.pro, C.ANAT.forearm.sup, gW, re) : 0;
-  return { f, G, w, r };
+  const pw = W && W.fe ? C.ampBi(raw[5], W.fe, kW, C.ANAT.wrist.ext, C.ANAT.wrist.flex) : { deg: 0, frac: 0 };
+  const pr = W && W.rot ? C.ampBi(raw[6], W.rot, kW, C.ANAT.forearm.pro, C.ANAT.forearm.sup) : { deg: 0, frac: 0 };
+  return { f, G, w: pw.frac, r: pr.frac, pitch: pw.deg, roll: pr.deg };
 }
 const toPose = (d) => ({ fingers: d.f, wrist: d.w > 0 ? d.w * C.ANAT.wrist.flex : d.w * C.ANAT.wrist.ext, forearm: d.r * C.ANAT.forearm.sup });
 
@@ -284,7 +321,8 @@ const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 function makeMode(id) {
   const p = P(), o = p.opt;
   const H3 = H;
-  const base = () => { H3.setFocusX(0); H3.setView(p.view); H3.setPosture(p.posture); H3.setGripLimit(1); H3.setHandX(0); H3.world.position.y = 0; H3.highlight(-1); H3.apple.visible = false; H3.basket.visible = false; H3.cup.visible = false; H3.glass.visible = false; H3.setPouring(false); H3.inBasket.forEach((a) => H3.scene.remove(a)); H3.inBasket.length = 0; };
+  const hl = (i) => { H3.highlight(i); if (AR && AR.rig) AR.highlight(i); };
+  const base = () => { H3.setFocusX(0); H3.setView(p.view); H3.setPosture(p.posture); H3.setGripLimit(1); H3.setHandX(0); H3.world.position.y = 0; hl(-1); H3.apple.visible = false; H3.basket.visible = false; H3.cup.visible = false; H3.glass.visible = false; H3.setPouring(false); H3.inBasket.forEach((a) => H3.scene.remove(a)); H3.inBasket.length = 0; };
   base();
   let count = 0;
   const rep = () => { count++; beep(990, 0.18); pop(); };
@@ -312,14 +350,14 @@ function makeMode(id) {
       const pool = list.length > 1 ? list.filter((i) => i !== target) : list;
       target = pool[Math.floor(Math.random() * pool.length)];
       phase = 'do'; held = 0; since = 0;
-      H3.highlight(target);
+      hl(target);
       beep(740, 0.08, 0.1);
     };
     return {
       get count() { return count; }, get misses() { return miss; },
       update(d, dt) {
         if (phase === 'relax') {
-          H3.highlight(-1);
+          hl(-1);
           banner('先把手放鬆張開');
           held = Math.max(...d.f) <= 0.35 ? held + dt : 0;
           if (held > 400) next();
@@ -476,24 +514,46 @@ function makeMode(id) {
 
 // ---------- 訓練流程 ----------
 let mode = null, sess = null, pausedLost = false;
+// 實景模式：鏡頭畫面當背景、虛擬手疊在真手上（摘水果、倒水用虛擬場景）
+const SCENE_ONLY = ['fruit', 'pour'];
+const useAR = () => !!AR && P().disp === 'ar' && !(sess && SCENE_ONLY.includes(sess.mode));
+function applySkin() {
+  const p = P();
+  if (p.skin === 'auto') {
+    if (p.skinRGB) {
+      const c = new (H.THREE.Color)().setRGB(...p.skinRGB.map((v) => Math.min(1, (v / 255) * 1.04)), H.THREE.SRGBColorSpace);
+      H.setSkinColor(c); if (AR) AR.setColor(c);
+    } else { H.setSkin('medium'); if (AR) AR.setColor(0xd9a07a); }
+  } else { H.setSkin(p.skin); if (AR) AR.setColor({ light: 0xf1c7a6, medium: 0xd9a07a, tan: 0xb97e57, deep: 0x7d4f35 }[p.skin] || 0xd9a07a); }
+}
+
 async function startTraining() {
   const m = MODE(P().mode);
   const cal = P().calib || {};
   if (m.needW && !(cal.wrist && cal.wrist.frame)) { alert('這個模式要先「校正手腕・前臂」'); return; }
   beep(1, 0.01, 0.001);
   show('stage');
-  H.setSide(P().side); H.setSkin(P().skin); H.setView(P().view); H.setPosture(P().posture);
-  H.resize(); sizeCam();
-  $('#cv3').style.display = 'block'; camv.style.display = 'none'; $('#calTxt').style.display = 'none';
+  sess = { mode: m.id, t0: performance.now(), active: 0, samples: [], done: false, plate: 'done', noHand: 0, skinS: [] };
+  const ar = useAR();
+  H.setSide(P().side); H.setView(P().view); H.setPosture(P().posture);
+  if (AR) { AR.setSide(P().side); AR.setMirror(P().cam === 'user'); }
+  if (P().skin === 'auto') P().skinRGB = null;          // 每次訓練重新從真手取色
+  applySkin();
+  $('#cv3').style.display = ar ? 'none' : 'block';
+  $('#bgAR').style.display = $('#cvAR').style.display = ar ? 'block' : 'none';
+  camv.style.display = 'none'; $('#calTxt').style.display = 'none';
+  H.resize(); sizeCam(); if (AR) AR.resize();
   $('#hud').style.display = 'flex';
   $('#hName').textContent = m.name;
   trainHud(true);
+  $('#bPlate').style.display = ar ? '' : 'none';
   pip.style.display = showPip ? 'block' : 'none'; $('#tune').style.display = showTune ? 'block' : 'none';
   panel(null);
   try { await startCamera(); } catch (e) { $('#loading').style.display = 'none'; alert('鏡頭開不起來：' + (e.message || e)); show('home'); return; }
   filt.forEach((f) => f.reset());
   mode = makeMode(m.id);
-  sess = { mode: m.id, t0: performance.now(), active: 0, samples: [], done: false };
+  // 實景：先拍一張沒有手的背景（之後用來蓋掉真手）
+  if (ar && !AR.hasPlate) sess.plate = 'wait';
   syncTune();
   running = true;
   let last = performance.now();
@@ -503,10 +563,21 @@ async function startTraining() {
     const dt = Math.min(250, now - last); last = now;
     detect(now);
     const lost = !latest || now - lastSeen > 500;
+    const arOn = useAR();
+    if (arOn && sess.plate === 'wait') {
+      sess.noHand = lost ? sess.noHand + dt : 0;
+      banner(lost ? '拍背景中，手先不要放進來…' : '先把手移出鏡頭，拍一張背景');
+      $('#plateSkip').style.display = 'block';
+      if (sess.noHand > 700 && AR.capturePlate()) { sess.plate = 'done'; beep(990, 0.12); banner('好了！把手放回來'); $('#plateSkip').style.display = 'none'; }
+      AR.drawBackground(null); AR.update(null); AR.render(now);
+      if (showPip) drawCam(pip, true);
+      return;
+    }
+    let d = null;
     if (!sess.done) {
       if (lost) { banner('看不到手，請把手移回鏡頭前'); meter(null); }
       else {
-        const d = mapDisplay(latest.raw, undefined, P().sync !== false && sess.mode !== 'finger');
+        d = mapDisplay(latest.raw, undefined, P().sync !== false && sess.mode !== 'finger');
         H.setPose(toPose(d));
         mode.update(d, dt);
         sess.active += dt;
@@ -517,12 +588,30 @@ async function startTraining() {
       const el = sess.active / 1000;
       $('#hTime').textContent = `${Math.floor(el / 60)}:${String(Math.floor(el % 60)).padStart(2, '0')}`;
       if (P().dur > 0 && el >= P().dur) finish();
-    }
-    H.render();
+    } else if (!lost) d = mapDisplay(latest.raw, undefined, P().sync !== false && sess.mode !== 'finger');
+    if (arOn) {
+      const hand = lost ? null : latest;
+      // 自動膚色：前 40 格有手的畫面取中位數
+      if (hand && P().skin === 'auto' && !P().skinRGB && sess.skinS.length < 40) {
+        const c = AR.sampleSkin(hand.lm);
+        if (c) sess.skinS.push(c);
+        if (sess.skinS.length === 40) {
+          P().skinRGB = [0, 1, 2].map((k) => C.percentile(sess.skinS.map((x) => x[k]), 0.5));
+          save(); applySkin();
+        }
+      }
+      AR.drawBackground(hand && hand.lm);
+      const cal2 = P().calib || {};
+      const frame0 = cal2.wrist && cal2.wrist.frame;
+      AR.update(hand && hand.lm, hand && hand.wl, d ? { fingers: d.f, pitch: d.pitch, roll: d.roll } : { fingers: [0, 0, 0, 0, 0] }, frame0, hand && C.handFrame(hand.wl));
+      AR.render(now);
+    } else H.render();
     if (showPip) drawCam(pip, true);
   };
   rafId = requestAnimationFrame(loop);
 }
+$('#plateSkip').onclick = () => { if (sess) { sess.plate = 'done'; banner(null); } $('#plateSkip').style.display = 'none'; };
+$('#bPlate').onclick = () => { if (sess && AR) { AR.clearPlate(); sess.plate = 'wait'; sess.noHand = 0; } };
 
 function summarize(samples) {
   const cal = P().calib || {};
@@ -543,13 +632,13 @@ function finish() {
   if (!sess || sess.done) return;
   sess.done = true;
   $('#tune').style.display = 'none'; pip.style.display = 'none';
-  banner(null); meter(null); H.highlight(-1); H.setPouring(false);
+  banner(null); meter(null); H.highlight(-1); if (AR) AR.highlight(-1); H.setPouring(false);
   const s = summarize(sess.samples);
   const p = P(), cal = p.calib || {};
   const calMean = cal.fingers ? cal.fingers.reduce((a, f) => a + f.span, 0) / 5 : null;
   const rec = {
     pid: db.cur, at: Date.now(), mode: sess.mode, sec: Math.round(sess.active / 1000), reps: mode.count, misses: mode.misses || 0,
-    gF: p.gF, gW: p.gW, reach: p.reach, fr: s.fr.map((x) => Math.round(x)), fMean: Math.round(s.fMean),
+    kF: p.kF, kW: p.kW, disp: useAR() ? 'ar' : 'scene', fr: s.fr.map((x) => Math.round(x)), fMean: Math.round(s.fMean),
     ext: s.ext === null ? null : Math.round(s.ext), flex: s.flex === null ? null : Math.round(s.flex),
     pro: s.pro === null ? null : Math.round(s.pro), sup: s.sup === null ? null : Math.round(s.sup), calMean: calMean === null ? null : Math.round(calMean),
   };
@@ -578,15 +667,13 @@ $('#bTune').onclick = () => { showTune = !showTune; $('#tune').style.display = s
 // 訓練中即時調整
 function syncTune() {
   const p = P();
-  $('#tgF').value = p.gF; $('#tGF').textContent = multText(p.gF);
-  $('#tgW').value = p.gW; $('#tGW').textContent = p.gW + '%';
-  $('#tre').value = p.reach; $('#tRe').textContent = p.reach + '%';
+  $('#tkF').value = p.kF; $('#tKF').textContent = kText(p.kF, sugF());
+  $('#tkW').value = p.kW; $('#tKW').textContent = kText(p.kW, sugW());
 }
-$('#tgF').oninput = (e) => { P().gF = +e.target.value; save(); syncTune(); };
-$('#tgW').oninput = (e) => { P().gW = +e.target.value; save(); syncTune(); };
-$('#tre').oninput = (e) => { P().reach = +e.target.value; save(); syncTune(); };
+$('#tkF').oninput = (e) => { P().kF = +e.target.value; save(); syncTune(); };
+$('#tkW').oninput = (e) => { P().kW = +e.target.value; save(); syncTune(); };
 function tuneBars(raw, d) {
-  const real = mapDisplay(raw, 0);
+  const real = mapDisplay(raw, 1);
   const rows = C.FINGERS.map((n, i) => [n, real.f[i], d.f[i]]);
   if ((P().calib || {}).wrist) rows.push(['手腕', Math.abs(real.w), Math.abs(d.w)], ['前臂', Math.abs(real.r), Math.abs(d.r)]);
   $('#tBars').innerHTML = rows.map(([n, a, b]) => `<span>${n}</span><div class="bar"><i style="width:${a * 100}%"></i></div><div class="bar amp"><i style="width:${b * 100}%"></i></div>`).join('');
@@ -698,11 +785,13 @@ function calResult() {
     html = `<div class="t">手腕・前臂校正結果</div><div class="d">伸腕 ${d2(fe.a, fe.okA)}　屈腕 ${d2(fe.b, fe.okB)}<br>旋前 ${d2(rot.a, rot.okA)}　旋後 ${d2(rot.b, rot.okB)}</div>
       <div class="note">做不到的方向不放大，畫面照真實角度顯示。</div>`;
   }
+  html += '<div class="note">儲存後會自動套用「建議倍數」（個案用盡力氣＝完整動作），可在首頁或訓練中再調。</div>';
   panel(html + `<div class="cta"><button class="btn" id="cSave">儲存</button><button class="btn ghost" id="cRedo">重做</button><button class="btn ghost" id="cCancel">取消</button></div>`);
   $('#cSave').onclick = () => {
     const p = P();
     p.calib = p.calib || {};
-    if (c.kind === 'F') { p.calib.fingers = data; p.calib.fAt = Date.now(); } else p.calib.wrist = data;
+    if (c.kind === 'F') { p.calib.fingers = data; p.calib.fAt = Date.now(); const k = sugF(); if (k) p.kF = k; }
+    else { p.calib.wrist = data; const k = sugW(); if (k) p.kW = k; }
     save(); endCalib();
   };
   $('#cRedo').onclick = () => { panel(null); calib = { ...c, i: 0, phase: 'ready', t: 0, rec: {}, frames: [], frame0: null }; };
@@ -730,7 +819,7 @@ function openReport() {
       (cal.wrist ? `<div class="note">伸腕 ${cal.wrist.fe.okA ? deg(Math.abs(cal.wrist.fe.a)) : '—'}、屈腕 ${cal.wrist.fe.okB ? deg(Math.abs(cal.wrist.fe.b)) : '—'}、旋前 ${cal.wrist.rot.okA ? deg(Math.abs(cal.wrist.rot.a)) : '—'}、旋後 ${cal.wrist.rot.okB ? deg(Math.abs(cal.wrist.rot.b)) : '—'}</div>` : '')
     : '<div class="note">尚未校正</div>';
   $('#repTbl').innerHTML = `<tr><th>日期</th><th>模式</th><th>時間</th><th>次數</th><th>手指真實範圍（拇／食／中／無名／小）</th><th>伸腕／屈腕</th><th>旋前／旋後</th><th>放大</th></tr>` +
-    list.slice().reverse().map((s) => `<tr><td>${new Date(s.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE(s.mode).name}</td><td>${Math.floor(s.sec / 60)}:${String(s.sec % 60).padStart(2, '0')}</td><td>${s.reps}</td><td>${s.fr.join('／')}°</td><td>${deg(s.ext)}／${deg(s.flex)}</td><td>${deg(s.pro)}／${deg(s.sup)}</td><td>手指 ${s.gF}%・腕 ${s.gW}%・${s.reach}%</td></tr>`).join('');
+    list.slice().reverse().map((s) => `<tr><td>${new Date(s.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE(s.mode).name}</td><td>${Math.floor(s.sec / 60)}:${String(s.sec % 60).padStart(2, '0')}</td><td>${s.reps}</td><td>${s.fr.join('／')}°</td><td>${deg(s.ext)}／${deg(s.flex)}</td><td>${deg(s.pro)}／${deg(s.sup)}</td><td>${s.kF !== undefined ? `手指 ×${s.kF}・腕 ×${s.kW}` : `手指 ${s.gF}%・腕 ${s.gW}%`}</td></tr>`).join('');
   drawChart(list);
 }
 function drawChart(list) {
@@ -766,8 +855,8 @@ $('#repBack').onclick = () => { show('home'); refresh(); };
 $('#repPrint').onclick = () => window.print();
 $('#repCsv').onclick = () => {
   const list = db.sessions.filter((s) => s.pid === db.cur);
-  const head = ['日期', '模式', '秒數', '次數', '略過', '拇指', '食指', '中指', '無名指', '小指', '五指平均', '校正平均', '伸腕', '屈腕', '旋前', '旋後', '手指放大%', '腕放大%', '達標%'];
-  const rows = list.map((s) => [new Date(s.at).toLocaleString(), MODE(s.mode).name, s.sec, s.reps, s.misses, ...s.fr, s.fMean, s.calMean ?? '', s.ext ?? '', s.flex ?? '', s.pro ?? '', s.sup ?? '', s.gF, s.gW, s.reach]);
+  const head = ['日期', '模式', '秒數', '次數', '略過', '拇指', '食指', '中指', '無名指', '小指', '五指平均', '校正平均', '伸腕', '屈腕', '旋前', '旋後', '手指放大', '腕放大'];
+  const rows = list.map((s) => [new Date(s.at).toLocaleString(), MODE(s.mode).name, s.sec, s.reps, s.misses, ...s.fr, s.fMean, s.calMean ?? '', s.ext ?? '', s.flex ?? '', s.pro ?? '', s.sup ?? '', s.kF !== undefined ? '×' + s.kF : s.gF + '%', s.kW !== undefined ? '×' + s.kW : s.gW + '%']);
   const csv = '﻿' + [head, ...rows].map((r) => r.join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));

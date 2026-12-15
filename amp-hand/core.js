@@ -22,7 +22,7 @@ export const ANAT = {
   forearm: { sup: 80, pro: 80 },    // 旋後 / 旋前
 };
 // 校正範圍小於這個就不放大（放大的只會是雜訊）
-export const MIN_SPAN = { finger: 8, wrist: 5, forearm: 6 };
+export const MIN_SPAN = { finger: 4, wrist: 3, forearm: 4 };
 
 const sub = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -149,6 +149,30 @@ export function averageFrame(frames) {
   const F = norm(f);
   const n = norm(cross(F, s));
   return { f: F, s: cross(n, F), n };
+}
+
+// ---------- 放大倍數（v2：治療師直接設 ×k） ----------
+// 手指：從個案自己「最張開」的位置算起，每彎 1° 畫面上彎 k°（換成 0–1 的比例）
+// 沒校正 → 照真實角度；校正時幾乎沒動的手指（< MIN_SPAN）也照真實
+export function ampFinger(raw, c, i, k, dz = 1) {
+  const anat = i === 0 ? ANAT.thumb : ANAT.finger;
+  const span = anat.close - anat.open;
+  if (!c || !c.ok) return clamp((raw - anat.open) / span, 0, 1);
+  return clamp((k * Math.max(0, raw - c.open - dz)) / span, 0, 1);
+}
+// 雙向（手腕、前臂）：相對中立的角度 × k，各方向最多到解剖上的完整角度
+// 回傳 { deg：放大後的角度（和 x 同號），frac：−1（a 方向完整）… +1（b 方向完整） }
+export function ampBi(x, c, k, anatA, anatB, dz = 0.5) {
+  if (!c || c.none || !c.sa) return { deg: 0, frac: 0 };
+  const towardA = Math.sign(x) === c.sa;
+  const lim = towardA ? anatA : anatB;
+  const deg = Math.min(lim, k * Math.max(0, Math.abs(x) - dz));
+  return { deg: Math.sign(x) * deg, frac: (towardA ? -1 : 1) * deg / lim };
+}
+// 建議倍數：個案用盡力氣（校正範圍）剛好是完整動作
+export function suggestK(span, anatSpan) {
+  if (!(span > 0)) return 1;
+  return Math.max(1, Math.round((anatSpan / span) * 2) / 2);
 }
 
 // 給治療師看的「大約放大幾倍」

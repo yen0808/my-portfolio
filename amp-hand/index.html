@@ -133,17 +133,20 @@ th{color:var(--sub);font-weight:500}
   </div>
 
   <div class="row">
-    <h2>擺位</h2>
+    <h2>擺位與畫面</h2>
     <div class="grid2">
       <div><div class="lbl">鏡頭</div>
         <div class="seg" id="camSeg"><button data-v="env">後鏡頭<small>手藏在平板後面（建議）</small></button><button data-v="user">前鏡頭<small>手放在螢幕前</small></button></div></div>
-      <div><div class="lbl">畫面視角</div>
-        <div class="seg" id="viewSeg"><button data-v="front">正面<small>手立起來對著自己</small></button><button data-v="top">俯視<small>像低頭看桌上的手</small></button></div></div>
+      <div><div class="lbl">畫面</div>
+        <div class="seg" id="dispSeg"><button data-v="ar">鏡頭實景<small>看得到桌面物品，手疊在真手上（建議）</small></button><button data-v="scene">虛擬場景<small>只有虛擬的手</small></button></div></div>
     </div>
-    <div class="lbl" style="margin-top:12px">畫面上的手怎麼擺（盡量和個案真實的手一樣）</div>
-    <div class="seg" id="postSeg"><button data-v="up">手心朝自己／朝上</button><button data-v="side">拇指朝上</button><button data-v="down">手背朝自己／朝上</button></div>
+    <div id="sceneOnly">
+    <div class="lbl" style="margin-top:12px">虛擬場景的視角與手的方向（「摘水果」「倒水」固定用虛擬場景）</div>
+    <div class="seg" id="viewSeg"><button data-v="front">正面<small>手立起來對著自己</small></button><button data-v="top">俯視<small>像低頭看桌上的手</small></button></div>
+    <div class="seg" id="postSeg" style="margin-top:8px"><button data-v="up">手心朝自己／朝上</button><button data-v="side">拇指朝上</button><button data-v="down">手背朝自己／朝上</button></div>
+    </div>
     <div class="lbl" style="margin-top:12px">膚色</div>
-    <div class="seg" id="skinSeg"><button class="swatch" data-v="light" style="background:#f1c7a6"></button><button class="swatch" data-v="medium" style="background:#d9a07a"></button><button class="swatch" data-v="tan" style="background:#b97e57"></button><button class="swatch" data-v="deep" style="background:#7d4f35"></button></div>
+    <div class="seg" id="skinSeg"><button data-v="auto" style="flex:0 1 auto">自動<small id="skinAuto"></small></button><button class="swatch" data-v="light" style="background:#f1c7a6"></button><button class="swatch" data-v="medium" style="background:#d9a07a"></button><button class="swatch" data-v="tan" style="background:#b97e57"></button><button class="swatch" data-v="deep" style="background:#7d4f35"></button></div>
     <p class="note">建議：平板直立放桌上，患側前臂平放在平板後方、手在後鏡頭前約 25–40 公分。前臂盡量不動，手腕和手指才算得準。</p>
   </div>
 
@@ -151,14 +154,15 @@ th{color:var(--sub);font-weight:500}
     <h2>校正（記下個案真實的最大主動範圍）</h2>
     <div class="calrow"><div class="st" id="calF">手指：尚未校正</div><button class="btn small" id="doCalF">校正手指</button></div>
     <div class="calrow" style="margin-top:10px"><div class="st" id="calW">手腕・前臂：尚未校正</div><button class="btn small" id="doCalW">校正手腕・前臂</button></div>
-    <p class="note">沒有校正時畫面照真實角度顯示（不放大）。個案進步後請重新校正，放大才會跟著調整。</p>
+    <p class="note">沒有校正時畫面照真實角度顯示（不放大）。校正後會自動套用建議倍數；個案進步後請重新校正。</p>
   </div>
 
   <div class="row" id="ampBox">
-    <h2>放大設定</h2>
-    <div class="slider"><b>手指放大程度</b><output id="oGF"></output><input type="range" id="gF" min="0" max="100" step="5"><div class="hint">0%＝原樣；100%＝個案用盡力氣就顯示完整動作</div></div>
-    <div class="slider"><b>手腕・前臂放大程度</b><output id="oGW"></output><input type="range" id="gW" min="0" max="100" step="5"></div>
-    <div class="slider"><b>要做到自己最大範圍的幾成才算完整</b><output id="oRe"></output><input type="range" id="re" min="50" max="100" step="5"><div class="hint">數字越高越難：個案要更用力才看得到完整動作</div></div>
+    <h2>放大倍數</h2>
+    <div class="slider"><b>手指放大</b><output id="oKF"></output><input type="range" id="kF" min="1" max="15" step="0.5"><div class="hint">真手彎 1°，畫面上的手彎幾度（從個案自己最張開的位置算起）。例：×10 → 真手彎 20° 左右就是完整握拳</div></div>
+    <div class="slider"><b>手腕・前臂放大</b><output id="oKW"></output><input type="range" id="kW" min="1" max="8" step="0.5"></div>
+    <div class="cta" style="margin-top:4px"><button class="btn small ghost" id="sugBtn">套用建議倍數</button></div>
+    <p class="note">建議倍數＝個案用盡力氣剛好是完整動作。想讓個案輕鬆一點就調高，想要求他多出力就調低。沒有校正時不放大。</p>
     <div class="lbl" style="margin-top:8px">畫面上的手指怎麼動</div>
     <div class="seg sm" id="syncSeg"><button data-v="1">整手一起<small>做得到的手指帶動整隻手（建議）</small></button><button data-v="0">每根分開<small>照各指實際的動作</small></button></div>
     <p class="note" style="margin-top:4px">「單指點名」一律每根分開。</p>
@@ -179,6 +183,8 @@ th{color:var(--sub);font-weight:500}
 
 <!-- 訓練／校正畫面 -->
 <section id="stage">
+  <canvas id="bgAR" style="position:absolute;inset:0;width:100%;height:100%;display:none"></canvas>
+  <canvas id="cvAR" style="position:absolute;inset:0;width:100%;height:100%;display:none"></canvas>
   <canvas id="cv3"></canvas>
   <video id="vid" playsinline muted></video>
   <canvas id="camv"></canvas>
@@ -187,17 +193,17 @@ th{color:var(--sub);font-weight:500}
     <span class="lbl" id="hName" style="font-size:18px;color:#fff;margin-right:14px"></span><span class="tr"><span class="lbl">次數</span><span class="big" id="hCount">0</span>
     <span class="lbl" style="margin-left:14px">時間</span><span class="big" id="hTime">0:00</span></span>
     <span class="sp"></span>
-    <button id="bPip" class="tr">真實畫面</button><button id="bTune" class="tr">調整</button><button id="bEnd">結束</button>
+    <button id="bPlate" class="tr">重拍背景</button><button id="bPip" class="tr">真實畫面</button><button id="bTune" class="tr">調整</button><button id="bEnd">結束</button>
   </div>
   <div id="meter"><div class="fill"></div></div>
   <div id="banner"></div>
   <div id="pop">＋1</div>
   <div id="count3"></div>
   <div id="calTxt"><div class="t"></div><div class="d"></div><div class="pg"><i></i></div><div class="cta"></div></div>
+  <button id="plateSkip" class="btn small ghost" style="position:absolute;left:50%;top:150px;transform:translateX(-50%);display:none;background:rgba(0,0,0,.5)">略過（不拍背景）</button>
   <div id="tune">
-    <div class="slider"><b>手指放大</b><output id="tGF"></output><input type="range" id="tgF" min="0" max="100" step="5"></div>
-    <div class="slider"><b>手腕・前臂放大</b><output id="tGW"></output><input type="range" id="tgW" min="0" max="100" step="5"></div>
-    <div class="slider"><b>要做到幾成</b><output id="tRe"></output><input type="range" id="tre" min="50" max="100" step="5"></div>
+    <div class="slider"><b>手指放大</b><output id="tKF"></output><input type="range" id="tkF" min="1" max="15" step="0.5"></div>
+    <div class="slider"><b>手腕・前臂放大</b><output id="tKW"></output><input type="range" id="tkW" min="1" max="8" step="0.5"></div>
     <div class="lbl" style="margin:6px 0 0">真實（灰）vs 畫面（黃）</div>
     <div class="bars" id="tBars"></div>
   </div>
