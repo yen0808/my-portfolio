@@ -1,9 +1,10 @@
 /* 日照模式（筆電端）：手機在台前當鏡頭、筆電接投影機顯示
  *
- * 手機打開 /daycare/phone.html，自己跑 MediaPipe 偵測，只把關節點座標傳過來（不傳影像）。
+ * 手機打開 /daycare/phone.html，自己跑 MediaPipe 偵測，把關節點座標傳過來；
+ * 另外用 WebRTC 影像通話傳「投影範圍」那一塊畫面（可在角落選單關掉，關掉就只傳座標）。
  * 這個檔案在筆電的遊戲頁裡：
- *   - Daycare.stream()：顯示 QR code 配對、校正畫面範圍，回傳一個「影子畫面」MediaStream
- *     （只畫骨架線條），遊戲照常把它接到 <video>。
+ *   - Daycare.stream()：顯示 QR code 配對、校正畫面範圍，回傳一個 MediaStream：
+ *     有手機影像就是真實畫面，沒有（關掉或還沒連上）就畫骨架線條，遊戲照常把它接到 <video>。
  *   - Daycare.detector(kind, opts)：回傳和 MediaPipe 一樣用法的物件（detectForVideo / recognize），
  *     結果來自手機。kind：'hand' | 'pose' | 'face' | 'gesture'
  * 需要先載入 /daycare/codec.js。連線用 PeerJS 免費公用伺服器配對，配對後兩台直接連（WebRTC）。
@@ -36,6 +37,7 @@
     pkt: null, pktT: 0, lastQ: -1, cache: {},
     flow: null, hold: 0, holdT: 0, calibPersons: null,
     badgeCorner: 'bl',
+    showVideo: store.get('video', true), vcall: null, vidT: 0,
   };
 
   // ================= 小工具 =================
@@ -76,6 +78,7 @@
       if (!st.peer) throw new Error('拿不到房號');
       st.code = code; store.set('code', code);
       st.peer.on('connection', onConn);
+      st.peer.on('call', onCall);
       st.peer.on('disconnected', () => { if (!st.peer.destroyed) setTimeout(() => { try { st.peer.reconnect(); } catch (e) {} }, 1000); });
       st.peer.on('error', (e) => { console.warn('日照模式 peer', e); if (e.type === 'network' || e.type === 'server-error') setPairMsg('連不到配對伺服器，請確認網路，會自動重試…'); });
       renderPair();
@@ -112,15 +115,48 @@
     else if (m.t === 'status') { st.phoneMsg = m.text || ''; renderStatus(); }
     renderBadge();
   }
+  // ---- 手機傳來的影像 ----
+  const rv = document.createElement('video');
+  rv.muted = true; rv.playsInline = true; rv.autoplay = true;
+  rv.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  function onCall(call) {
+    if (!(call.metadata && call.metadata.ch === 'vid') || !st.showVideo) { try { call.close(); } catch (e) {} return; }
+    if (st.vcall && st.vcall !== call) { try { st.vcall.close(); } catch (e) {} }
+    st.vcall = call;
+    call.on('stream', (s) => {
+      if (st.vcall !== call) return;
+      if (!rv.isConnected && document.body) document.body.appendChild(rv);   // 有些瀏覽器影片要在頁面上才會解碼
+      rv.srcObject = s; const p = rv.play(); if (p && p.catch) p.catch(() => {});
+      watchVideo(); renderBadge();
+    });
+    const gone = () => { if (st.vcall !== call) return; st.vcall = null; rv.srcObject = null; st.vidT = 0; paint(); renderBadge(); };
+    call.on('close', gone); call.on('error', gone);
+    try { call.answer(); } catch (e) { gone(); }
+  }
+  function endVideo() { const c = st.vcall; st.vcall = null; if (c) { try { c.close(); } catch (e) {} } rv.srcObject = null; st.vidT = 0; }
+  // 有新的影像畫面就重畫（畫面跟著影片走，座標用最新收到的）
+  let watching = false;
+  function watchVideo() {
+    if (watching) return; watching = true;
+    const tick = () => {
+      if (!rv.srcObject) { watching = false; return; }
+      if (rv.readyState >= 2 && rv.videoWidth) { st.vidT = performance.now(); paint(); if (ui && ui.pvCtx && st.calibrating && st.calibM) calibPreview(st.calibM); }
+      if (rv.requestVideoFrameCallback) rv.requestVideoFrameCallback(tick); else setTimeout(tick, 33);
+    };
+    if (rv.requestVideoFrameCallback) rv.requestVideoFrameCallback(tick); else setTimeout(tick, 33);
+  }
+  const videoLive = () => !!(st.showVideo && rv.srcObject && rv.videoWidth && performance.now() - st.vidT < 1000);
+
   function dropPhone() {
     const was = st.connected;
     st.ctl = null; st.connected = false; st.route = ''; st.rtt = null; st.pkt = null; st.cache = {};
+    endVideo();
     if (was) toast('📱 手機斷線了，手機頁面開著就會自動重新連線');
     renderBadge(); advance();
   }
   function sendNeeds() {
     if (!st.ctl || !st.ctl.open) return;
-    st.ctl.send({ t: 'need', kinds: st.needs, calib: st.calibrating, crop: st.calibrating ? null : st.crop, cid: st.cropId });
+    st.ctl.send({ t: 'need', kinds: st.needs, calib: st.calibrating, crop: st.calibrating ? null : st.crop, cid: st.cropId, video: !!st.showVideo });
   }
   // 每 2 秒：量延遲、查連線路徑（直連／經網路轉送）、檢查手機有沒有在傳資料
   setInterval(async () => {
@@ -150,7 +186,7 @@
     }
     if (m.cid !== (st.crop ? st.cropId : 0)) return;   // 範圍剛換，舊範圍的資料不要
     st.pkt = m; st.pktT = now; st.cache = {};
-    paint(now);
+    if (!videoLive()) paint(now);   // 有影像時跟著影像的畫面重畫
   }
   const EMPTY = {
     hand: () => ({ landmarks: [], worldLandmarks: [], handedness: [], handednesses: [] }),
@@ -182,6 +218,13 @@
   function paint(now) {
     if (st.pkt) sizeVideo(st.pkt.w, st.pkt.h);
     const W = vc.width, H = vc.height;
+    if (videoLive()) {
+      // 真實畫面：手機傳來的就是投影範圍那一塊，直接鋪滿（和座標同方向；左右對調時影像也對調）
+      if (st.flip) { vx.save(); vx.translate(W, 0); vx.scale(-1, 1); }
+      vx.drawImage(rv, 0, 0, W, H);
+      if (st.flip) vx.restore();
+      return;
+    }
     const gr = vx.createRadialGradient(W / 2, H * 0.45, H * 0.1, W / 2, H / 2, W * 0.7);
     gr.addColorStop(0, '#26324a'); gr.addColorStop(1, '#0c111c');
     vx.fillStyle = gr; vx.fillRect(0, 0, W, H);
@@ -190,7 +233,7 @@
       st.pkt.face ? result('face').faceLandmarks : null, st.pkt.gest ? result('gesture') : null);
   }
   paint();
-  setInterval(() => { if (!st.pkt || performance.now() - st.pktT > STALE_MS) paint(); }, 250);
+  setInterval(() => { if (!videoLive() && (!st.pkt || performance.now() - st.pktT > STALE_MS)) paint(); }, 250);
 
   // ================= 配對＋校正畫面 =================
   const CSS = `
@@ -285,7 +328,7 @@
     st.view = 'pair';
     const ov = overlay();
     ov.innerHTML = `<div class="dc-card">
-      <h2 class="dc-h">📡 日照模式：用手機當鏡頭<small>手機放在台前看長輩，筆電接投影機顯示遊戲。兩邊只傳動作座標，不傳影像。</small></h2>
+      <h2 class="dc-h">📡 日照模式：用手機當鏡頭<small>手機放在台前看長輩，筆電接投影機顯示遊戲和長輩的畫面。影像只在兩台之間即時傳送、不存檔（左下角選單可以關掉影像，只傳動作座標）。</small></h2>
       <div><div class="dc-qr"><div style="color:#333">載入中…</div></div>
         <div class="dc-code">房號<b>····</b></div><div class="dc-url"></div></div>
       <div>
@@ -325,7 +368,7 @@
     ov.querySelector('[data-a=full]').onclick = () => finishCalib(null);
     ov.querySelector('[data-a=cancel]').onclick = cancelFlow;
     const lb = ov.querySelector('[data-a=last]'); if (lb) lb.onclick = () => finishCalib(last.box);
-    st.calibrating = true; st.hold = 0; st.holdT = 0; st.calibPersons = null; st.calibMsg = '';
+    st.calibrating = true; st.hold = 0; st.holdT = 0; st.calibPersons = null; st.calibMsg = ''; st.calibM = null;
     sendNeeds(); renderStatus();
   }
   function calibFrame(m, now) {
@@ -341,12 +384,19 @@
       const box = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight);
       if (box) { finishCalib(box); return; }
     }
-    // 預覽（像照鏡子）
+    st.calibM = m;
+    calibPreview(m);
+  }
+  // 校正預覽（像照鏡子）：有影像就用真實畫面當底
+  function calibPreview(m) {
     const g = ui && ui.pvCtx; if (!g) return;
+    const pose = st.calibPersons || [];
     const cv = g.canvas, W = 640, H = Math.round(640 * m.h / m.w);
     if (cv.height !== H) cv.height = H;
     g.fillStyle = '#0c111c'; g.fillRect(0, 0, W, H);
     g.save(); g.translate(W, 0); g.scale(-1, 1);
+    const vid = videoLive() && Math.abs(rv.videoWidth / rv.videoHeight - m.w / m.h) < 0.05;   // 手機還在傳裁切畫面時先不用
+    if (vid) { g.drawImage(rv, 0, 0, W, H); g.fillStyle = 'rgba(8,12,20,.25)'; g.fillRect(0, 0, W, H); }
     drawSkeleton(g, W, H, pose, null, null, null, { scale: 1.2 });
     if (pose.length) {
       const b = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight);
@@ -429,6 +479,7 @@
     if (!st.connected) t += '等待手機';
     else if (!live && !st.calibrating) t += '手機沒有傳資料';
     else t += (st.route === 'relay' ? '經網路轉送' : st.route === 'direct' ? '直連' : '已連線') + (st.fps ? `・${st.fps} 張/秒` : '') + (st.rtt != null ? `・延遲 ${st.rtt} ms` : '');
+    if (st.connected && st.showVideo) t += videoLive() ? '・📷 影像' : '・影像連線中';
     if (st.flip) t += '・左右對調';
     s.textContent = t;
     ui.badge.className = 'dc-badge ' + st.badgeCorner + (live ? ' ok' : st.connected && st.calibrating ? '' : ' bad');
@@ -440,6 +491,12 @@
     const add = (t, fn) => { const b = $el('button', '', t); b.onclick = (e) => { e.stopPropagation(); m.remove(); ui.menu = null; fn(); }; m.appendChild(b); };
     add('📐 重新校正範圍', () => recalibrate());
     add(st.flip ? '↔️ 左右對調：開（按一下關掉）' : '↔️ 左右對調：關（左右相反時才開）', () => { st.flip = !st.flip; store.set('flip', st.flip); st.cache = {}; renderBadge(); toast(st.flip ? '已左右對調' : '已取消左右對調'); });
+    add(st.showVideo ? '📷 投影顯示真實影像：開（按一下改成只有骨架）' : '📷 投影顯示真實影像：關（按一下打開）', () => {
+      st.showVideo = !st.showVideo; store.set('video', st.showVideo);
+      if (!st.showVideo) endVideo();
+      sendNeeds(); paint(); renderBadge();
+      toast(st.showVideo ? '📷 投影會顯示手機的真實畫面' : '只顯示骨架，手機不傳影像');
+    });
     add('📱 顯示配對 QR code（換手機）', () => { if (!st.flow) showPair(); });
     document.body.appendChild(m);
     const r = ui.badge.getBoundingClientRect();
@@ -520,7 +577,7 @@
     get info() { return { code: st.code, route: st.route, rtt: st.rtt, fps: st.fps, crop: st.crop, flip: st.flip, phone: st.phone }; },
     drawSkeleton,
     // 測試用：不用手機，直接餵假的封包
-    _test: { st, onFrame, result, finishCalib, onCtl: (m) => onCtl(st.ctl, m) },
+    _test: { st, onFrame, result, finishCalib, onCtl: (m) => onCtl(st.ctl, m), onCall, videoLive, rv, paint },
   };
   // 網址有 ?daycare=1：一打開就先拿房號，手機頁面開著的話會自動連回來（換遊戲不用重掃）
   if (st.on && !qs.has('dctest')) {

@@ -135,4 +135,26 @@ T.st.calibrating = true; T.st.hold = 0; T.st.holdT = 0; T.st.calibrated = false;
 const down = person(960, 520, 120, W, H, false);
 for (let i = 0; i < 40; i++) { fake += 33; T.onFrame({ t: 'f', q: q++, cid: 0, w: 1920, h: 1080, pose: C.encodePose({ landmarks: [i % 10 < 7 ? p1 : down] }) }); }
 assert(T.st.calibrating, 'should not finish when the hand keeps dropping');
+// 手機影像：接起影像通話 → 投影畫面改畫真實影像（左右對調時影像也翻）
+T.st.calibrating = false;
+const sent = []; T.st.ctl = { open: true, send: (m) => sent.push(m) };
+D.detector('hand', { numHands: 2 });
+assert.equal(sent[sent.length - 1].video, true, 'laptop should ask the phone for video by default');
+const ev = {}; let answered = 0;
+const call = { metadata: { ch: 'vid' }, on: (k, f) => (ev[k] = f), answer: () => answered++, close() { ev.close && ev.close(); } };
+T.onCall(call);
+assert.equal(answered, 1); assert.equal(T.st.vcall, call);
+T.rv.play = () => Promise.resolve(); T.rv.requestVideoFrameCallback = () => {};   // 假影片：不自動跑畫面迴圈
+ev.stream({ fake: 'remote' });
+assert.deepEqual(T.rv.srcObject, { fake: 'remote' });
+T.rv.readyState = 4; T.rv.videoWidth = 1280; T.rv.videoHeight = 720; T.st.vidT = performance.now();
+assert(T.videoLive(), 'video should be live');
+let drew = 0; ctx2d.drawImage = (img) => { if (img === T.rv) drew++; };
+T.onFrame(pkt(T.st.cropId)); assert.equal(drew, 0, 'packets do not repaint while video drives painting');
+T.paint(); assert(drew >= 1, 'shadow canvas should draw the phone video');
+// 不是影像通道的通話要掛掉
+let closed = 0; T.onCall({ metadata: { ch: 'x' }, on() {}, answer() { throw new Error('no'); }, close: () => closed++ }); assert.equal(closed, 1);
+// 斷線 → 回到骨架畫面
+call.close(); assert.equal(T.st.vcall, null); assert(!T.videoLive());
+console.log('daycare video OK');
 console.log('daycare.js OK');

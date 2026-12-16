@@ -1,4 +1,4 @@
-// 日照模式（手機端）：開鏡頭、在手機上跑 MediaPipe，只把關節點座標傳給筆電
+// 日照模式（手機端）：開鏡頭、在手機上跑 MediaPipe，把關節點座標（和投影範圍的影像）傳給筆電
 const C = window.DaycareCodec;
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MP = 'https://storage.googleapis.com/mediapipe-models/';
@@ -157,13 +157,49 @@ async function connect() {
   c.on('data', (m) => {
     if (!m || ctl !== c) return;
     if (m.t === 'ping') c.send({ t: 'pong', s: m.s });
-    else if (m.t === 'need') { need = m; ensureModels(); }
+    else if (m.t === 'need') { need = m; ensureModels(); syncVideo(); }
   });
-  const down = () => { if (ctl === c) { ctl = null; retry(1500, '和筆電的連線中斷了'); } };
+  const down = () => { if (ctl === c) { ctl = null; endVideo(); retry(1500, '和筆電的連線中斷了'); } };
   c.on('close', down); c.on('error', down);
   // 15 秒都沒連上就重來
   setTimeout(() => { if (ctl === c && !c.open) { try { c.close(); } catch (e) {} retry(500); } }, 15000);
 }
+// ---------- 影像（給筆電投影當背景） ----------
+// 傳的是「投影範圍」那一塊（校正後就是黃框裡面），和座標同一個範圍，筆電直接鋪滿畫面就對齊。
+// 筆電要（need.video）才傳；用 WebRTC 直接傳到筆電，不存檔。
+const sendCv = document.createElement('canvas'), sendCx = sendCv.getContext('2d');
+sendCv.width = 1280; sendCv.height = 720;
+sendCv.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.body.appendChild(sendCv);   // 有些瀏覽器畫布要在頁面上才會一直產生畫面
+let sendStream = null, vcall = null, vRetryTO = 0;
+const wantVideo = () => !!(need.video && ctl?.open && stream && sendCv.captureStream);
+function syncVideo() {
+  if (!wantVideo()) { endVideo(); return; }
+  if (vcall || !peer || peer.destroyed) return;
+  if (!sendStream) {
+    sendStream = sendCv.captureStream(30);
+    sendStream.getVideoTracks().forEach((t) => { try { t.contentHint = 'motion'; } catch (e) {} });
+  }
+  const call = vcall = peer.call(PREFIX + code, sendStream, { metadata: { ch: 'vid' } });
+  if (!call) { vcall = null; return; }
+  const gone = () => { if (vcall !== call) return; vcall = null; clearTimeout(vRetryTO); vRetryTO = setTimeout(syncVideo, 2000); };
+  call.on('close', gone); call.on('error', gone);
+  // 連上後限制畫質，網路不好時先降解析度、保持順暢
+  const tune = (n) => {
+    if (vcall !== call) return;
+    const pc = call.peerConnection, s = pc && pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+    if (!s || !s.getParameters) { if (n < 10) setTimeout(() => tune(n + 1), 800); return; }
+    try {
+      const p = s.getParameters(); if (!p.encodings || !p.encodings.length) { if (n < 10) setTimeout(() => tune(n + 1), 800); return; }
+      p.encodings[0].maxBitrate = 2500000; p.encodings[0].maxFramerate = 30;
+      p.degradationPreference = 'maintain-resolution';
+      s.setParameters(p).catch(() => {});
+    } catch (e) {}
+  };
+  setTimeout(() => tune(0), 800);
+}
+function endVideo() { clearTimeout(vRetryTO); const c = vcall; vcall = null; if (c) { try { c.close(); } catch (e) {} } }
+
 function sendInfo() { if (ctl?.open && video.videoWidth) ctl.send({ t: 'info', w: video.videoWidth, h: video.videoHeight, facing }); }
 let lastStatus = '';
 function status(text) { lastStatus = text; if (ctl?.open) ctl.send({ t: 'status', text }); }
@@ -182,7 +218,7 @@ let lastDims = '';
 setInterval(() => { const d = video.videoWidth + 'x' + video.videoHeight; if (d !== lastDims && video.videoWidth) { lastDims = d; sendInfo(); } }, 1000);
 
 // ---------- 偵測迴圈 ----------
-const cropCv = document.createElement('canvas'), cropCx = cropCv.getContext('2d');
+const cropCv = sendCv, cropCx = sendCx;   // 裁切後的畫面同時拿來偵測和傳給筆電
 const gCv = document.createElement('canvas'); gCv.width = gCv.height = 320;
 const gCx = gCv.getContext('2d');
 const lastTs = {};
@@ -206,6 +242,11 @@ function step() {
     if (cropCv.width !== cw || cropCv.height !== ch) { cropCv.width = cw; cropCv.height = ch; }
     cropCx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
     src = cropCv; W = cw; H = ch;
+  } else if (vcall) {
+    // 沒有裁切但要傳影像：整個畫面縮到 1280 寬（偵測照樣用原始畫面）
+    const cw = Math.min(1280, vw), ch = Math.round(cw * vh / vw / 2) * 2;
+    if (sendCv.width !== cw || sendCv.height !== ch) { sendCv.width = cw; sendCv.height = ch; }
+    sendCx.drawImage(video, 0, 0, cw, ch);
   }
   const k = need.kinds || {};
   const pkt = { t: 'f', q: seq++, cid: useCrop ? need.cid : 0, w: W, h: H };
@@ -273,7 +314,7 @@ function renderStat() {
   const open = !!ctl?.open;
   $('dot').className = open ? 'ok' : 'bad';
   if (!open) return;
-  const parts = [`房號 ${code}`, route, `${fps} 張/秒`].filter(Boolean);
+  const parts = [`房號 ${code}`, route, `${fps} 張/秒`, vcall ? '📷 傳影像到投影' : ''].filter(Boolean);
   const what = need.calib ? '校正中：請長輩舉起一隻手停 2 秒' : lastStatus || (Object.keys(need.kinds || {}).length ? '已連線，正在偵測動作' : '已連線，等筆電開始遊戲');
   setStat(what, parts.join('・') + (need.crop && !need.calib ? '・黃框是投影畫面的範圍' : ''));
 }
