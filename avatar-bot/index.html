@@ -7,6 +7,9 @@
 <title>替身機器人</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<!-- 日照模式：手機放台前當鏡頭、筆電接投影機（見 /daycare/README.md） -->
+<script src="/daycare/codec.js"></script>
+<script src="/daycare/daycare.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -122,6 +125,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* ---------- coach mode ---------- */
 body.coach .bottom,body.coach .top{display:none!important}
 body.coach #pip{width:min(32vw,340px)}
+#modeBox2{flex:1;min-width:0}#modeBox2 .dc-mode{margin:0}#modeBox2 .dc-mode-l{display:none}
 #coachHud{position:fixed;inset:0;z-index:4;pointer-events:none}
 #coachHud .cTop{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translateX(-50%);padding:8px 20px;text-align:center;border-radius:18px;max-width:46vw}
 #cName{display:block;font-size:clamp(22px,3.4vw,36px);font-weight:900;line-height:1.2}
@@ -252,6 +256,7 @@ body.coach #pip{width:min(32vw,340px)}
       <div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="5" fill="#2ec5ff"/></svg>按紅鍵倒數 3 秒開始錄影，再按一次停止</div>
       <div><svg viewBox="0 0 32 32"><path d="M5 16a11 11 0 1 0 3.2-7.8L5 11"/><path d="M5 5v6h6"/></svg>拖曳畫面可以轉視角、雙指縮放</div>
     </div>
+    <div id="modeBox"></div>
     <button class="go" id="start">開啟相機</button>
     <button class="ghost" id="coachBtn">運動教練模式（治療師設定）</button>
     <button class="ghost" id="demo">先看示範（不用相機）</button>
@@ -267,6 +272,7 @@ body.coach #pip{width:min(32vw,340px)}
     <div class="field"><span>節奏</span><div class="seg" id="tempoSeg"><button data-v="slow">慢（5 秒一下）</button><button data-v="mid">中（3.5 秒一下）</button></div></div>
     <div class="field"><span>組間休息</span><div class="seg" id="restSeg"><button data-v="10">10 秒</button><button data-v="20">20 秒</button><button data-v="30">30 秒</button><button data-v="60">60 秒</button></div></div>
     <div class="field hide" id="dualField"><span>側拍手機</span><div class="dualSetup"><button id="dualSetupBtn" type="button">連線側拍手機（選用）</button><span id="dualSetupTxt">沒連就用單鏡頭；連一支（雙鏡頭）前後方向的動作（伸膝、抬膝、前彎、坐到站、微蹲）會改用 3D 評分；左右各一支（三鏡頭）左右對稱也最準</span></div></div>
+    <div class="field hide" id="modeField"><span>鏡頭</span><div id="modeBox2"></div></div>
     <div class="field"><span>語音口令</span><div class="seg" id="voiceSeg"><button data-v="1" class="on">開</button><button data-v="0">關</button></div></div>
     <div id="exList"></div>
     <div id="setupMsg"></div>
@@ -967,7 +973,12 @@ function solve(frame, dt, now) {
 const video = $('cam');
 const personLock = createPersonLock();
 let pose = null, hands = null, camOn = false, demo = false, fingerOn = true, frameNo = 0, lastVT = -1, lastFrame = null;
+const DC = () => !!(window.Daycare && window.Daycare.on);   // 日照模式：偵測在台前的手機上跑，這裡只收結果
 async function loadModels() {
+  if (DC()) return [
+    window.Daycare.detector('pose', { numPoses: 2, model: 'lite', world: true }),   // 手機跑：用 lite 比較順；兩人以便 personLock 只跟一位
+    window.Daycare.detector('hand', { numHands: 4, world: true }),
+  ];
   const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
   const mk = async (Cls, opts) => { try { return await Cls.createFromOptions(files, opts('GPU')); } catch (e) { return await Cls.createFromOptions(files, opts('CPU')); } };
@@ -1327,26 +1338,48 @@ function updateStatus() {
 function enter() {
   $('intro').classList.add('hide');
   sizePip(); frameView(true);
-  hint(demo ? '示範模式：拖曳畫面轉視角，也可以試錄影' : '往後站，讓鏡頭看到全身；坐著只拍上半身也可以', 6000);
+  hint(demo ? '示範模式：拖曳畫面轉視角，也可以試錄影' : DC() ? '日照模式：手機放台前拍到長輩全身；左下角「日照模式」可重新校正、開關真實影像' : '往後站，讓鏡頭看到全身；坐著只拍上半身也可以', 6000);
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
 }
+const startTxt = () => DC() ? '開始（用手機當鏡頭）' : '開啟相機';
+function stopCamera() {   // 切換一般／日照模式時關掉目前的鏡頭，下次開始改用新的模式
+  if (!camOn) return;
+  camOn = false; lastFrame = null; lastVT = -1;
+  try { pose && pose.close && pose.close(); hands && hands.close && hands.close(); } catch (e) {}
+  pose = hands = null;
+  const s = video.srcObject; video.srcObject = null;
+  if (s && s.getTracks) s.getTracks().forEach(t => t.stop());
+}
 async function startCamera(btn, msg) {
-  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return false; }
-  btn.disabled = true; btn.textContent = '開啟相機…'; msg.textContent = '';
+  const dc = DC();
+  if (!dc && (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) { msg.textContent = '要用 https 網址開啟這個頁面才能使用相機。'; return false; }
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = dc ? '連線手機…' : '開啟相機…'; msg.textContent = '';
   try {
-    const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    // 日照模式：Daycare.stream() 會跳出 QR code 配對＋校正，回傳手機的畫面（關掉影像時是骨架線條）
+    const camP = dc ? window.Daycare.stream() : navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
     const modelP = loadModels();
     video.srcObject = await camP; await video.play();
     pipAspect = (video.videoWidth || 4) / (video.videoHeight || 3);
     btn.textContent = '載入 AI 模型…';
     [pose, hands] = await modelP;
-    camOn = true; demo = false; video.classList.remove('hide'); $('pipTag').textContent = '你';
+    camOn = true; demo = false; video.classList.remove('hide'); $('pipTag').textContent = dc ? '手機' : '你';
+    btn.disabled = false; btn.textContent = label;
     return true;
   } catch (e) {
-    btn.disabled = false; btn.textContent = '再試一次';
+    btn.disabled = false;
+    if (e && e.name === 'DaycareCancel') { btn.textContent = label; return false; }   // 在配對畫面按了取消
+    btn.textContent = '再試一次';
     msg.textContent = e && e.name === 'NotAllowedError' ? '相機權限被拒絕了，請到瀏覽器設定允許相機。' : '啟動失敗：' + (e && e.message ? e.message : e);
     return false;
   }
+}
+if (window.Daycare) {
+  const onMode = () => { stopCamera(); $('start').textContent = startTxt(); };
+  $('modeBox').appendChild(window.Daycare.modePicker({ onChange: onMode }));
+  $('modeBox2').appendChild(window.Daycare.modePicker({ onChange: onMode }));
+  $('modeField').classList.remove('hide');
+  $('start').textContent = startTxt();
 }
 $('start').onclick = async () => { if (await startCamera($('start'), $('msg'))) enter(); };
 $('demo').onclick = () => { demo = true; camOn = false; pipAspect = 4 / 3; video.classList.add('hide'); $('pipTag').textContent = '示範'; enter(); };
