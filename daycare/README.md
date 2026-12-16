@@ -8,7 +8,7 @@
 ## 檔案
 - `codec.js`：手機與筆電共用的純函式——座標編碼（×10000 取整數）、還原成 MediaPipe 原本的結果格式、左右對調、校正範圍計算、畫骨架。Node 也能載入測試。
 - `daycare.js`：筆電端（遊戲頁載入）。`window.Daycare`：
-  - `Daycare.stream()`：顯示 QR code 配對 → 校正（舉手停 2 秒）→ 回傳 `MediaStream`，遊戲照常接到 `<video>`：有手機影像就是真實畫面（已裁成投影範圍），沒有影像（關掉、還沒連上、斷線）就畫骨架。
+  - `Daycare.stream(opts)`：`opts.body:'full'` 校正時框到腳（要看腿的遊戲用；沒看到腳就延伸到畫面底部，上次範圍只沿用同一種）。顯示 QR code 配對 → 校正（舉手停 2 秒）→ 回傳 `MediaStream`，遊戲照常接到 `<video>`：有手機影像就是真實畫面（已裁成投影範圍），沒有影像（關掉、還沒連上、斷線）就畫骨架。
   - `Daycare.detector(kind, opts)`：回傳和 MediaPipe 同用法的物件（`detectForVideo`、`recognize`），結果來自手機。`kind`：`hand`、`pose`、`face`、`gesture`。`opts` 會傳給手機（例如 `numHands`、`numPoses`、`model:'lite'|'full'`、`world:true` 要 3D 世界座標、`blendshapes:true`）。
   - `Daycare.modePicker(opts)`：回傳「一般模式／日照模式」選擇框（含架設說明），放進遊戲首頁。
   - `Daycare.on`：目前是不是日照模式（記在 localStorage，各遊戲共用）；網址加 `?daycare=1`／`?daycare=0` 可以直接指定。是日照模式時一打開就先拿房號，手機頁開著會自動連回來。
@@ -35,7 +35,7 @@
 | 拳影對決 | pose ×2 ＋ gesture（手機在每個人身邊切一塊認手勢，和筆電版同做法） | 首頁「選擇模式」 |
 | 聲音遊樂場・嘴型體操 | face（含表情分數） | 首頁「選擇模式」；聲音遊戲照常用筆電麥克風 |
 | 空中解剖台 | pose（含世界座標）＋ hand | 上方「模式」按鈕（教學示範用） |
-| 替身機器人 | pose ×2（lite、含世界座標）＋ hand ×4（含世界座標） | 首頁「選擇模式」＋運動教練設定「鏡頭」；可同時接側拍手機 |
+| 替身機器人 | pose ×2（lite、含世界座標）＋ hand ×4（含世界座標），校正框到腳 | 首頁「選擇模式」＋運動教練設定「鏡頭」；可同時接側拍手機 |
 | 眼控打字板 | — | 不接：眼控要鏡頭近距離正對眼睛、看的是螢幕上的位置，手機放台前沒辦法判斷長輩在看投影幕的哪裡 |
 
 ## 測試

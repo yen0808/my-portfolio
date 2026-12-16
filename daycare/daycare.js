@@ -38,6 +38,7 @@
     flow: null, hold: 0, holdT: 0, calibPersons: null,
     badgeCorner: 'bl',
     showVideo: store.get('video', true), vcall: null, vidT: 0,
+    full: false,   // 這一頁要整個人（頭到腳）入鏡：Daycare.stream({ body: 'full' })
   };
 
   // ================= 小工具 =================
@@ -348,14 +349,14 @@
   // ---------- 校正 ----------
   function showCalib() {
     st.view = 'calib';
-    const last = store.get('crop', null);
+    const last = lastCrop();
     const ov = overlay();
     ov.innerHTML = `<div class="dc-card">
       <h2 class="dc-h">📐 校正畫面範圍<small>讓投影畫面剛好框住長輩伸手的範圍（每次架好手機做一次）。</small></h2>
       <div class="dc-pv"><canvas width="640" height="360"></canvas>
         <svg class="dc-ring" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="rgba(0,0,0,.5)" stroke="rgba(255,255,255,.25)" stroke-width="8"/><circle class="dc-arc" cx="42" cy="42" r="36" fill="none" stroke="#ffd166" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 999" transform="rotate(-90 42 42)"/></svg></div>
       <div>
-        <div class="dc-big">請長輩坐好（或站好），<br>舉起一隻手，停 2 秒 ✋</div>
+        <div class="dc-big">${st.full ? '請長輩<b>頭到腳</b>都入鏡，' : '請長輩坐好（或站好），'}<br>舉起一隻手，停 2 秒 ✋</div>
         <p style="font-size:17px;opacity:.8;line-height:1.6;margin:.6em 0 0">兩人一起玩（拳影對決）就兩個人都入鏡，其中一人舉手。左邊是手機看到的畫面（像照鏡子）。</p>
         <div class="dc-msg"></div>
         <div class="dc-btns">
@@ -378,10 +379,10 @@
     const dt = st.holdT ? Math.min(200, now - st.holdT) : 0; st.holdT = now;
     if (raised) { st.hold += dt; st.lostT = 0; }
     else { st.lostT = (st.lostT || 0) + dt; if (st.lostT > 350) st.hold = 0; }
-    st.calibMsg = !pose.length ? '還沒看到人，請調整手機方向，讓長輩的頭到腰都入鏡' : raised ? '很好，保持住…' : '看到了！請舉起一隻手';
+    st.calibMsg = !pose.length ? `還沒看到人，請調整手機方向，讓長輩的${st.full ? '頭到腳' : '頭到腰'}都入鏡` : raised ? '很好，保持住…' : '看到了！請舉起一隻手';
     if (m.h > m.w) st.calibMsg = '⚠️ 手機請橫放（直放時投影畫面會切掉上下）。' + st.calibMsg;
     if (st.hold >= HOLD_MS) {
-      const box = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight);
+      const box = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight, { full: st.full });
       if (box) { finishCalib(box); return; }
     }
     st.calibM = m;
@@ -399,7 +400,7 @@
     if (vid) { g.drawImage(rv, 0, 0, W, H); g.fillStyle = 'rgba(8,12,20,.25)'; g.fillRect(0, 0, W, H); }
     drawSkeleton(g, W, H, pose, null, null, null, { scale: 1.2 });
     if (pose.length) {
-      const b = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight);
+      const b = C.calibBox(pose, m.w, m.h, innerWidth / innerHeight, { full: st.full });
       if (b) { g.setLineDash([10, 8]); g.strokeStyle = 'rgba(255,209,102,.8)'; g.lineWidth = 3; g.strokeRect(b.x * W, b.y * H, b.w * W, b.h * H); g.setLineDash([]); }
     }
     g.restore();
@@ -411,12 +412,15 @@
     st.calibrating = false;
     st.crop = box; st.cropId = (st.cropId % 1000) + 1;
     st.pkt = null; st.cache = {};
-    if (st.phone) store.set('crop', { box, t: Date.now(), pw: st.phone.w, ph: st.phone.h });
+    if (st.phone) store.set('crop', { box, t: Date.now(), pw: st.phone.w, ph: st.phone.h, full: st.full });
     st.calibrated = true;
     sendNeeds();
     toast(box ? '✅ 範圍校正好了' : '使用整個畫面');
     advance();
   }
+
+  // 上次的校正範圍：要整個人入鏡的頁面不沿用只框到腰的範圍（反過來也一樣）
+  function lastCrop() { const l = store.get('crop', null); return l && !!l.full === st.full ? l : null; }
 
   // ---------- 流程 ----------
   function advance() {
@@ -425,7 +429,7 @@
     if (!st.connected) { if (st.view !== 'pair') { st.calibrating = false; showPair(); } return; }
     if (!st.calibrated) {
       if (st.view === 'calib') return;
-      const last = store.get('crop', null);
+      const last = lastCrop();
       if (!st.forceCalib && last && Date.now() - last.t < REUSE_MS && st.phone && last.pw === st.phone.w && last.ph === st.phone.h) {
         finishCalib(last.box); toast('沿用剛剛的範圍（要重新校正請按左下角「日照模式」）'); return;
       }
@@ -528,7 +532,10 @@
       close() { delete st.needs[kind]; sendNeeds(); },
     };
   }
-  async function stream() {
+  // opts.body：'full' = 要整個人（頭到腳）入鏡，校正時框到腳
+  async function stream(opts) {
+    const full = !!(opts && opts.body === 'full');
+    if (full !== st.full) { st.full = full; st.calibrated = false; }
     st.on = true;
     await runFlow();
     paint();

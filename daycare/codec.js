@@ -127,7 +127,9 @@
   }
   // persons: 姿勢關節點陣列（每人 33 點）；W,H：手機畫面像素；A：投影畫面寬高比
   // 回傳 0–1 的 {x,y,w,h}，寬高比等於 A，讓長輩伸手能碰到整個投影畫面
-  function calibBox(persons, W, H, A) {
+  // opts.full：要整個人（頭到腳）入鏡，給要看腿的遊戲（替身機器人的運動教練）；沒看到腳就延伸到手機畫面底部
+  function calibBox(persons, W, H, A, opts) {
+    const full = !!(opts && opts.full);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     const ok = (lm, i) => lm[i] && (lm[i].visibility ?? 1) > 0.5;
     for (const lm of persons) {
@@ -137,7 +139,11 @@
       const cx = (a.x + b.x) / 2, sy = (a.y + b.y) / 2;
       let top = sy - 2.4 * sw, bot;
       for (const i of [0, 15, 16]) if (ok(lm, i)) top = Math.min(top, P(i).y - 0.5 * sw);
-      if (ok(lm, 23) && ok(lm, 24)) bot = Math.max(P(23).y, P(24).y) + 0.9 * sw;
+      if (full) {
+        bot = -Infinity;
+        for (const i of [25, 26, 27, 28, 29, 30, 31, 32]) if (ok(lm, i)) bot = Math.max(bot, P(i).y + 0.6 * sw);
+        if (!(ok(lm, 27) || ok(lm, 28) || ok(lm, 31) || ok(lm, 32))) bot = H;   // 腳踝沒看到：直接到畫面底部
+      } else if (ok(lm, 23) && ok(lm, 24)) bot = Math.max(P(23).y, P(24).y) + 0.9 * sw;
       else bot = sy + 3.2 * sw;
       let left = cx - 2.7 * sw, right = cx + 2.7 * sw;
       for (const i of [15, 16]) if (ok(lm, i)) { left = Math.min(left, P(i).x - 0.6 * sw); right = Math.max(right, P(i).x + 0.6 * sw); }

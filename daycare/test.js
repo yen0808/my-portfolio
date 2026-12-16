@@ -66,6 +66,14 @@ assert(b3.x >= 0 && b3.y >= 0 && b3.x + b3.w <= 1.0001 && b3.y + b3.h <= 1.0001)
 const b4 = C.calibBox([person(540, 900, 160, 1080, 1920, true)], 1080, 1920, A);
 assert(b4.x >= 0 && b4.x + b4.w <= 1.0001); close(b4.w * 1080 / (b4.h * 1920), A, 0.01); console.log('calib box (portrait):', b4);
 assert.equal(C.calibBox([], W, H, A), null);
+// 整個人入鏡（替身機器人教練）：框要包到腳踝；沒看到腳就到畫面底部
+const pBody = person(960, 420, 100, W, H, true);
+pBody[25] = { x: 1000 / W, y: 720 / H, z: 0, visibility: .9 }; pBody[26] = { x: 920 / W, y: 720 / H, z: 0, visibility: .9 };
+pBody[27] = { x: 1000 / W, y: 900 / H, z: 0, visibility: .9 }; pBody[28] = { x: 920 / W, y: 900 / H, z: 0, visibility: .9 };
+const boxBody = C.calibBox([pBody], W, H, A, { full: true }), boxWaist = C.calibBox([pBody], W, H, A);
+assert((boxBody.y + boxBody.h) * H >= 900, 'full-body box should include the ankles'); assert((boxWaist.y + boxWaist.h) * H < 900, 'default box stops near the waist');
+const boxNoFeet = C.calibBox([person(960, 420, 100, W, H, true)], W, H, A, { full: true });
+assert((boxNoFeet.y + boxNoFeet.h) > 0.999, 'no ankles seen → extend to the bottom'); console.log('calib box (full body):', boxBody);
 console.log('codec OK');
 
 // ---------- 筆電端模組（假的 DOM） ----------

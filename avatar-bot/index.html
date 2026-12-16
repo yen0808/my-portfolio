@@ -142,6 +142,7 @@ body.coach #pip{width:min(32vw,340px)}
 #cBar.bad{border-color:#ff5d6c;background:rgba(255,93,108,.18)}
 #cBar b{position:absolute;top:-2px;bottom:-2px;left:83.3%;width:3px;background:#fff;opacity:.85}
 #cBar b:after{content:"目標";position:absolute;bottom:24px;left:-12px;font-size:12px}
+#cMiss{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 132px);padding:8px 18px;border-radius:14px;font-weight:700;font-size:17px;color:#ffd23f;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #cDots{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 106px);display:flex;gap:6px}
 #cDots i{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3)}
 #cDots i.ok{background:#3ddc84}#cDots i.mid{background:#ffd23f}#cDots i.no{background:#ff3b5c}
@@ -231,6 +232,7 @@ body.coach #pip{width:min(32vw,340px)}
   <div id="cBanner" class="panel hide"><h3 id="cBanTitle"></h3><p id="cBanSub"></p><div id="cBanCount"></div></div>
   <div id="cDots"></div>
   <div id="cBar"><i id="cBarFill"></i><b></b></div>
+  <div id="cMiss" class="panel hide"></div>
   <div class="cCtl"><button id="cPause">暫停</button><button id="cSkip">跳過動作</button><button id="cRelock" title="改鎖定畫面中最大、最靠中間的那位">重新鎖定</button><button id="cEnd">結束看報告</button></div>
 </div>
 
@@ -1357,7 +1359,7 @@ async function startCamera(btn, msg) {
   btn.disabled = true; btn.textContent = dc ? '連線手機…' : '開啟相機…'; msg.textContent = '';
   try {
     // 日照模式：Daycare.stream() 會跳出 QR code 配對＋校正，回傳手機的畫面（關掉影像時是骨架線條）
-    const camP = dc ? window.Daycare.stream() : navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const camP = dc ? window.Daycare.stream({ body: 'full' }) : navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
     const modelP = loadModels();
     video.srcObject = await camP; await video.play();
     pipAspect = (video.videoWidth || 4) / (video.videoHeight || 3);
@@ -1468,6 +1470,7 @@ const coachNBank = Array.from({ length: 66 }, () => new OneEuro(1.6, 0.8));
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const wrap = a => ((a + 540) % 360) - 180;
+const hipsSeen = G => Math.min(G.v[23], G.v[24]) > 0.5;
 function geo(frame, dt) {
   if (!frame || !frame.pose) return null;
   const W = toThree(frame.pose.world, coachBank, dt);
@@ -1492,7 +1495,8 @@ const G_ = {
   yaw: (G, a, b) => { const v = G.W[a].clone().sub(G.W[b]); return Math.atan2(v.z, v.x) * D; },
   twist: G => wrap(G_.yaw(G, 12, 11) - G_.yaw(G, 24, 23)),
   hip: G => mid(G.N[23], G.N[24]),
-  elev: (G, s) => { const L = PL[s]; const down = G.W[23].clone().add(G.W[24]).sub(G.W[11]).sub(G.W[12]); return G.W[L.el].clone().sub(G.W[L.sh]).angleTo(down) * D; },
+  // 上臂抬高角：以軀幹往下為 0°；屁股被桌子擋住、出了畫面時改用鉛直往下（鏡頭仰俯會差幾度）
+  elev: (G, s) => { const L = PL[s]; const down = hipsSeen(G) ? G.W[23].clone().add(G.W[24]).sub(G.W[11]).sub(G.W[12]) : V3(0, -1, 0); return G.W[L.el].clone().sub(G.W[L.sh]).angleTo(down) * D; },
   // 上臂往「外側」的分量（以靜止時上臂長為 1）：往前抬 ≈ 0、往旁邊抬到肩高 ≈ 1。分得出前舉還是側舉
   // 只用左右方向（肩膀連線），不靠單鏡頭最不準的前後深度
   armOut: (G, s, B0) => { const L = PL[s], other = s === 1 ? PL[-1] : PL[1];
@@ -1536,10 +1540,10 @@ function captureBase(samples) {
 const CATS = [['upper', '肩膀上肢'], ['trunk', '軀幹'], ['lower', '下肢'], ['stand', '站起與平衡']];
 const EX = [
   { id: 'arms_up', cat: 'upper', name: '雙手上舉', pos: 'sit', mode: 'both', unit: '°', def: 120, start: 20, cam: '正面', tip: '雙手從大腿往前、往上舉高，再慢慢放下',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeSide'],
+    need: [11, 12, 13, 14], comps: ['shrug', 'sag'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeSide'],
     robot: p => bothArms(SIT(), { flex: lerp(0.06, 2.6, p), abd: lerp(0.02, 0.12, p), elbow: lerp(1.0, 0.08, Math.min(1, p * 1.6)), pro: lerp(1.5, 0, Math.min(1, p * 1.6)) }) },
   { id: 'side_raise', cat: 'upper', name: '側平舉', pos: 'sit', mode: 'both', unit: '°', def: 90, start: 15, cam: '正面', tip: '雙手從身體兩側往外打開到肩膀高度',
-    need: [11, 12, 13, 14, 23, 24], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeFront'],
+    need: [11, 12, 13, 14], comps: ['shrug', 'lat'], val: (G, s) => G_.elev(G, s), w3: true, form: ['planeFront'],
     robot: p => bothArms(SIT(), { flex: 0.05, abd: lerp(0.15, 1.57, p), elbow: 0.1, er: lerp(0, 1.45, p), pro: 0 }) },
   { id: 'chest_open', adv: true, cat: 'upper', name: '擴胸', pos: 'sit', mode: 'single', unit: '倍肩寬', def: 2.4, start: 1.0, cam: '正面', tip: '雙手向前伸直合起來，再往兩側打開、挺胸',
     need: [11, 12, 15, 16], comps: ['shrug'], val: (G, s, B0) => dist2(G.N[15], G.N[16]) / B0.shW,
@@ -1630,6 +1634,7 @@ const COMP = {
   hipShift: (G, B0) => Math.abs(G_.hip(G).x - B0.hipX) / B0.shW > 0.25,
   valgus: G => dist2(G.N[25], G.N[26]) / Math.max(dist2(G.N[27], G.N[28]), 1e-3) < 0.75,
 };
+const COMP_HIPS = new Set(['lat', 'sag', 'pelvisRot', 'hipShift']);
 const W_SCORE = { rom: 0.4, q: 0.25, t: 0.2, sym: 0.15 };
 // 3D values only when this frame is fused AND the set's resting baseline was captured with the side phone
 const use3 = (G, B0) => G.d3 && B0.d3 > 0.5;
@@ -1744,8 +1749,13 @@ function coachStep(dt, live) {
   const it = C.items[C.ei], e = EXM[it.id];
   const G = live ? geo(live, dt) : null;
   const tt = C.ct - C.t0;
+  // 還沒開始計分（機器人示範、休息）：每一格重新挑「最大、最靠中間」的人，不先鎖死。
+  // 不然按「開始」時人還站在電腦前，鎖住的是那時又大又近的你，走回椅子坐下後位置、大小都對不上，整組都被當成「別人」
+  if (!C.sim && camOn && (C.ph === 'demo' || C.ph === 'rest')) personLock.reset();
   if (!C.paused) {
     if (C.ph === 'ready') {
+      const lk = camOn && !C.sim ? personLock.status(performance.now()) : null;
+      if (lk && lk.state === 'lost' && lk.lostMs > 1500 && lk.others > 0) { personLock.reset(); C.t0 = C.ct; C.baseSamples = []; }   // 預備時人換了位置：重挑、重新量靜止姿勢
       if (G && tt > 0.6) C.baseSamples.push(G);
       const n = Math.ceil(C.dur - tt); setBannerSub(`${n > 0 ? n : ''}`, true);
       if (tt >= C.dur) {
@@ -1807,7 +1817,7 @@ function sample(G, e, it, s, dt) {
     o.vs = { 1: val(G, 1, B0), [-1]: val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
   } else o.v = val(G, 1, B0);
   if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
-  o.comps = e.comps.filter(c => COMP[c](G, B0, e.mode === 'alt' ? s : 0));
+  o.comps = e.comps.filter(c => (!COMP_HIPS.has(c) || hipsSeen(G)) && COMP[c](G, B0, e.mode === 'alt' ? s : 0));   // 看不到屁股時不判斷要用髖部的代償
   if (e.form && ok) {
     // 每一側（單一數值的動作只有一個）：做到一定程度時，做法對不對
     const sides = e.mode === 'single' ? [0] : SIDES;
@@ -1907,6 +1917,18 @@ function renderDots() {
   }
   $('cDots').innerHTML = h;
 }
+const PART_NAME = [[[11, 12], '肩膀'], [[13, 14], '手肘'], [[15, 16], '手腕'], [[23, 24], '屁股（髖部）'], [[25, 26], '膝蓋'], [[27, 28], '腳踝']];
+const missT = {};
+function missingParts(G, e) {   // 持續看不到 0.5 秒以上的部位（一閃而過不提示）
+  const now = performance.now(), out = [];
+  for (const [ids, name] of PART_NAME) {
+    const need = ids.filter(i => e.need.includes(i));
+    if (!need.length) continue;
+    if (need.some(i => !(G.v[i] > 0.5))) { missT[name] ||= now; if (now - missT[name] > 500) out.push(name); }
+    else delete missT[name];
+  }
+  return out.join('、');
+}
 let hudT = 0;
 function updateHud(G) {
   const it = C.items[C.ei]; if (!it) return;
@@ -1924,6 +1946,12 @@ function updateHud(G) {
   const wrong = C.ph === 'set' && last && last.ok && last.wrong;
   if (C.ph === 'set' && last && last.ok && !wrong) prog = clamp(last.prog, 0, 1.2);   // 做錯動作時進度條不跑
   $('cBar').classList.toggle('bad', !!wrong);
+  // 進度條不跑時說清楚原因：這個動作需要的部位哪些鏡頭看不到
+  const scoring = C.ph === 'set' || C.ph === 'ready';
+  const lostNow = scoring && !G && camOn && !C.sim && personLock.status(performance.now()).state !== 'locked';
+  const miss = lostNow ? '正在做的長輩（離開了或被擋住；換人做請按「重新鎖定」）' : scoring && G ? missingParts(G, e) : '';
+  $('cMiss').classList.toggle('hide', !miss);
+  if (miss) $('cMiss').textContent = lostNow ? `看不到${miss}` : `鏡頭看不清楚：${miss}，請調整鏡頭讓它入鏡`;
   $('cBarFill').style.width = (prog / 1.2 * 100).toFixed(1) + '%';
   $('cBar').classList.toggle('hit', prog >= 0.7);
   $('cPause').textContent = C.paused ? '繼續' : '暫停';
