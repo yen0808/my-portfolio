@@ -1211,7 +1211,7 @@ function shade(hex){ const n = parseInt(hex.slice(1), 16); const f = v => Math.r
 // ---- 分類放籃子 ----
 M.sort = {
   init(){ game.sortLeft = Math.random() < .5 ? 'fruit' : 'veg'; computeBaskets(); },
-  banner(){ const l = game.sortLeft === 'fruit'; return `<b>水果</b>放${l ? '左' : '右'}邊籃子，<b>蔬菜</b>放${l ? '右' : '左'}邊`; },
+  banner(){ const l = game.sortLeft === 'fruit'; return `<b>水果</b>放${l ? '左' : '右'}邊<b style="color:#ffb74d">橘色果盤</b>，<b>蔬菜</b>放${l ? '右' : '左'}邊<b style="color:#7cd992">綠色菜籃</b>`; },
   update(dt){
     if (!game.targets.length && game.spawnCD <= 0) spawnSortItem();
     const t = game.targets[0]; if (!t) return;
@@ -1228,7 +1228,7 @@ M.sort = {
     const p = hd.pts[9]; t.x = p.x / W; t.y = p.y / H;
     for (const b of game.baskets){
       if (Math.hypot((b.x - t.x) * W, (b.y - t.y) * H) >= rB) continue;
-      if (b.cat === t.cat){ t.dead = true; good(t, game.t - t.born, {pos: origin, fx: {x: b.x * W, y: b.y * H}, txt: catTxt + '放對了！', noNeg: true}); game.spawnCD = .6; }
+      if (b.cat === t.cat){ t.dead = true; b.items.push(t.emoji); b.pop = game.t; good(t, game.t - t.born, {pos: origin, fx: {x: b.x * W, y: b.y * H}, txt: catTxt + '放對了！', noNeg: true}); game.spawnCD = .6; }
       else { wrongPick(t, {want: catTxt}, origin); returnItem(t); hint(`${t.emoji} 是${catTxt}，放另一邊喔`, 2.2); }
       break;
     }
@@ -1237,13 +1237,8 @@ M.sort = {
     const rB = radius() * 1.4, t = game.targets[0];
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const b of game.baskets){
-      const x = b.x * W, y = b.y * H;
       const over = t && t.state === 'carry' && Math.hypot((b.x - t.x) * W, (b.y - t.y) * H) < rB * 1.6;
-      ctx.fillStyle = over ? 'rgba(255,209,102,.35)' : 'rgba(255,255,255,.16)';
-      ctx.strokeStyle = over ? '#ffd166' : 'rgba(255,255,255,.7)'; ctx.lineWidth = 5 * DPR;
-      ctx.beginPath(); ctx.arc(x, y, rB, 0, 7); ctx.fill(); ctx.stroke();
-      drawEmoji('🧺', x, y - rB * .12, rB * 1.05);
-      label(b.cat === 'fruit' ? '水果' : '蔬菜', x, y + rB * .62, '#ffffff', 30);
+      drawBasket(b, b.x * W, b.y * H, rB, over);
     }
     if (!t) return;
     if (t.state === 'carry'){
@@ -1264,7 +1259,61 @@ function computeBaskets(){
   const y = clamp(c.y + (ymax - ymin) * .12, 140 * DPR + rB, H - m);
   const xl = clamp(xmin + rB * .5, m, W / 2 - rB * 1.2), xr = clamp(xmax - rB * .5, W / 2 + rB * 1.2, W - m);
   const other = game.sortLeft === 'fruit' ? 'veg' : 'fruit';
-  game.baskets = [{x: xl / W, y: y / H, cat: game.sortLeft}, {x: xr / W, y: y / H, cat: other}];
+  game.baskets = [{x: xl / W, y: y / H, cat: game.sortLeft, items: []}, {x: xr / W, y: y / H, cat: other, items: []}];
+}
+// 兩個容器要一眼分得出來：水果＝橘色果盤、蔬菜＝綠色菜籃（市場那種塑膠菜籃）；
+// 底圈顏色和水果／蔬菜外框同色；一開始放兩樣代表物，放對的東西會留在裡面越堆越多
+const SORT_LOOK = {
+  fruit: {name: '水果', ring: '#ffb74d', fill: 'rgba(255,152,40,.30)', sign: '#e8760c', rep: ['🍎', '🍌']},
+  veg:   {name: '蔬菜', ring: '#7cd992', fill: 'rgba(46,204,113,.30)', sign: '#1e9e55', rep: ['🥕', '🥦']}
+};
+function drawBasket(b, x, y, rB, over){
+  const L = SORT_LOOK[b.cat];
+  // 底圈
+  ctx.fillStyle = over ? 'rgba(255,209,102,.38)' : L.fill;
+  ctx.strokeStyle = over ? '#ffd166' : L.ring; ctx.lineWidth = (over ? 9 : 6) * DPR;
+  ctx.beginPath(); ctx.arc(x, y, rB, 0, 7); ctx.fill(); ctx.stroke();
+  // 裡面的東西：代表物＋放進去的（最多顯示 7 個，新的在上面）
+  const list = L.rep.concat(b.items).slice(-7), s = rB * .44, rimY = y + rB * .02;
+  const slots = [[-.42, 0], [.42, 0], [0, -.05], [-.22, -.36], [.22, -.36], [-.5, -.42], [.5, -.42]];
+  const popK = b.pop != null ? Math.max(0, 1 - (game.t - b.pop) / .35) : 0;
+  list.forEach((e, i) => {
+    const [dx, dy] = slots[i], last = i === list.length - 1 && b.items.length;
+    drawEmoji(e, x + dx * rB, rimY - s * .5 + dy * rB, s * (last ? 1 + .35 * popK : 1));
+  });
+  ctx.save(); ctx.lineJoin = 'round';
+  if (b.cat === 'fruit'){
+    // 果盤：淺口圓盤，前面的盤身蓋住水果下半
+    const w = rB * .86, h = rB * .42;
+    ctx.fillStyle = '#ff9a3c'; ctx.strokeStyle = '#8a3d00'; ctx.lineWidth = 3 * DPR;
+    ctx.beginPath(); ctx.moveTo(x - w, rimY); ctx.quadraticCurveTo(x - w * .85, rimY + h, x - w * .35, rimY + h);
+    ctx.lineTo(x + w * .35, rimY + h); ctx.quadraticCurveTo(x + w * .85, rimY + h, x + w, rimY); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd2a6'; ctx.beginPath(); ctx.ellipse(x, rimY, w, rB * .09, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e8760c'; roundRect(x - w * .4, rimY + h - 2 * DPR, w * .8, rB * .1, rB * .04); ctx.fill(); ctx.stroke();   // 盤腳
+  } else {
+    // 菜籃：綠色塑膠籃，上寬下窄＋方格洞
+    const wt = rB * .82, wb = rB * .62, top = rimY - rB * .02, bot = rimY + rB * .46;
+    ctx.fillStyle = '#2fb45f'; ctx.strokeStyle = '#0d4d27'; ctx.lineWidth = 3 * DPR;
+    ctx.beginPath(); ctx.moveTo(x - wt, top); ctx.lineTo(x + wt, top); ctx.lineTo(x + wb, bot); ctx.lineTo(x - wb, bot); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.clip();
+    ctx.fillStyle = 'rgba(8,60,30,.55)';
+    const hs = rB * .1, rows = 3, cols = 7;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++){
+      const fy = (r + .9) / (rows + .6), yy = top + (bot - top) * fy, half = wt + (wb - wt) * fy;
+      const xx = x - half + (c + .5) * (2 * half / cols);
+      ctx.fillRect(xx - hs * .38, yy - hs * .4, hs * .76, hs * .6);
+    }
+    ctx.restore();
+    ctx.fillStyle = '#58d68d'; roundRect(x - wt - rB * .04, top - rB * .06, (wt + rB * .04) * 2, rB * .12, rB * .05); ctx.fill(); ctx.stroke();   // 籃口
+  }
+  ctx.restore();
+  // 名牌：大字＋底色
+  const py = y + rB * .78, ph = 46 * DPR;
+  ctx.font = `900 ${34 * DPR}px -apple-system,"PingFang TC","Noto Sans TC",sans-serif`;
+  const pw = ctx.measureText(L.name).width + 34 * DPR;
+  ctx.fillStyle = L.sign; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * DPR;
+  roundRect(x - pw / 2, py - ph / 2, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.fillText(L.name, x, py + 1 * DPR);
 }
 function spawnSortItem(){
   const r = radius(), hand = requiredHand();
