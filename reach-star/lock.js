@@ -30,6 +30,19 @@ export function personFeature(lm, aspect = 1) {
   return { cx, cy, size, q };
 }
 
+// 這隻手是不是鎖定那位的？w：手腕；t：{sL, sR, sw, wL, wR}（畫面座標，wL/wR 沒看到是 null）
+//   - 姿勢有看到手腕：手要靠近其中一隻手腕（1.2 個肩寬；遠處手機、動作快時兩個模型的手腕會差一點）
+//   - 有一隻手腕沒看到（手伸到最遠、動太快時常見）：在他手臂伸得到的範圍內就算
+export function handNearPerson(w, t, minSw = 40) {
+  if (!w || !t) return false;
+  const sw = Math.max(t.sw || 0, minSw);
+  const d = (p) => Math.hypot(w.x - p.x, w.y - p.y);
+  const wr = [t.wL, t.wR].filter(Boolean);
+  for (const p of wr) if (d(p) < 1.2 * sw) return true;
+  if (wr.length === 2) return false;
+  return d(t.sL) < 2.4 * sw || d(t.sR) < 2.4 * sw;
+}
+
 export function createPersonLock({ gate = 0.9, regate = 1.6, lostAfter = 700, relockAfter = Infinity, sideGate = 1.3 } = {}) {
   let L = null;          // 鎖定的人 { cx, cy, size, t }（跟著每一格走）
   let A = null;          // 這位長輩的「固定位置」：慢慢更新的平均位置，擋住從旁邊經過的人
