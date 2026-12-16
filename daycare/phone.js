@@ -184,7 +184,7 @@ function syncVideo() {
   if (!call) { vcall = null; return; }
   const gone = () => { if (vcall !== call) return; vcall = null; clearTimeout(vRetryTO); vRetryTO = setTimeout(syncVideo, 2000); };
   call.on('close', gone); call.on('error', gone);
-  // 連上後限制畫質，網路不好時先降解析度、保持順暢
+  // 連上後限制流量；網路不好時寧可掉張數也不降解析度（投影比較清楚）
   const tune = (n) => {
     if (vcall !== call) return;
     const pc = call.peerConnection, s = pc && pc.getSenders().find((x) => x.track && x.track.kind === 'video');
