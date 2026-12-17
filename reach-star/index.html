@@ -1243,10 +1243,10 @@ M.sort = {
     if (!t) return;
     if (t.state === 'carry'){
       const x = t.x * W, y = t.y * H, rr = radius() * .9;
-      emojiToken(t.emoji, x, y, rr * 1.15, t.cat === 'fruit' ? '#ffb74d' : '#7cd992');
+      emojiToken(t.emoji, x, y, rr * 1.15, SORT_ITEM_RING);
     } else {
       const {x, y, rr} = popIn(t);
-      emojiToken(t.emoji, x, y, rr * 1.2, t.cat === 'fruit' ? '#ffb74d' : '#7cd992');
+      emojiToken(t.emoji, x, y, rr * 1.2, SORT_ITEM_RING);
       decor(t, x, y, rr);
     }
   }
@@ -1262,7 +1262,9 @@ function computeBaskets(){
   game.baskets = [{x: xl / W, y: y / H, cat: game.sortLeft, items: []}, {x: xr / W, y: y / H, cat: other, items: []}];
 }
 // 兩個容器要一眼分得出來：水果＝橘色果盤、蔬菜＝綠色菜籃（市場那種塑膠菜籃）；
-// 底圈顏色和水果／蔬菜外框同色；一開始放兩樣代表物，放對的東西會留在裡面越堆越多
+// 一開始放兩樣代表物，放對的東西會留在裡面越堆越多。
+// 題目（要搬的水果／蔬菜）一律用同一個中性灰白外圈，不用顏色洩漏答案
+const SORT_ITEM_RING = '#d5dce6';
 const SORT_LOOK = {
   fruit: {name: '水果', ring: '#ffb74d', fill: 'rgba(255,152,40,.30)', sign: '#e8760c', rep: ['🍎', '🍌']},
   veg:   {name: '蔬菜', ring: '#7cd992', fill: 'rgba(46,204,113,.30)', sign: '#1e9e55', rep: ['🥕', '🥦']}
