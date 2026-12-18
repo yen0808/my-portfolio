@@ -41,6 +41,9 @@ h1 span{color:var(--acc)}
 .btn.ghost{background:transparent;border:2px solid var(--line);color:var(--txt);font-weight:500}
 .btn.small{flex:0 1 auto;font-size:16px;padding:10px 16px}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+.lvl{display:flex;flex-direction:column;gap:12px;width:100%;max-width:420px;margin:0 auto}
+.lvl .btn{flex:none;width:100%;text-align:left;display:flex;flex-direction:column;gap:4px}
+.lvl .btn small{font-size:15px;font-weight:500;opacity:.85}
 #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(0,0,0,.8);padding:10px 20px;border-radius:24px;font-size:17px;display:none;z-index:20}
 #stage{position:fixed;inset:0;display:none;background:#000}
 #stage.on{display:block}
@@ -84,7 +87,7 @@ h1 span{color:var(--acc)}
       <button class="mode" data-mode="bird"><i><img src="/voice-play/img/bird1.webp" alt=""></i><span><b>聲控小鳥</b><small>出聲往上飛，安靜往下掉</small></span></button>
     </div>
     <div class="row">
-      <label>難度</label>
+      <label>聲音遊戲難度（嘴型體操開始時另外選）</label>
       <div class="seg" id="diff">
         <button data-v="0">輕鬆<small>小聲也可以</small></button>
         <button data-v="1" class="on">標準<small>正常大聲</small></button>
@@ -453,15 +456,34 @@ function mouthFeat(res){
 }
 
 /* ---------- 模式四：嘴型體操 ---------- */
+// 嘴型體操自己的難度（跟聲音遊戲的難度分開）：0 簡單、1 普通、2 困難
+// t = 每個動作要超過放鬆基準多少才算達標；hold = 要撐幾秒；drop = 沒撐住時倒數退回的速度（倍數）
+const MOUTH_LV=[
+  {n:'簡單',hold:2,drop:.5,desc:'動作做一點點就算，撐 2 秒'},
+  {n:'普通',hold:3,drop:1,desc:'動作做出來就算，撐 3 秒'},
+  {n:'困難',hold:3,drop:1.5,desc:'動作要做到很大，撐 3 秒'}];
+let mouthLv=1;
+try{const v=+localStorage.getItem('vp-mouth-lv');if(v===0||v===1||v===2)mouthLv=v}catch(e){}
+function pickMouthLv(){
+  return new Promise(res=>{
+    overlay('😮 嘴型體操：選難度','長輩做不太到就選簡單，太輕鬆再往上調',[]);
+    const c=$('#overlay .cta'),box=document.createElement('div');box.className='lvl';
+    MOUTH_LV.forEach((L,i)=>{const b=document.createElement('button');b.className='btn'+(i===mouthLv?'':' ghost');
+      const t=document.createElement('b');t.textContent=L.n+(i===mouthLv?'（上次選的）':'');const sm=document.createElement('small');sm.textContent=L.desc;b.append(t,sm);
+      b.onclick=()=>{mouthLv=i;try{localStorage.setItem('vp-mouth-lv',String(i))}catch(e){}res(true)};box.appendChild(b)});
+    const back=document.createElement('button');back.className='btn ghost small';back.textContent='回選單';back.style.alignSelf='center';back.onclick=()=>res(false);box.appendChild(back);
+    c.appendChild(box);
+  });
+}
 function Mouth(){
-  const d=settings.diff,REPS=5,HOLD=3;
+  const d=mouthLv,LV=MOUTH_LV[d],REPS=5,HOLD=LV.hold;
   const ACTS=[
-    {k:'jaw',n:'張大嘴',e:'😮',tip:'嘴巴張到最大，像在說「啊」',t:[.25,.4,.55]},
-    {k:'pucker',n:'嘟嘴',e:'😗',tip:'嘴唇往前嘟，像要親親',t:[.3,.5,.7]},
-    {k:'smile',n:'咧嘴笑',e:'😁',tip:'嘴角往兩邊拉開，露出牙齒',t:[.3,.5,.7]},
-    {k:'press',n:'抿嘴',e:'😶',tip:'上下嘴唇用力閉緊、往內收',t:[.2,.35,.5]},
-    {k:'left',n:'嘴巴往左',e:'⬅️',tip:'嘴巴往左邊歪，頭保持不動',t:[.03,.05,.07]},
-    {k:'right',n:'嘴巴往右',e:'➡️',tip:'嘴巴往右邊歪，頭保持不動',t:[.03,.05,.07]}];
+    {k:'jaw',n:'張大嘴',e:'😮',tip:'嘴巴張到最大，像在說「啊」',t:[.15,.25,.4]},
+    {k:'pucker',n:'嘟嘴',e:'😗',tip:'嘴唇往前嘟，像要親親',t:[.18,.3,.5]},
+    {k:'smile',n:'咧嘴笑',e:'😁',tip:'嘴角往兩邊拉開，露出牙齒',t:[.18,.3,.5]},
+    {k:'press',n:'抿嘴',e:'😶',tip:'上下嘴唇用力閉緊、往內收',t:[.12,.2,.35]},
+    {k:'left',n:'嘴巴往左',e:'⬅️',tip:'嘴巴往左邊歪，頭保持不動',t:[.02,.03,.05]},
+    {k:'right',n:'嘴巴往右',e:'➡️',tip:'嘴巴往右邊歪，頭保持不動',t:[.02,.03,.05]}];
   const raw=(f,k)=>k==='left'?f.off:k==='right'?-f.off:f[k];
   const st=ACTS.map(()=>({done:0,peak:0,asym:[]}));
   let phase='calib',pt=0,t=0,ai=0,rep=0,hold=0,feat=null,base=null,cal=[],inten=0,lost=0;
@@ -481,7 +503,7 @@ function Mouth(){
       if(phase==='hold'){
         if(!feat)return;
         st[ai].peak=Math.max(st[ai].peak,inten);
-        if(inten>=1){hold+=dt;if(a.k==='smile')st[ai].asym.push(feat.asym)}else hold=Math.max(0,hold-dt*1.5);
+        if(inten>=1){hold+=dt;if(a.k==='smile')st[ai].asym.push(feat.asym)}else hold=Math.max(0,hold-dt*1.5*LV.drop);
         if(hold>=HOLD){st[ai].done++;rep++;phase='rest';pt=0;chime();const L=lay();burst(L.px+L.pw-L.ph*.32,L.py+L.ph*.42,40,L.ph*2,['#ffd166','#7cfc9a','#4fc3f7'],3.5,40)}
         return}
       if(phase==='rest'&&((pt>1.5&&inten<.5)||pt>4)){
@@ -519,7 +541,7 @@ function Mouth(){
       const pr=phase==='rest'?1:clamp(hold/HOLD,0,1);
       g.strokeStyle=phase==='rest'?'#ffd166':'#7cfc9a';g.lineCap='round';g.beginPath();g.arc(rx,ry,rad,-Math.PI/2,-Math.PI/2+pr*Math.PI*2);g.stroke();g.lineCap='butt';
       if(phase==='rest'){if(!spr(IMG.star,rx,ry,rad*1.3))text('⭐',rx,ry,rad*.8,'#fff')}
-      else text(hold>0?(HOLD-hold).toFixed(1):'3',rx,ry,rad*.62,'#fff','800');
+      else text(hold>0?(HOLD-hold).toFixed(1):String(HOLD),rx,ry,rad*.62,'#fff','800');
       text(`第 ${Math.min(rep+1,REPS)} / ${REPS} 下`,rx,ry+rad+18*k+6,15*k+3,'#a9bbd3','500');
       drawFx();
     },
@@ -527,7 +549,7 @@ function Mouth(){
       const total=st.reduce((x,y)=>x+y.done,0),all=ACTS.length*REPS;
       const stats=ACTS.map((a,i)=>[`${a.e} ${a.n}・最大 ${Math.round(st[i].peak*100)}%`,`${st[i].done} / ${REPS}`]);
       const sa=st[2].asym;if(sa.length)stats.push(['笑容左右差（越小越對稱）',Math.round(sa.reduce((x,y)=>x+y,0)/sa.length*100)+'%']);
-      stats.push(['總時間',fmt(t)]);
+      stats.push(['難度',LV.n]);stats.push(['總時間',fmt(t)]);
       return{title:'😮 嘴型體操',cheer:total>=all?'六個動作全部完成，做得很好！':`完成 ${total} / ${all} 下，下次再接再厲！`,stats};
     }
   };
@@ -566,6 +588,7 @@ function calibrate(){
 async function startMode(mode){
   cur=mode;resize();show('#stage');
   if(mode==='mouth'){
+    if(!await pickMouthLv()){goHome();return}
     if(!Mic.ctx||Mic.ctx.state==='closed')Mic.ctx=new AC();Mic.ctx.resume().catch(()=>{});   // 只拿來播達標音效
     overlay('準備相機…','第一次使用時，請按「允許」使用相機',[]);
     try{await Cam.open();overlay('載入臉部辨識…','第一次大約需要 5–10 秒',[]);await Cam.init()}
