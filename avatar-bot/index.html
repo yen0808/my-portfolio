@@ -1511,7 +1511,7 @@ function captureBase(samples) {
   const B0 = {
     n: samples.length, shW: avg(G_.shW), torso: avg(G_.torso), lat: avg(G_.lat), sag: avg(G_.sag),
     hipYaw: avg(G => G_.yaw(G, 24, 23)), twist: avg(G_.twist), hipX: avg(G => G_.hip(G).x), hipY: avg(G => G_.hip(G).y),
-    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {}, uarm: {}, shinX: {}, shinZ: {},
+    shin: {}, kneeY: {}, ankleY: {}, ear: {}, legAng: {}, uarm: {}, shinX: {}, shinZ: {}, footY: {}, foot: {},
   };
   for (const s of SIDES) B0.uarm[s] = avg(G => G.W[PL[s].el].distanceTo(G.W[PL[s].sh])) || 0.28;
   for (const s of SIDES) {
@@ -1521,6 +1521,8 @@ function captureBase(samples) {
     B0.ear[s] = avg(G => G_.ear(G, s)); B0.legAng[s] = avg(G => G_.legAng(G, s));
     B0.shinX[s] = avg(G => G.N[L.an].x - G.N[L.kn].x);   // 小腿左右偏（看小腿有沒有往旁邊甩）
     B0.shinZ[s] = avg(G => G.W[L.an].z - G.W[L.kn].z);   // 腳踝在膝蓋前後多少（看腳有沒有往後縮）
+    B0.footY[s] = avg(G => G.N[L.hl].y - G.N[L.ft].y);    // 腳跟比腳尖低多少（畫面上）：伸膝時腳掌翹起，腳尖會跑到腳跟上面
+    B0.foot[s] = 0.55 * B0.shin[s];   // 腳跟到腳尖約小腿長的 0.55（畫面單位；單鏡頭 3D 的腳掌長度前後是猜的，不能用）
   }
   B0.hipTilt = avg(G => G.N[23].y - G.N[24].y);          // 骨盆左右高低（看是不是只彎一隻腳）
   B0.trunk = avg(G => G_.torso(G) / G_.shW(G));          // 軀幹看起來多長（看有沒有彎腰／站直）
@@ -1564,21 +1566,22 @@ const EX = [
     val3: (G, s, B0) => Math.abs(G_.sag(G) - B0.sag),   // trunk flexion straight from 3D
     robot: p => Object.assign(bothArms(SIT(), { flex: lerp(0.06, 1.3, p), abd: 0.02, elbow: lerp(1.0, 0.2, p), pro: 1.5 }), { flex: 0.6 * p }) },   // arm angles are relative to the trunk: hands slide along the thighs to the knees
   { id: 'knee_ext', cat: 'lower', name: '坐姿伸膝', pos: 'sit', mode: 'alt', unit: '°', def: 60, start: 0, cam: '正面，拍到腳', tip: '坐著把小腿往前踢直，停一下再放下',
-    need: [25, 26, 27, 28], comps: ['sag'], form: ['shinOut', 'tuckBack'], val: (G, s, B0) => Math.acos(clamp((G.N[PL[s].an].y - G.N[PL[s].kn].y) / B0.shin[s], 0, 1)) * D,
+    need: [25, 26, 27, 28], loose: true, comps: ['sag'], form: ['shinOut', 'tuckBack'], val: (G, s, B0) => kneeExt2D(G, s, B0),
     val3: (G, s, B0) => B0.knee3[s] - G3.knee(G, s),   // knee extension = drop in knee flexion
     robot: (p, s) => { const o = SIT(); o.leg[s].knee = lerp(1.57, 0.12, p); return o; } },
   { id: 'march', cat: 'lower', name: '坐姿抬膝', pos: 'sit', mode: 'alt', unit: '°', def: 20, start: 0, cam: '正面，拍到腳', tip: '坐著把膝蓋往上抬，像原地踏步',
-    need: [25, 26, 27, 28], comps: ['sag'], form: ['leanBack'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
+    need: [25, 26], loose: true, comps: ['sag'], form: ['leanBack'], val: (G, s, B0) => Math.asin(clamp((B0.kneeY[s] - G.N[PL[s].kn].y) / B0.shin[s], -1, 1)) * D,
     val3: (G, s, B0) => B0.hip3[s] - G3.hip(G, s),   // 髖屈曲增加＝大腿和軀幹的夾角變小；身體往後倒不算
     robot: (p, s) => { const o = SIT(); o.leg[s].hip = o.leg[s].knee = lerp(1.57, 2.0, p); return o; } },   // shin stays vertical, foot lifts straight up
   { id: 'sit_stand', cat: 'stand', name: '坐到站', pos: 'sit', mode: 'single', unit: '%', def: 100, start: 0, cam: '斜前方，全身入鏡', tip: '身體前傾、雙手抱胸，站起來再慢慢坐下',
-    need: [23, 24, 25, 26], comps: ['handKnee', 'hipShift'], form: ['notUpright'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
-    // 3D: half knee extension progress, half hip extension progress (100% = knees straight and trunk upright over the thighs)
-    val3: (G, s, B0) => 50 * ((B0.kneeAvg3 - G3.avg(G3.knee, G)) / Math.max(B0.kneeAvg3 - 5, 20) + (G3.avg(G3.hip, G) - B0.hipAvg3) / Math.max(175 - B0.hipAvg3, 20)),
+    need: [23, 24], loose: true, slowT: 6, midT: 4.5, comps: ['handKnee', 'hipShift'], form: ['notUpright'], val: (G, s, B0) => (B0.hipY - G_.hip(G).y) / (B0.shinAvg * 0.9) * 100,
+    // 3D: half knee extension progress, half hip extension progress
+    // 100% = 膝蓋伸到剩 15°、軀幹和大腿夾角到 160°：長輩站起來膝蓋常微彎、背微駝，以前要 5°／175° 才算滿，站起來了也只有六成
+    val3: (G, s, B0) => 50 * ((B0.kneeAvg3 - G3.avg(G3.knee, G)) / Math.max(B0.kneeAvg3 - 15, 20) + (G3.avg(G3.hip, G) - B0.hipAvg3) / Math.max(160 - B0.hipAvg3, 20)),
     robot: p => { const o = crossArms(SIT()); o.anchor = 0.42; const e = smooth(p);
       for (const s of SIDES) { o.leg[s].hip = o.leg[s].knee = lerp(1.57, 0, e); o.leg[s].abd = lerp(0.12, 0.05, e); } o.flex = 0.6 * Math.sin(Math.PI * Math.min(1, p * 1.15)); return o; } },
-  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 50, start: 0, cam: '正面，全身入鏡', tip: '雙手往前平舉保持平衡（或扶椅背），屁股往後坐、膝蓋微彎，再站直',
-    need: [23, 24, 25, 26, 27, 28], comps: ['valgus', 'hipShift'], form: ['oneLeg', 'hinge'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
+  { id: 'mini_squat', cat: 'stand', name: '扶椅微蹲', pos: 'stand', mode: 'single', unit: '°', def: 35, oldDef: 50, start: 0, cam: '正面，全身入鏡', tip: '雙手往前平舉保持平衡（或扶椅背），屁股往後坐、膝蓋微彎，再站直',
+    need: [23, 24], loose: true, comps: ['valgus', 'hipShift'], form: ['oneLeg', 'hinge'], val: (G, s, B0) => 2 * Math.acos(clamp(1 - (G_.hip(G).y - B0.hipY) / B0.legLen, -1, 1)) * D,
     val3: (G, s, B0) => G3.avg(G3.knee, G) - B0.kneeAvg3,   // knee flexion straight from 3D
     robot: p => { const o = bothArms(STAND(), { flex: lerp(0.05, 1.3, p), abd: 0.08, elbow: 0.1, pro: lerp(0, 1.5, p) }); o.anchor = 0; for (const s of SIDES) { o.leg[s].hip = 0.8 * p; o.leg[s].knee = 1.25 * p; } o.flex = 0.4 * p; return o; } },
   { id: 'side_leg', adv: true, cat: 'stand', name: '站姿側抬腿', pos: 'stand', mode: 'alt', unit: '°', def: 25, start: 0, cam: '正面，全身入鏡', tip: '扶著椅背站直，一隻腳往旁邊抬起',
@@ -1600,6 +1603,17 @@ const COMP_NAME = { shrug: '聳肩', lat: '身體側歪', sag: '身體前後晃'
 //   前舉：往外分量 > 0.6（約偏離正前方 37° 以上，連「肩胛平面」斜前舉都還算對）就算變成側舉
 //   側舉：往外分量 < 0.45（約偏到正前方 27° 以內）就算變成前舉
 const planeRange = (el) => el >= 50 && el <= 130;
+// 坐姿伸膝（單鏡頭）：鏡頭放得比膝蓋高時，小腿往前踢，腳踝在畫面上幾乎不會往上移（往上抬和靠近鏡頭互相抵消），
+// 只看「小腿變短」會量不到。所以另外看兩個線索，取最大的：
+//   MediaPipe 自己猜的 3D 膝蓋角度（前後是猜的，偏保守）、腳掌翹起來的角度（腳跟到腳尖在畫面上的高低差）
+const kneeExt2D = (G, s, B0) => {
+  const L = PL[s];
+  const a2 = Math.acos(clamp((G.N[L.an].y - G.N[L.kn].y) / B0.shin[s], 0, 1)) * D;
+  const a3 = Number.isFinite(B0.knee3[s]) ? B0.knee3[s] - G3.knee(G, s) : 0;
+  let af = 0;
+  if (Math.min(G.v[L.hl], G.v[L.ft]) > 0.3 && B0.foot[s] > 0.02) af = Math.asin(clamp(((G.N[L.hl].y - G.N[L.ft].y) - B0.footY[s]) / B0.foot[s], 0, 1)) * D;
+  return Math.max(a2, a3, af);
+};
 const trunkLen = (G, B0) => (G_.torso(G) / G_.shW(G)) / B0.trunk;   // 1 = 跟預備時一樣直；身體前彎 45° 約 0.7
 const FORM = {
   planeSide: { name: '方向不對（變成側舉）', say: '手往正前方抬，不是往旁邊。',
@@ -1610,7 +1624,7 @@ const FORM = {
   shinOut: { name: '小腿往旁邊甩', say: '小腿往正前方踢直，不要往旁邊甩。', only2d: true, minProg: 0.4,
     bad: (G, B0, t) => Math.abs(G.N[PL[t].an].x - G.N[PL[t].kn].x - B0.shinX[t]) / B0.shin[t] > 0.6 },
   tuckBack: { name: '腳往後縮', say: '小腿往前踢直，不是往椅子底下縮。', only2d: true, minProg: 0.4,
-    bad: (G, B0, t) => G.W[PL[t].an].z - G.W[PL[t].kn].z - B0.shinZ[t] < -0.05 },
+    bad: (G, B0, t) => G.W[PL[t].an].z - G.W[PL[t].kn].z - B0.shinZ[t] < -0.08 },   // 單鏡頭前後是猜的，門檻放寬，免得往前踢被看成往後縮
   // 坐姿抬膝：身體往後倒，膝蓋也會跟著抬高
   leanBack: { name: '身體往後倒', say: '身體坐直，用大腿把膝蓋抬起來。', only2d: true, minProg: 0.4,
     bad: (G, B0) => G_.sag(G) - B0.sag < -12 },
@@ -1620,9 +1634,9 @@ const FORM = {
   // 扶椅微蹲：只彎一隻腳（骨盆一邊低），或只彎腰、膝蓋沒彎
   oneLeg: { name: '只彎一隻腳', say: '兩邊膝蓋一起彎。', minProg: 0.4,
     bad: (G, B0, t, d3) => { if (d3) { const r = G3.knee(G, 1) - B0.knee3[1], l = G3.knee(G, -1) - B0.knee3[-1], d = Math.abs(r - l); return d > 25 && d > 0.5 * Math.max(r, l); }
-      return Math.abs(G.N[23].y - G.N[24].y - B0.hipTilt) / B0.shW > 0.15; } },
+      return Math.abs(G.N[23].y - G.N[24].y - B0.hipTilt) / B0.shW > 0.22; } },   // 單手扶椅背時骨盆本來就會歪一點
   hinge: { name: '只彎腰沒蹲', say: '膝蓋要彎、屁股往後坐，不是只彎腰。', only2d: true, minProg: 0.4,
-    bad: (G, B0) => trunkLen(G, B0) < 0.6 },
+    bad: (G, B0) => trunkLen(G, B0) < 0.45 },   // 扶椅背時上身前傾 45–55° 很常見（以前 0.6 ≈ 53° 就算錯）；0.45 ≈ 63°
 };
 for (const [k, f] of Object.entries(FORM)) COMP_NAME[k] = f.name;
 const COMP = {
@@ -1668,7 +1682,7 @@ function startCoach(plan) {
   resetHeadCal();
   enterPhase('demo');
 }
-function itemT(it) { const e = EXM[it.id]; return e.mode === 'balance' ? it.target + 3 : (C.plan.tempo === 'slow' ? 5 : 3.5); }
+function itemT(it) { const e = EXM[it.id]; return e.mode === 'balance' ? it.target + 3 : (C.plan.tempo === 'slow' ? e.slowT || 5 : e.midT || 3.5); }   // 坐到站一下比較久：長輩跟不上 3.5／5 秒會越拖越晚
 function sideOf(e, i) { return e.mode === 'alt' || e.mode === 'balance' ? (i % 2 === 0 ? 1 : -1) : 0; }
 function enterPhase(ph) {
   const it = C.items[C.ei], e = EXM[it.id];
@@ -1683,7 +1697,7 @@ function enterPhase(ph) {
     banner(`預備：${e.pos === 'sit' ? '坐好' : '站好'}，不要動`, `第 ${C.set + 1} / ${it.sets} 組`);
     say(`第${NUM_ZH[C.set + 1] || C.set + 1}組，${e.pos === 'sit' ? '坐好' : '站好'}，準備。`);
   } else if (ph === 'set') {
-    C.T = itemT(it); C.dur = it.reps * C.T + 1.0; C.samples = []; C.lastRepSaid = -1; C.evaluated = 0;
+    C.T = itemT(it); C.dur = it.reps * C.T + 1.0 + (e.loose ? LATE : 0); C.samples = []; C.lastRepSaid = -1; C.evaluated = 0; C.lastPk = {};
     banner('');
   } else if (ph === 'rest') {
     C.dur = C.plan.rest; banner(`休息 ${C.plan.rest} 秒`, '喝口水、深呼吸'); say('休息一下。');
@@ -1797,14 +1811,19 @@ function coachStep(dt, live) {
   chair.position.set(root.position.x, 0, -0.06);
   return puppet(robotFrame());
 }
+// loose（坐到站、扶椅微蹲、坐姿伸膝、坐姿抬膝）：長輩常慢機器人一兩秒，每一下多等 LATE 秒；
+// 同一下不會被算兩次：同一側要先放回來（做不到 25%）才找下一個高點
+const LATE = 1.0;
 function repWindow(i) {
-  const tPeak = C.t0 + (i + 0.5) * C.T;
-  return [tPeak - 0.45 * C.T, tPeak + 0.55 * C.T + 0.5, tPeak];
+  const tPeak = C.t0 + (i + 0.5) * C.T, e = EXM[C.items[C.ei].id];
+  return [tPeak - 0.45 * C.T, tPeak + 0.55 * C.T + 0.5 + (e.loose ? LATE : 0), tPeak];
 }
 function progOf(e, it, v) { return (v - e.start) / (it.target - e.start); }
 function sample(G, e, it, s, dt) {
-  const B0 = C.base, ok = e.need.every(i => G.v[i] > 0.5);
-  const d3 = use3(G, B0), val = d3 && e.val3 ? e.val3 : e.val;
+  const B0 = C.base, d3 = use3(G, B0), val = d3 && e.val3 ? e.val3 : e.val;
+  // 需要的關節看得清楚才算數；loose 動作門檻放低（坐著時正面看髖部、扶椅時椅子擋到腳，可見度常只有 0.3–0.5，
+  // 位置其實還準），有側拍 3D 時正面看不清楚也照算
+  const ok = e.need.every(i => G.v[i] > (e.loose ? 0.3 : 0.5)) || (!!e.loose && d3 && benefits3(e));
   const o = { t: C.ct, ok, side: s, d3: d3 && benefits3(e), cams: G.cams };
   if (e.mode === 'balance') {
     const L = PL[s];
@@ -1817,6 +1836,7 @@ function sample(G, e, it, s, dt) {
     o.vs = { 1: val(G, 1, B0), [-1]: val(G, -1, B0) }; o.v = o.vs[s];   // keep both sides: rep windows overlap the next (other-side) rep
   } else o.v = val(G, 1, B0);
   if (e.mode !== 'balance') o.prog = progOf(e, it, o.v);
+  if (e.loose && e.mode === 'alt') o.prog = Math.max(o.prog, progOf(e, it, o.vs[-s]));   // 做反邊也讓進度條跑（計次也算）
   o.comps = e.comps.filter(c => (!COMP_HIPS.has(c) || hipsSeen(G)) && COMP[c](G, B0, e.mode === 'alt' ? s : 0));   // 看不到屁股時不判斷要用髖部的代償
   if (e.form && ok) {
     // 每一側（單一數值的動作只有一個）：做到一定程度時，做法對不對
@@ -1852,9 +1872,40 @@ function evalRep(i) {
   const W = C.samples.filter(x => x.t >= a && x.t <= b);
   const okW = W.filter(x => x.ok);
   const r = { set: C.set + 1, rep: i + 1, side: s };
-  if (W.length === 0 || okW.length / W.length < 0.5) return Object.assign(r, { status: '資料不足', score: null });
+  if (W.length === 0 || (okW.length / W.length < 0.5 && !(e.loose && okW.length >= 8))) return Object.assign(r, { status: '資料不足', score: null });
   r.d3 = +(okW.filter(x => x.d3).length / okW.length).toFixed(2);   // share of this rep measured with the side phone(s)
   r.cams = Math.round(okW.reduce((a, x) => a + (x.cams || 1), 0) / okW.length);   // usual number of cameras for this rep
+  let pk = null, sAct = s;
+  if (e.loose) {
+    // 只看上一個算過的高點「放回來之後」的樣本，同一次站起來不會被兩個窗算兩次
+    const fresh = t => { const lp = C.lastPk[t]; if (lp == null) return okW;
+      const pr = x => e.mode === 'alt' ? progOf(e, it, x.vs[t]) : x.prog;
+      const back = C.samples.find(x => x.t > lp && x.ok && pr(x) < 0.25);
+      return back ? okW.filter(x => x.t >= back.t) : []; };
+    // 只取第一段動作：平滑後做到 40% 以上算開始，掉回 25% 以下持續 0.4 秒算結束——多等的那一秒可能已經拍到下一下的開頭，
+    // 不能把下一下算進來；這段動作要在機器人下一下開始前就起動。
+    // 數值先取前後各 2 格（約 0.3 秒）的平均：單鏡頭微蹲、伸膝的角度很小，抖動的尖峰會被當成一下，平均掉才不會
+    const startLim = tPeak + 0.5 * C.T;
+    const best = t => {
+      const xs = fresh(t), vs = xs.map(x => e.mode === 'alt' ? x.vs[t] : x.v);
+      let b = null, on = false, lowSince = null;
+      for (let k = 0; k < xs.length; k++) {
+        const lo = Math.max(0, k - 2), hi = Math.min(xs.length - 1, k + 2);
+        let sv = 0; for (let j = lo; j <= hi; j++) sv += vs[j]; sv /= hi - lo + 1;
+        const p = progOf(e, it, sv), x = xs[k];
+        if (!on && p >= 0.4) { if (x.t > startLim) return b && b.prog < 0.3 ? b : null; on = true; }   // 太晚才起動的是下一下：留給下一個窗，這下不吃掉它
+        if (!b || p > b.prog) b = { t: x.t, v: sv, prog: p, x };
+        if (on) { if (p < 0.25) { lowSince ??= x.t; if (x.t - lowSince >= 0.4) break; } else lowSince = null; }
+      }
+      return b; };
+    // 左右輪流：長輩常照鏡子做反邊、或順序跟不上——哪一腳做了就算哪一腳（報告記實際那一側）
+    let side = e.mode === 'alt' ? s : 0, cand = best(side);
+    if (e.mode === 'alt') { const o = best(-s); if (o && (!cand || o.prog > Math.max(cand.prog, 0.3))) { side = -s; cand = o; r.side = sAct = -s; } }
+    if (!cand) return Object.assign(r, { status: '漏做', val: 0, lag: 0, s: { rom: 0, q: 0, t: 0 }, score: 0, comps: [] });
+    if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[side]; x.prog = progOf(e, it, x.v); });
+    pk = { ...cand.x, v: cand.v, prog: cand.prog };
+    if (cand.prog >= 0.3) C.lastPk[side] = cand.t;
+  }
   // compensation: flagged when present ≥ 6 frames while actually moving
   const cnt = {};
   okW.forEach(x => { if ((x.prog ?? 0) > 0.3 || c_any(e)) for (const c of x.comps) cnt[c] = (cnt[c] || 0) + 1; });
@@ -1862,7 +1913,7 @@ function evalRep(i) {
   // 做錯動作：有判斷的樣本裡多半做錯 → 這下不算完成
   let formWrong = false;
   if (e.form) {
-    const sides = e.mode === 'alt' ? [s] : e.mode === 'single' ? [0] : SIDES;
+    const sides = e.mode === 'alt' ? [sAct] : e.mode === 'single' ? [0] : SIDES;
     for (const k of e.form) for (const t of sides) {
       const xs = okW.filter(x => x.fw && x.fw[k] && t in x.fw[k]);
       if (xs.length >= 4 && xs.filter(x => x.fw[k][t]).length / xs.length > 0.5) { formWrong = true; if (!r.comps.includes(k)) r.comps.push(k); }
@@ -1879,9 +1930,11 @@ function evalRep(i) {
       s: { rom: sHold, q, sway: sSway }, score: Math.round(100 * (0.5 * sHold + 0.3 * sSway + 0.2 * q)) });
     return r;
   }
-  if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[s]; x.prog = progOf(e, it, x.v); });
-  let pk = okW[0];
-  for (const x of okW) if (x.prog > pk.prog) pk = x;
+  if (!pk) {
+    if (e.mode === 'alt') okW.forEach(x => { x.v = x.vs[s]; x.prog = progOf(e, it, x.v); });
+    pk = okW[0];
+    for (const x of okW) if (x.prog > pk.prog) pk = x;
+  }
   const peak = formWrong ? Math.min(pk.prog, 0.5) : pk.prog;   // 做錯動作：最多算「未完成」
   r.status = peak >= 0.7 ? '完成' : peak >= 0.3 ? '未完成' : '漏做';
   r.val = +pk.v.toFixed(e.unit === '倍肩寬' ? 2 : 0);
@@ -1924,7 +1977,7 @@ function missingParts(G, e) {   // 持續看不到 0.5 秒以上的部位（一�
   for (const [ids, name] of PART_NAME) {
     const need = ids.filter(i => e.need.includes(i));
     if (!need.length) continue;
-    if (need.some(i => !(G.v[i] > 0.5))) { missT[name] ||= now; if (now - missT[name] > 500) out.push(name); }
+    if (need.some(i => !(G.v[i] > (e.loose ? 0.3 : 0.5)))) { missT[name] ||= now; if (now - missT[name] > 500) out.push(name); }
     else delete missT[name];
   }
   return out.join('、');
@@ -2083,7 +2136,8 @@ function renderExList() {
   const plan = er.plan || { items: [{ id: 'arms_up' }, { id: 'side_raise' }, { id: 'knee_ext' }] };
   const chosen = Object.fromEntries(plan.items.map(i => [i.id, i]));
   const row = e => {
-      const c = chosen[e.id], tg = (er.targets && er.targets[e.id]) ?? e.def;
+      const c = chosen[e.id], saved = er.targets && er.targets[e.id];
+      const tg = saved == null || saved === e.oldDef ? e.def : saved;   // 扶椅微蹲預設由 50° 改 35°：還是舊預設值的改成新的，治療師自己改過的不動
       return `<div class="exrow ${c ? 'on' : ''}" data-id="${e.id}">
         <label class="chk"><input type="checkbox" ${c ? 'checked' : ''}><span>${e.name}</span><em>${e.pos === 'sit' ? '坐' : '站'}${e.mode === 'alt' || e.mode === 'balance' ? '・左右輪流' : ''}</em></label>
         <div class="ctl">
